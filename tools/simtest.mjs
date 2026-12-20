@@ -982,5 +982,397 @@ const NAVAL_MATCHES = [
   check('multiplayer: client snapshot shows the joined soldier and the army anchor', !!cArmyD && !!csp2 && cArmyD.units.includes(sp2.id) && cArmyD.units.length === 2 && Math.abs(cArmyD.x - gArmy.x) < 1 && Math.abs(cArmyD.y - gArmy.y) < 1);
 }
 
+// ---------- Test 12: road-aware pathfinding — weighted A* costs, ownership, borders, replanning, caching
+{
+  const baseCfg = (over = {}) => ({
+    seed: 31, mapType: 'continental', mapSize: 64, gameSpeed: 1, victory: ['wonder'], startResources: 200,
+    startingVillagers: 1, startingScout: false, fog: false,
+    players: [
+      { name: 'Road A', civ: 'edenmoor', team: 0, isAI: false },
+      { name: 'Road B', civ: 'grimhold', team: 1, isAI: false },
+    ], ...over,
+  });
+  // Flat test board: all grass, no resources or buildings, one parked villager per player so nobody is eliminated.
+  const board = (over = {}) => {
+    const g = new Game(baseCfg(over));
+    for (const u of g.units.slice()) g.removeUnit(u, { silent: true });
+    for (const b of g.buildings.slice()) g.removeBuilding(b, false, true);
+    for (const r of g.resources.slice()) g.removeResource(r);
+    for (const a of g.animals) { a.dead = true; g.byId.delete(a.id); }
+    g.animals.length = 0;
+    const n = g.w * g.h;
+    for (let i = 0; i < n; i++) { g.terrain[i] = T.GRASS; g.blockLand[i] = 0; g.blockShip[i] = 0; g.gateOwner[i] = 0; g.resAt[i] = 0; }
+    for (let i = 0; i < n; i++) g.refreshTile(i);
+    if (!g.roadAt || g.roadAt.length !== n) g.roadAt = new Uint8Array(n); else g.roadAt.fill(0);
+    g.roadKey = '0:0';
+    g.invalidatePaths(true, null);
+    g.players.forEach((p, i) => {
+      p.autoAssign = false;
+      const d = g.addUnit('villager', i, (g.w - 2 - i * 2 + 0.5) * TS, (g.h - 2 + 0.5) * TS);
+      d.stance = 'hold';
+    });
+    return g;
+  };
+  const put = (g, tx, ty, t) => { g.terrain[ty * g.w + tx] = t; g.refreshTile(ty * g.w + tx); };
+  const paint = (g, owner, pts) => { for (const [x, y] of pts) if (x >= 0 && y >= 0 && x < g.w && y < g.h) g.roadAt[y * g.w + x] = owner + 1; };
+  const spawn = (g, type, owner, tx, ty) => g.addUnit(type, owner, (tx + 0.5) * TS, (ty + 0.5) * TS);
+  const travel = (g, u, gx, gy, maxT = 90, onTick = null) => {
+    if (!g.applyOrder(u.owner, [u.id], { type: 'move', x: (gx + 0.5) * TS, y: (gy + 0.5) * TS })) return maxT;
+    let t = 0;
+    while (t < maxT && u.order.type !== 'idle') {
+      if (onTick) onTick(t, u);
+      updateGame(g, DT); t += DT;
+    }
+    return u.order.type === 'idle' ? t : maxT;
+  };
+  const f2 = (v) => Number(v).toFixed(2);
+
+  // --- 12a: cost components, caching, ownership, terrain modifiers, blocked terrain, water, real road rebuilds
+  {
+    const g = board();
+    put(g, 15, 20, T.FOREST); put(g, 16, 20, T.SAND); put(g, 17, 20, T.HILL);
+    const gv = g.pathGrid(0, 'villager'), gc = g.pathGrid(0, 'cavalry'), gs = g.pathGrid(0, 'siege');
+    const fi = 20 * g.w + 15, si = 20 * g.w + 16, hi = 20 * g.w + 17;
+    check('road-aware: path cost grid is cached while the path epoch is unchanged', g.pathGrid(0, 'villager') === gv && g.pathCostFor(0, 'villager') === gv.arr && gv.epoch === g.pathEpoch);
+    check('road-aware: unit-class terrain modifiers shape path costs (siege > cavalry > villager in forest; cavalry faster in sand)',
+      gs.arr[fi] > gc.arr[fi] && gc.arr[fi] > gv.arr[fi] && gc.arr[si] < gv.arr[si] && gs.arr[hi] > gv.arr[hi],
+      `forest vill/cav/siege=${f2(gv.arr[fi])}/${f2(gc.arr[fi])}/${f2(gs.arr[fi])} sand cav/vill=${f2(gc.arr[si])}/${f2(gv.arr[si])}`);
+    put(g, 20, 20, T.WATER); put(g, 21, 20, T.MOUNTAIN);
+    g.addResource('tree', 22, 20, 100, true);
+    g.invalidatePaths(false);
+    const gv2 = g.pathCostFor(0, 'villager'), gn2 = g.pathGrid(0, 'naval');
+    check('road-aware: blocked terrain, mountains, water and trees have zero land cost',
+      gv2[20 * g.w + 20] === 0 && gv2[20 * g.w + 21] === 0 && gv2[20 * g.w + 22] === 0 && gv2[20 * g.w + 23] > 0);
+    check('road-aware: ships use the water cost grid (water open, land blocked)', gn2.arr[20 * g.w + 20] > 0 && gn2.arr[20 * g.w + 23] === 0);
+    const boat = spawn(g, 'transport_ship', 0, 20, 20);
+    check('road-aware: ship units select the naval path class', g.pathClassFor(boat) === 'naval' && g.pathGridFor(boat).arr[20 * g.w + 20] > 0);
+    paint(g, 0, [[10, 20], [11, 20]]);
+    paint(g, 1, [[12, 20], [15, 20]]);
+    g.invalidatePaths(true, null);
+    const ownGrid = g.pathGrid(0, 'villager'), otherGrid = g.pathGrid(1, 'villager');
+    const ow = 20 * g.w + 10, fw = 20 * g.w + 12;
+    check('road-aware: own road lowers cost by roadSpeed, foreign road gives no bonus',
+      Math.abs(ownGrid.arr[ow] - 1 / BALANCE.roadSpeed) < 1e-4 && Math.abs(ownGrid.arr[fw] - 1) < 1e-4 &&
+      Math.abs(otherGrid.arr[ow] - 1) < 1e-4 && Math.abs(otherGrid.arr[fw] - 1 / BALANCE.roadSpeed) < 1e-4,
+      `p0 own=${f2(ownGrid.arr[ow])} foreign=${f2(ownGrid.arr[fw])}`);
+    check('road-aware: changing roads invalidates the cached cost grid', ownGrid !== gv && ownGrid.epoch === g.pathEpoch);
+
+    // real roads from two completed buildings and removal of one building
+    const gb = board();
+    gb.placeBuilding(0, 'town_center', 18, 24, { free: true, complete: true });
+    const shop = gb.placeBuilding(0, 'storehouse', 26, 24, { free: true, complete: true });
+    gb.refreshRoads();
+    const roadTiles = gb.roadAt.reduce((s, v) => s + (v ? 1 : 0), 0);
+    const firstRoad = gb.roadAt.findIndex((v, i) => v === 1 && gb.costLand[i] > 0);
+    const before = gb.pathGrid(0, 'villager'), beforeOther = gb.pathGrid(1, 'villager');
+    const e0 = gb.pathEpoch, rE0 = gb.routeEpoch;
+    check('road-aware: completed buildings generate real road tiles that lower only the owner\'s cost',
+      roadTiles > 0 && firstRoad >= 0 && before.arr[firstRoad] < 0.9 && Math.abs(beforeOther.arr[firstRoad] - before.arr[firstRoad]) > 0.05,
+      `tiles=${roadTiles} own=${f2(before.arr[firstRoad])} other=${f2(beforeOther.arr[firstRoad])}`);
+    gb.removeBuilding(shop, false, true);
+    gb.refreshRoads();
+    check('road-aware: removing a building rebuilds roads and bumps path and route epochs',
+      gb.pathEpoch > e0 && gb.routeEpoch > rE0 && gb.pathGrid(0, 'villager') !== before && gb.roadAt.reduce((s, v) => s + (v ? 1 : 0), 0) === 0,
+      `epoch ${e0}->${gb.pathEpoch}, route ${rE0}->${gb.routeEpoch}`);
+  }
+
+  // --- 12b: direct route without roads vs longer route with roads, absurd detour, foreign-owned road
+  let tPlain20 = 0, tRoad20 = 0;
+  {
+    const gp = board(); const up = spawn(gp, 'villager', 0, 8, 20);
+    tPlain20 = travel(gp, up, 28, 20);
+    check('road-aware: direct route without roads gives the plain travel-time baseline', tPlain20 > 10 && tPlain20 < 12 && up.order.type === 'idle', `${f2(tPlain20)}s for 20 tiles`);
+
+    const gr = board(); const ur = spawn(gr, 'villager', 0, 8, 20);
+    for (let x = 8; x <= 28; x++) paint(gr, 0, [[x, 19]]);
+    paint(gr, 0, [[8, 20], [28, 20]]);
+    gr.invalidatePaths(true, null);
+    let sawRoad = 0, distTiles = 0, px = ur.x, py = ur.y;
+    tRoad20 = travel(gr, ur, 28, 20, 90, () => {
+      distTiles += Math.hypot(ur.x - px, ur.y - py) / TS; px = ur.x; py = ur.y;
+      if (Math.floor(ur.y / TS) === 19) sawRoad++;
+    });
+    check('road-aware: longer route with a road is chosen and is faster in simulated travel time',
+      tRoad20 < tPlain20 - 0.4 && sawRoad > 150 && distTiles > 20.0,
+      `plain=${f2(tPlain20)}s road=${f2(tRoad20)}s distance=${f2(distTiles)} tiles roadTicks=${sawRoad}`);
+
+    // a huge detour to reach a road is not worth it
+    const gl = board(); const ul = spawn(gl, 'villager', 0, 8, 20);
+    for (let x = 8; x <= 28; x++) paint(gl, 0, [[x, 15]]);
+    for (let y = 15; y <= 20; y++) { paint(gl, 0, [[8, y]]); paint(gl, 0, [[28, y]]); }
+    gl.invalidatePaths(true, null);
+    let minY = 99;
+    const tLong = travel(gl, ul, 28, 20, 90, () => { minY = Math.min(minY, Math.floor(ul.y / TS)); });
+    check('road-aware: a road that needs an absurd detour is ignored', minY >= 19 && tLong < tPlain20 + 0.5, `minY=${minY} time=${f2(tLong)}s`);
+
+    // roads of another civilization give neither cost bonus nor travel-time bonus
+    const gf = board(); const uf = spawn(gf, 'villager', 0, 8, 20);
+    for (let x = 8; x <= 28; x++) paint(gf, 1, [[x, 19]]);
+    paint(gf, 1, [[8, 20], [28, 20]]);
+    gf.invalidatePaths(true, null);
+    let sawForeign = 0;
+    const tForeign = travel(gf, uf, 28, 20, 90, () => { if (Math.floor(uf.y / TS) === 19) sawForeign++; });
+    check('road-aware: a road owned by another civilization is not used and gives no speed bonus',
+      sawForeign === 0 && tForeign > tPlain20 - 0.25 && tForeign < tPlain20 + 0.25,
+      `foreign=${f2(tForeign)}s plain=${f2(tPlain20)}s detourTicks=${sawForeign}`);
+  }
+
+  // --- 12c: route with multiple terrain types (hills, dirt, grass, sand, forest floor) and a road
+  {
+    const mkMixed = (withRoad) => {
+      const g = board(); const u = spawn(g, 'villager', 0, 8, 19);
+      for (let x = 9; x <= 27; x++) for (let y = 18; y <= 20; y++) put(g, x, y, T.HILL);
+      for (let x = 9; x <= 27; x++) {
+        const k = x % 4;
+        put(g, x, 18, k === 0 ? T.DIRT : k === 1 ? T.GRASS : k === 2 ? T.SAND : T.FOREST);
+      }
+      put(g, 8, 18, T.DIRT); put(g, 8, 19, T.DIRT); put(g, 28, 18, T.DIRT); put(g, 28, 19, T.DIRT);
+      if (withRoad) {
+        for (let x = 8; x <= 28; x++) paint(g, 0, [[x, 18]]);
+        paint(g, 0, [[8, 19], [28, 19]]);
+      }
+      g.invalidatePaths(true, null);
+      return { g, u };
+    };
+    let m = mkMixed(false);
+    let hillTicks = 0;
+    const tNoRoad = travel(m.g, m.u, 28, 19, 60, () => { if (m.g.terrain[Math.floor(m.u.y / TS) * m.g.w + Math.floor(m.u.x / TS)] === T.HILL) hillTicks++; });
+    m = mkMixed(true);
+    const kinds = new Set(); let roadTicks = 0;
+    const tMix = travel(m.g, m.u, 28, 19, 60, () => {
+      const i = Math.floor(m.u.y / TS) * m.g.w + Math.floor(m.u.x / TS);
+      kinds.add(m.g.terrain[i]); if (m.g.roadAt[i] === 1) roadTicks++;
+    });
+    check('road-aware: mixed-terrain routing avoids expensive hills when possible', hillTicks === 0 && tNoRoad > 11, `noRoad=${f2(tNoRoad)}s hillTicks=${hillTicks}`);
+    check('road-aware: mixed-terrain road route is used end to end and faster in simulated time',
+      roadTicks > 200 && kinds.size >= 3 && kinds.has(T.DIRT) && kinds.has(T.SAND) && kinds.has(T.FOREST) && tMix < tNoRoad - 1,
+      `road=${f2(tMix)}s noRoad=${f2(tNoRoad)}s kinds=${kinds.size} roadTicks=${roadTicks}`);
+  }
+
+  // --- 12d: closed diplomatic borders and changed relations trigger route recalculation
+  {
+    const mkBorder = (rel) => {
+      const g = board();
+      g.nationAt = new Uint8Array(g.w * g.h).fill(255);
+      for (let y = 4; y <= 20; y++) for (let x = 12; x <= 15; x++) g.nationAt[y * g.w + x] = 1;
+      g.landCostCache = new Map();
+      g.setRel(0, 1, rel);
+      g.invalidatePaths(true, null);
+      return g;
+    };
+    const countRealm = (g, tx, ty) => Math.floor(ty / TS) >= 0 && g.nationAt[Math.floor(ty / TS) * g.w + Math.floor(tx / TS)] === 1;
+    const gp = mkBorder('peace');
+    const up = spawn(gp, 'villager', 0, 5, 12);
+    let inRealmP = 0;
+    const tPeace = travel(gp, up, 25, 12, 90, (_, u) => { if (countRealm(gp, u.x, u.y)) inRealmP++; });
+    const closedCost = gp.pathCostFor(0, 'villager')[12 * gp.w + 13];
+    check('road-aware: closed diplomatic border removes foreign realm tiles from the path cost grid', closedCost === 0 && gp.pathCostFor(0, 'villager')[12 * gp.w + 5] > 0);
+    check('road-aware: at peace a unit detours around the closed realm and never enters it', inRealmP === 0 && tPeace > tPlain20 + 3, `peace=${f2(tPeace)}s inRealmTicks=${inRealmP}`);
+
+    // war is declared mid-route: replan straight through the opened border
+    const gw = mkBorder('peace');
+    const uw = spawn(gw, 'villager', 0, 5, 12);
+    let warAt = 0, inRealmW = 0;
+    const tOpen = travel(gw, uw, 25, 12, 90, (tt, u) => {
+      if (tt >= 2 && !warAt) { warAt = tt; gw.setRel(0, 1, 'war'); }
+      if (warAt && countRealm(gw, u.x, u.y)) inRealmW++;
+    });
+    check('road-aware: opening the border mid-route replans through it and cuts travel time',
+      inRealmW > 0 && tOpen < tPeace - 2 && gw.pathCostFor(0, 'villager')[12 * gw.w + 13] > 0,
+      `open=${f2(tOpen)}s peace=${f2(tPeace)}s inRealmTicks=${inRealmW}`);
+
+    // peace is signed mid-route: replan around the newly closed border
+    const gc = mkBorder('war');
+    const uc = spawn(gc, 'villager', 0, 5, 12);
+    let closedAt = 0, inRealmC = 0;
+    const tClose = travel(gc, uc, 25, 12, 90, (tt, u) => {
+      if (tt >= 2 && !closedAt) { closedAt = tt; gc.setRel(0, 1, 'peace'); }
+      if (closedAt && countRealm(gc, u.x, u.y)) inRealmC++;
+    });
+    check('road-aware: closing the border mid-route replans around it and never enters the realm',
+      closedAt > 0 && inRealmC === 0 && tClose > tPlain20 + 2 && uc.order.type === 'idle',
+      `close=${f2(tClose)}s inRealmTicks=${inRealmC}`);
+  }
+
+  // --- 12e: newly built road, destroyed road, hysteresis and route stability
+  {
+    // newly built road appears ahead mid-route
+    const gn = board(); const un = spawn(gn, 'villager', 0, 8, 20);
+    gn.applyOrder(0, [un.id], { type: 'move', x: 28.5 * TS, y: 20.5 * TS });
+    let built = false, sawNew = 0, switches = 0, refAtBuild = null, tNew = 0;
+    while (tNew < 90 && un.order.type !== 'idle') {
+      if (!built && tNew >= 1.0) {
+        built = true;
+        for (let x = 8; x <= 28; x++) paint(gn, 0, [[x, 19]]);
+        paint(gn, 0, [[8, 20], [28, 20]]);
+        gn.invalidatePaths(true, { x0: 8, y0: 19, x1: 28, y1: 20 });
+        refAtBuild = un.path;
+      }
+      if (built && Math.floor(un.y / TS) === 19) sawNew++;
+      if (built && refAtBuild && un.path.length && un.path !== refAtBuild) { switches++; refAtBuild = un.path; }
+      updateGame(gn, DT); tNew += DT;
+    }
+    check('road-aware: a newly built road mid-route triggers a faster replan',
+      built && switches >= 1 && sawNew > 100 && tNew < tPlain20 - 0.5,
+      `newRoad=${f2(tNew)}s plain=${f2(tPlain20)}s switches=${switches} roadTicks=${sawNew}`);
+
+    // road destroyed ahead near the goal: replan cuts the corner; compact detour road vs plain baseline
+    const mkDetour = () => {
+      const g = board(); const u = spawn(g, 'villager', 0, 8, 22);
+      for (let x = 8; x <= 44; x++) paint(g, 0, [[x, 20]]);
+      for (let y = 20; y <= 22; y++) { paint(g, 0, [[8, y]]); paint(g, 0, [[44, y]]); }
+      g.invalidatePaths(true, null);
+      return { g, u };
+    };
+    const gPlain36 = board(); const uPlain36 = spawn(gPlain36, 'villager', 0, 8, 22);
+    const tPlain36 = travel(gPlain36, uPlain36, 44, 22);
+    let m = mkDetour();
+    let sawDetour = 0;
+    const tRoad36 = travel(m.g, m.u, 44, 22, 90, () => { if (Math.floor(m.u.y / TS) === 20) sawDetour++; });
+    m = mkDetour();
+    const gd = m.g, ud = m.u;
+    gd.applyOrder(0, [ud.id], { type: 'move', x: 44.5 * TS, y: 22.5 * TS });
+    let cut = false, cutSwitches = 0, cutRef = null, yAt42 = 0, tCut = 0;
+    while (tCut < 90 && ud.order.type !== 'idle') {
+      if (!cut && Math.floor(ud.y / TS) === 20 && ud.x >= 40 * TS) {
+        cut = true;
+        for (let x = 40; x <= 44; x++) gd.roadAt[20 * gd.w + x] = 0;
+        for (let y = 20; y <= 22; y++) gd.roadAt[y * gd.w + 44] = 0;
+        gd.invalidatePaths(true, { x0: 40, y0: 20, x1: 44, y1: 22 });
+        cutRef = ud.path;
+      }
+      if (cut && cutRef && ud.path.length && ud.path !== cutRef) { cutSwitches++; cutRef = ud.path; }
+      if (cut && !yAt42 && ud.x > 42.5 * TS) yAt42 = ud.y / TS;
+      updateGame(gd, DT); tCut += DT;
+    }
+    check('road-aware: a compact road detour is faster than the plain route in simulated time',
+      sawDetour > 200 && tRoad36 < tPlain36 - 1, `road=${f2(tRoad36)}s plain=${f2(tPlain36)}s detourTicks=${sawDetour}`);
+    check('road-aware: a destroyed road ahead triggers a replan and a changed route time',
+      cut && cutSwitches >= 1 && yAt42 > 21 && tCut >= tRoad36 && tCut < tPlain36 - 0.5,
+      `intact=${f2(tRoad36)}s destroyed=${f2(tCut)}s plain=${f2(tPlain36)}s switches=${cutSwitches} yAt42=${f2(yAt42)}`);
+
+    // hysteresis: a road that would only save <5% of the remaining route does not replace the current route,
+    // while a clearly better road does; repeated world updates on symmetric roads never flip the route.
+    const tryRoadRow = (row) => {
+      const g = board(); const u = spawn(g, 'villager', 0, 8, 20);
+      g.applyOrder(0, [u.id], { type: 'move', x: 30.5 * TS, y: 20.5 * TS });
+      let laid = false, sawRow = 0, sw = 0, last = null, t = 0;
+      while (t < 60 && u.order.type !== 'idle') {
+        if (!laid && t >= 1.0) {
+          laid = true;
+          for (let x = 10; x <= 30; x++) paint(g, 0, [[x, row]]);
+          for (let y = row; y <= 20; y++) { paint(g, 0, [[10, y]]); paint(g, 0, [[30, y]]); }
+          g.invalidatePaths(true, { x0: 10, y0: row, x1: 30, y1: 20 });
+        }
+        if (laid && Math.floor(u.y / TS) === row) sawRow++;
+        if (u.path.length && u.path !== last) { sw++; last = u.path; }
+        updateGame(g, DT); t += DT;
+      }
+      return { t, sawRow, sw };
+    };
+    const near = tryRoadRow(18), good = tryRoadRow(19);
+    check('road-aware: hysteresis keeps the current route when a new road gives only a small gain',
+      near.sawRow === 0 && near.sw === 1, `small-gain route row=${near.sawRow} switches=${near.sw} time=${f2(near.t)}s`);
+    check('road-aware: a clearly better new road replaces the route once',
+      good.sawRow > 100 && good.sw >= 2 && good.t < near.t - 0.5, `better-row ticks=${good.sawRow} switches=${good.sw} time=${f2(good.t)}s`);
+
+    const gs = board(); const us = spawn(gs, 'villager', 0, 8, 20);
+    for (let x = 8; x <= 28; x++) { paint(gs, 0, [[x, 19]]); paint(gs, 0, [[x, 21]]); }
+    paint(gs, 0, [[8, 20], [28, 20]]);
+    gs.invalidatePaths(true, null);
+    let symSw = 0, symLast = null, nextBump = 0.4;
+    const tSym = travel(gs, us, 28, 20, 60, (tt) => {
+      if (tt >= nextBump) { nextBump += 0.4; gs.invalidatePaths(true, { x0: 8, y0: 19, x1: 28, y1: 21 }); }
+      if (us.path.length && us.path !== symLast) { symSw++; symLast = us.path; }
+    });
+    check('road-aware: repeated world updates with equal routes never flip the unit back and forth',
+      symSw === 1 && tSym < tPlain20 - 0.4, `switches=${symSw} time=${f2(tSym)}s`);
+  }
+
+  // --- 12f: large map with several possible routes + deterministic result
+  {
+    const runLarge = () => {
+      const g = board({ mapSize: 144 }); const u = spawn(g, 'villager', 0, 10, 70);
+      for (let x = 10; x <= 130; x++) for (let y = 69; y <= 71; y++) put(g, x, y, T.HILL);
+      for (let x = 10; x <= 130; x++) { paint(g, 0, [[x, 68]]); paint(g, 0, [[x, 66]]); }
+      for (let y = 66; y <= 70; y++) { paint(g, 0, [[10, y]]); paint(g, 0, [[130, y]]); }
+      g.invalidatePaths(true, null);
+      let minY = 999, maxY = 0;
+      const t = travel(g, u, 130, 70, 180, () => { const ty = Math.floor(u.y / TS); if (ty < minY) minY = ty; if (ty > maxY) maxY = ty; });
+      return { t, minY, maxY };
+    };
+    const gp = board({ mapSize: 144 }); const up = spawn(gp, 'villager', 0, 10, 70);
+    const tPlainLarge = travel(gp, up, 130, 70, 180);
+    const l1 = runLarge(), l2 = runLarge();
+    check('road-aware: on a large map with several road routes the fastest route is chosen',
+      l1.minY === 68 && l1.maxY <= 70 && l1.t < tPlainLarge - 3,
+      `near-road=${f2(l1.t)}s plain=${f2(tPlainLarge)}s minY=${l1.minY} maxY=${l1.maxY}`);
+    check('road-aware: large-map routing is deterministic',
+      l1.t === l2.t && l1.minY === l2.minY && l1.maxY === l2.maxY,
+      `run1=${f2(l1.t)}s run2=${f2(l2.t)}s`);
+  }
+
+  // --- 12g: formation movement, villager resource/drop-off trips, AI army attack-move on roads
+  {
+    const gf = board();
+    for (let x = 8; x <= 28; x++) paint(gf, 0, [[x, 19]]);
+    paint(gf, 0, [[8, 20], [28, 20]]);
+    gf.invalidatePaths(true, null);
+    const a = gf.addUnit('spearman', 0, 8.5 * TS, 20.2 * TS);
+    const b = gf.addUnit('spearman', 0, 8.5 * TS, 20.8 * TS);
+    gf.applyOrder(0, [a.id, b.id], { type: 'move', x: 28.5 * TS, y: 20.5 * TS, form: 'line' });
+    const da = Math.hypot(a.dest.x - b.dest.x, a.dest.y - b.dest.y) / TS;
+    let tForm = 0, formRoad = 0;
+    while (tForm < 40 && (a.order.type !== 'idle' || b.order.type !== 'idle')) {
+      if (Math.floor(a.y / TS) === 19 || Math.floor(b.y / TS) === 19) formRoad++;
+      updateGame(gf, DT); tForm += DT;
+    }
+    const aOff = Math.hypot(a.x - a.dest.x, a.y - a.dest.y), bOff = Math.hypot(b.x - b.dest.x, b.y - b.dest.y);
+    check('road-aware: formation movement keeps distinct slots and both units arrive over the road',
+      a.order.type === 'idle' && b.order.type === 'idle' && da > 0.5 && aOff < 22 && bOff < 22 && formRoad > 100,
+      `time=${f2(tForm)}s slotDist=${f2(da)} tiles off=${f2(aOff)}/${f2(bOff)}px roadTicks=${formRoad}`);
+
+    const runGather = (withRoad) => {
+      const g = board();
+      g.placeBuilding(0, 'town_center', 8, 10, { free: true, complete: true });
+      g.refreshRoads();
+      const tree = g.addResource('tree', 26, 11, 500, true);
+      const v = g.addUnit('villager', 0, 12.5 * TS, 11.5 * TS);
+      if (withRoad) for (let x = 12; x <= 25; x++) paint(g, 0, [[x, 11]]);
+      g.invalidatePaths(true, null);
+      const startWood = g.players[0].resources.wood;
+      const ok = g.applyOrder(0, [v.id], { type: 'gather', targetId: tree.id });
+      let t = 0;
+      while (t < 45 && g.players[0].resources.wood <= startWood) { updateGame(g, DT); t += DT; }
+      return { ok, first: g.players[0].resources.wood > startWood ? t : 0 };
+    };
+    const gnr = runGather(false), grd = runGather(true);
+    check('road-aware: villagers use roads between resource and drop-off and deliver sooner',
+      gnr.ok && grd.ok && gnr.first > 0 && grd.first > 0 && grd.first < gnr.first - 0.5,
+      `noRoad=${f2(gnr.first)}s road=${f2(grd.first)}s`);
+
+    const runAiArmy = (withRoad) => {
+      const g = board({ players: [{ name: 'Road A', civ: 'edenmoor', team: 0, isAI: false }, { name: 'Road B', civ: 'grimhold', team: 1, isAI: true }] });
+      const u = spawn(g, 'spearman', 1, 8, 20);
+      if (withRoad) {
+        for (let x = 8; x <= 28; x++) paint(g, 1, [[x, 19]]);
+        paint(g, 1, [[8, 20], [28, 20]]);
+      }
+      g.invalidatePaths(true, null);
+      const okAi = g.act(1, { type: 'order', units: [u.id], order: { type: 'attackMove', x: 28.5 * TS, y: 20.5 * TS }, silent: true });
+      let t = 0, saw = 0;
+      while (t < 60 && u.order.type !== 'idle') {
+        if (Math.floor(u.y / TS) === 19) saw++;
+        updateGame(g, DT); t += DT;
+      }
+      return { okAi, t, saw, idle: u.order.type === 'idle' };
+    };
+    const ap = runAiArmy(false), ar = runAiArmy(true);
+    check('road-aware: AI armies attack-move along their own roads when that is faster',
+      ap.okAi && ar.okAi && ap.idle && ar.idle && ar.saw > 100 && ar.t < ap.t - 0.4,
+      `plain=${f2(ap.t)}s road=${f2(ar.t)}s roadTicks=${ar.saw}`);
+  }
+}
+
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

@@ -1,6 +1,6 @@
 // Per-tick simulation: units, villagers, buildings, combat, projectiles, animals, relics, victory.
 import {
-  TS, T, TERRAIN, BALANCE, UNITS, BUILDINGS, RESOURCE_INFO, ANIMALS, TECH_BY_ID, RES_IDS, resName,
+  TS, T, TERRAIN, BALANCE, UNITS, BUILDINGS, RESOURCE_INFO, ANIMALS, TECH_BY_ID, RES_IDS, resName, PATH_RULES,
 } from './config.js';
 import { clamp, dist, dist2 } from './util.js';
 import { SHIP_TYPES } from './game.js';
@@ -246,8 +246,100 @@ function armyUnreachable(g, u, ord) {
   return false;
 }
 
+// ------------------------------------------------------------------ path queue helpers
+function tileCostAt(g, cost, px, py) {
+  const tx = clamp(Math.floor(px / TS), 0, g.w - 1), ty = clamp(Math.floor(py / TS), 0, g.h - 1);
+  return cost[ty * g.w + tx];
+}
+// Cost of a straight movement segment on a cost grid (same units as A*: tile cost * tiles travelled).
+function segmentCost(cost, g, x0, y0, x1, y1) {
+  const d = Math.hypot(x1 - x0, y1 - y0);
+  if (d < 1e-6) return 0;
+  const steps = Math.max(1, Math.ceil(d / (TS * 0.5)));
+  let c = 0;
+  for (let k = 1; k <= steps; k++) {
+    const t = k / steps;
+    c += tileCostAt(g, cost, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+  }
+  return c * (d / TS / steps);
+}
+function pointBlocked(g, cost, pid, px, py) {
+  const tx = clamp(Math.floor(px / TS), 0, g.w - 1), ty = clamp(Math.floor(py / TS), 0, g.h - 1);
+  const i = ty * g.w + tx;
+  if (cost[i] <= 0) return true;
+  const gt = g.gateOwner[i];
+  return !!(gt && gt !== pid + 1);
+}
+// True when any tile on the unit's remaining smoothed route is now blocked, closed or closed by a gate.
+function remainingPathBlocked(g, cost, pid, u, pts, fromIdx) {
+  let x0 = u.x, y0 = u.y;
+  for (let k = fromIdx; k < pts.length; k++) {
+    const x1 = pts[k].x, y1 = pts[k].y;
+    const d = Math.hypot(x1 - x0, y1 - y0);
+    const steps = Math.max(1, Math.ceil(d / (TS * 0.4)));
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps;
+      if (pointBlocked(g, cost, pid, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)) return true;
+    }
+    x0 = x1; y0 = y1;
+  }
+  return false;
+}
+function remainingPathCost(g, cost, u, pts, fromIdx) {
+  let c = 0, x0 = u.x, y0 = u.y;
+  for (let k = fromIdx; k < pts.length; k++) {
+    c += segmentCost(cost, g, x0, y0, pts[k].x, pts[k].y);
+    x0 = pts[k].x; y0 = pts[k].y;
+  }
+  return c;
+}
+// Military and group orders replan whenever roads or borders change near their route. Villagers, builders and
+// repairers already request a fresh road-aware path for every trip and replan only when their route becomes invalid.
+const REPLAN_FAST = { move: 1, attackMove: 1, patrol: 1, joinArmy: 1, load: 1 };
+const REPLAN_ALL = { move: 1, attackMove: 1, patrol: 1, joinArmy: 1, load: 1, gather: 1, build: 1, repair: 1 };
+// After roads or borders changed, queue a replan for moving units whose fixed destination route is blocked
+// or lies near the changed area. processPathQueue compares the new route with the remaining old route.
+function scanForReplans(g) {
+  const rect = g.routeDirty || { x0: 0, y0: 0, x1: g.w - 1, y1: g.h - 1 };
+  const m = 6 * TS;
+  const rx0 = rect.x0 * TS - m, ry0 = rect.y0 * TS - m, rx1 = (rect.x1 + 1) * TS + m, ry1 = (rect.y1 + 1) * TS + m;
+  for (const u of g.units) {
+    if (u.dead || u.garrison || u.isShip) continue;
+    if (!u.path || !u.path.length || u.pathPending) continue;
+    if (u.routeEpoch === g.routeEpoch) continue;
+    const ord = u.order;
+    if (!ord || !REPLAN_ALL[ord.type] || u.combatTarget) { u.routeEpoch = g.routeEpoch; continue; }
+    if (u.pathGoalX == null || u.pathGoalY == null) { u.routeEpoch = g.routeEpoch; continue; }
+    if (g.pathQueue.length >= 380) { u.routeEpoch = g.routeEpoch; continue; }
+    const grid = g.pathGridFor(u);
+    const oldInvalid = remainingPathBlocked(g, grid.arr, u.owner, u, u.path, u.pathIdx);
+    if (!oldInvalid && !REPLAN_FAST[ord.type]) { u.routeEpoch = g.routeEpoch; continue; }
+    let near = oldInvalid;
+    if (!near) {
+      let bx0 = u.x, by0 = u.y, bx1 = u.x, by1 = u.y;
+      for (let k = u.pathIdx; k < u.path.length; k++) {
+        const p = u.path[k];
+        if (p.x < bx0) bx0 = p.x; if (p.x > bx1) bx1 = p.x;
+        if (p.y < by0) by0 = p.y; if (p.y > by1) by1 = p.y;
+      }
+      near = bx1 >= rx0 && bx0 <= rx1 && by1 >= ry0 && by0 <= ry1;
+    }
+    if (!near) { u.routeEpoch = g.routeEpoch; continue; }
+    const oldCost = oldInvalid ? 0 : remainingPathCost(g, grid.arr, u, u.path, u.pathIdx);
+    g.requestPath(u, u.pathGoalX, u.pathGoalY);
+    const req = g.pathQueue[g.pathQueue.length - 1];
+    if (req && req.u === u) { req.replan = true; req.oldCost = oldCost; req.oldInvalid = oldInvalid; }
+    else u.routeEpoch = g.routeEpoch;
+  }
+}
+
 // ------------------------------------------------------------------ path queue
 function processPathQueue(g) {
+  if (g.routeScanEpoch !== g.routeEpoch) {
+    g.routeScanEpoch = g.routeEpoch;
+    scanForReplans(g);
+    g.routeDirty = null;
+  }
   const queue = g.pathQueue;
   if (!queue.length) return;
   const pf = g.paths;
@@ -259,23 +351,37 @@ function processPathQueue(g) {
     if (!u || u.dead || u.pathReqId !== req.reqId) continue;
     if (count >= 8) { keep.push(req); continue; }
     count++;
-    const cost = req.ship ? g.costShip : g.landCostFor(req.owner != null ? req.owner : u.owner);
+    const owner = req.owner != null ? req.owner : u.owner;
+    const cls = req.cls || g.pathClassFor(u);
+    const grid = req.ship ? g.pathGrid(owner, 'naval') : g.pathGrid(owner, cls);
+    const cost = grid.arr;
     let sx = req.sx, sy = req.sy;
     const curX = clamp(Math.floor(u.x / TS), 0, g.w - 1), curY = clamp(Math.floor(u.y / TS), 0, g.h - 1);
     if (Math.abs(curX - sx) + Math.abs(curY - sy) > 2) {
       const st = pf.nearestPassable(cost, g.gateOwner, u.owner, curX, curY, 3);
       if (st) { sx = st.x; sy = st.y; }
     }
-    let tiles = pf.find(cost, g.gateOwner, u.owner, sx, sy, req.gx, req.gy, 16000);
+    let tiles = pf.find(cost, g.gateOwner, u.owner, sx, sy, req.gx, req.gy, 20000, grid.minCost);
     if (!tiles || tiles.length === 0) {
       // Goal tile is unreachable (for example a passable pocket behind trees): aim for the nearest reachable tile instead.
       const fx = clamp(Math.floor(req.finalX / TS), 0, g.w - 1), fy = clamp(Math.floor(req.finalY / TS), 0, g.h - 1);
       const alt = pf.reachableGoal(cost, g.gateOwner, u.owner, sx, sy, fx, fy);
-      if (alt && (alt.x !== req.gx || alt.y !== req.gy)) tiles = pf.find(cost, g.gateOwner, u.owner, sx, sy, alt.x, alt.y, 16000);
+      if (alt && (alt.x !== req.gx || alt.y !== req.gy)) tiles = pf.find(cost, g.gateOwner, u.owner, sx, sy, alt.x, alt.y, 20000, grid.minCost);
     }
     u.pathPending = false;
-    if (!tiles || tiles.length === 0) { u.path = []; u.noPathT = 1.2; continue; }
-    // Path smoothing (string pulling)
+    if (!tiles || tiles.length === 0) {
+      if (req.replan && !req.oldInvalid) { u.pathEpoch = g.pathEpoch; u.routeEpoch = g.routeEpoch; continue; }
+      u.path = []; u.noPathT = 1.2; continue;
+    }
+    // Path smoothing (string pulling), but only when the shortcut is not more expensive than the tiles it
+    // replaces, so a unit keeps to a road instead of cutting the corner across grass.
+    const pref = new Float32Array(tiles.length);
+    for (let k = 1; k < tiles.length; k++) {
+      const a = tiles[k - 1], b = tiles[k];
+      const ax = a % g.w, ay = (a / g.w) | 0, bx = b % g.w, by = (b / g.w) | 0;
+      const step = (ax !== bx && ay !== by) ? 1.41421356 : 1;
+      pref[k] = pref[k - 1] + cost[b] * step;
+    }
     const pts = [];
     let i = 0;
     while (i < tiles.length - 1) {
@@ -283,7 +389,9 @@ function processPathQueue(g) {
       const cx = tiles[i] % g.w, cy = (tiles[i] / g.w) | 0;
       for (let j = Math.min(tiles.length - 1, i + 28); j > i + 1; j--) {
         const tx = tiles[j] % g.w, ty = (tiles[j] / g.w) | 0;
-        if (pf.lineClear(cost, g.gateOwner, u.owner, cx, cy, tx, ty)) { far = j; break; }
+        if (!pf.lineClear(cost, g.gateOwner, u.owner, cx, cy, tx, ty)) continue;
+        const straight = segmentCost(cost, g, (cx + 0.5) * TS, (cy + 0.5) * TS, (tx + 0.5) * TS, (ty + 0.5) * TS);
+        if (straight <= (pref[j] - pref[i]) + 0.02) { far = j; break; }
       }
       const tx = tiles[far] % g.w, ty = (tiles[far] / g.w) | 0;
       pts.push({ x: (tx + 0.5) * TS, y: (ty + 0.5) * TS });
@@ -294,7 +402,17 @@ function processPathQueue(g) {
     const ftx = clamp(Math.floor(req.finalX / TS), 0, g.w - 1), fty = clamp(Math.floor(req.finalY / TS), 0, g.h - 1);
     if (ftx === lx && fty === ly) pts.push({ x: req.finalX, y: req.finalY });
     else if (!pts.length) pts.push({ x: (lx + 0.5) * TS, y: (ly + 0.5) * TS });
+    // Replan hysteresis: keep the current valid route unless the new one is clearly cheaper.
+    if (req.replan && !req.oldInvalid && req.oldCost > 0) {
+      let nc = 0, ax = u.x, ay = u.y;
+      for (const pt of pts) { nc += segmentCost(cost, g, ax, ay, pt.x, pt.y); ax = pt.x; ay = pt.y; }
+      if (nc >= req.oldCost * (1 - PATH_RULES.switchMargin)) {
+        u.pathEpoch = g.pathEpoch; u.routeEpoch = g.routeEpoch;
+        continue;
+      }
+    }
     u.path = pts; u.pathIdx = 0; u.stuckT = 0; u.lastX = u.x; u.lastY = u.y;
+    u.pathEpoch = g.pathEpoch; u.routeEpoch = g.routeEpoch;
   }
   g.pathQueue = keep;
   void SHIP_TYPES;
@@ -1497,7 +1615,7 @@ function updateVictory(g, dt) {
     }
     // With a Town Center left, a player can still recover while there is food in the bank or a boat is fishing.
     if (hasVillager || (hasTC && (p.resources.food >= 50 || hasFoodShip))) continue;
-    p.defeated = true; p.wonderT = 0; p.relicT = 0;
+    p.defeated = true; p.wonderT = 0; p.relicT = 0; g.invalidatePaths(true, null);
     // A fallen realm's land becomes neutral, so borders must be recalculated for everyone.
     g.diploStamp = (g.diploStamp || 0) + 1; if (g.landCostCache) g.landCostCache.clear();
     for (const r of g.relics) if (r.holder === p.id) { r.holder = null; r.claimT = 0; r.claimPid = null; }

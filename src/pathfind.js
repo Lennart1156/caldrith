@@ -46,7 +46,8 @@ export class Pathfinder {
   }
 
   // Returns an array of tile indices from start to goal, or null.
-  find(cost, gates, pid, sx, sy, gx, gy, maxNodes = 9000) {
+  // hScale is the smallest edge cost in the grid (cost per tile), used to keep the heuristic admissible.
+  find(cost, gates, pid, sx, sy, gx, gy, maxNodes = 9000, hScale = 1) {
     const w = this.w, h = this.h;
     if (sx < 0 || sy < 0 || sx >= w || sy >= h || gx < 0 || gy < 0 || gx >= w || gy >= h) return null;
     const start = sy * w + sx, goal = gy * w + gx;
@@ -61,9 +62,10 @@ export class Pathfinder {
     const state = this.state, closed = this.closed, g = this.g, f = this.f, came = this.came, heap = this.heap;
     heap.clear();
     g[start] = 0;
+    const hs = hScale > 0 ? hScale : 1;
     const hx = (x, y) => {
       const dx = Math.abs(x - gx), dy = Math.abs(y - gy);
-      return (dx + dy) + (1.41421356 - 2) * Math.min(dx, dy);
+      return ((dx + dy) + (1.41421356 - 2) * Math.min(dx, dy)) * hs;
     };
     f[start] = hx(sx, sy);
     state[start] = st;

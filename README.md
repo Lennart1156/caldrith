@@ -50,7 +50,7 @@ Ember Crown is a complete real-time strategy game in the spirit of the classic a
 - Villagers gather, carry and drop off at the right building; farms wear out and are rebuilt.
 - 20 buildings: Town Center, houses, storehouses, mills, lumber and mining camps, markets, farms, docks, barracks, archery ranges, stables, siege workshops, blacksmiths, castles, watchtowers, fortified towers, palisades, stone walls, gates and a Wonder.
 - Market with dynamic prices, trade carts and trade ships on trade routes.
-- **Roads** grow automatically between your completed buildings, and your land units walk 15 % faster on them.
+- **Roads** grow automatically between your completed buildings; your land units walk 15 % faster on them, and the pathfinder weighs terrain, unit class and your own roads so routes follow the fastest simulated travel time.
 - Population limit from houses, idle-villager button, automatic worker assignment.
 
 ### Military

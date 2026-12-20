@@ -16,6 +16,27 @@ export const TERRAIN = [
   { name: 'Water', cost: 1.0, build: false, land: false, water: true, colors: ['#2c628c', '#306a96', '#285b84'] },
 ];
 
+// Per unit class pathfinding terrain cost multipliers, indexed by terrain id (T).
+// They multiply the base terrain cost, so heavy units avoid hindering ground more strongly.
+export const PATH_MODS = {
+  villager: [1.0, 1.0, 1.05, 1.0, 1.05, 1.15, 1.0, 1.0],
+  infantry: [1.0, 1.0, 1.05, 1.0, 1.10, 1.20, 1.0, 1.0],
+  archer: [1.0, 1.0, 1.05, 1.0, 1.00, 1.10, 1.0, 1.0],
+  cavalry: [1.0, 1.0, 0.90, 1.0, 1.35, 1.40, 1.0, 1.0],
+  siege: [1.0, 1.0, 1.15, 1.0, 1.60, 1.70, 1.0, 1.0],
+  trade: [1.0, 1.0, 1.05, 1.0, 1.10, 1.20, 1.0, 1.0],
+  naval: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+};
+// Villagers and trade carts keep only gentle terrain preferences; combat classes use the full modifiers above.
+export const PATH_MOD_SCALE = { villager: 0.6, trade: 0.6 };
+export const PATH_RULES = {
+  // A* heuristic weight (1 = admissible octile heuristic, slightly more finds the goal faster).
+  heuristicWeight: 1.001,
+  // An automatic replan only replaces the current route when it is at least this fraction cheaper,
+  // so routes with nearly equal cost never make a unit switch back and forth.
+  switchMargin: 0.05,
+};
+
 export const BALANCE = {
   roadSpeed: 1.15,
   baseCarry: 10,

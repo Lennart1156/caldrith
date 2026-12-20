@@ -2,6 +2,7 @@
 import {
   TS, T, TERRAIN, BALANCE, CIV_BY_ID, UNITS, BUILDINGS, TECHS, TECH_BY_ID, AGES, AGE_COST, AGE_TIME,
   PLAYER_COLORS, DIFFICULTY, PERSONALITIES, RES_IDS, RESOURCE_INFO, ANIMALS, DEFAULT_MATCH, resName,
+  PATH_MODS, PATH_MOD_SCALE,
 } from './config.js';
 import { RNG, clamp, dist, dist2, b64enc, b64dec, SpatialHash } from './util.js';
 import { t, t as tr } from './i18n.js';
@@ -92,6 +93,8 @@ export class Game {
     this.mapType = this.cfg.mapType;
     this.nationAt = null; this.landCostCache = new Map(); this.diploStamp = 0;
     this.roadAt = null; this.roadKey = '';
+    this.pathEpoch = 0; this.pathCostCache = new Map();
+    this.routeEpoch = 0; this.routeScanEpoch = -1; this.routeDirty = null;
     this.fog = [];
     this.effectPool = [];
     this.projPool = [];
@@ -203,6 +206,11 @@ export class Game {
 
   _buildGrids() {
     const n = this.w * this.h;
+    this.pathEpoch = (this.pathEpoch || 0) + 1;
+    this.pathCostCache = new Map();
+    this.landVersion = (this.landVersion || 0) + 1; this.landCostCache = new Map();
+    this.routeDirty = null; this.routeScanEpoch = -1;
+    this.routeEpoch = (this.routeEpoch || 0) + 1;
     this.costLand = new Float32Array(n);
     this.costShip = new Float32Array(n);
     this.blockLand = new Uint8Array(n);
@@ -217,10 +225,30 @@ export class Game {
   refreshTile(i) {
     const t = this.terrain[i];
     const info = TERRAIN[t];
-    if (t === T.WATER || t === T.MOUNTAIN || this.blockLand[i]) this.costLand[i] = 0;
-    else this.costLand[i] = info.cost;
-    this.costShip[i] = (t === T.WATER && !this.blockShip[i]) ? 1 : 0;
+    const nl = (t === T.WATER || t === T.MOUNTAIN || this.blockLand[i]) ? 0 : info.cost;
+    const ns = (t === T.WATER && !this.blockShip[i]) ? 1 : 0;
+    if (this.costLand) { const p = this.costLand[i]; this.costLand[i] = nl; if (this.costLand[i] !== p) { this.landVersion = (this.landVersion || 0) + 1; this._bumpPathEpoch(); } }
+    if (this.costShip) { const p = this.costShip[i]; this.costShip[i] = ns; if (this.costShip[i] !== p) this._bumpPathEpoch(); }
   }
+
+  // Path caches are keyed by pathEpoch. routeEpoch additionally marks changes that can change which
+  // route is best (roads, diplomacy, fallen realms) and triggers a replan scan for moving units.
+  invalidatePaths(route = false, rect = null) {
+    this.pathEpoch = (this.pathEpoch || 0) + 1;
+    if (!route) return;
+    this.routeEpoch = (this.routeEpoch || 0) + 1;
+    if (rect && this.w > 0) {
+      const d = this.routeDirty;
+      if (!d) this.routeDirty = { x0: rect.x0, y0: rect.y0, x1: rect.x1, y1: rect.y1 };
+      else {
+        if (rect.x0 < d.x0) d.x0 = rect.x0; if (rect.y0 < d.y0) d.y0 = rect.y0;
+        if (rect.x1 > d.x1) d.x1 = rect.x1; if (rect.y1 > d.y1) d.y1 = rect.y1;
+      }
+    } else {
+      this.routeDirty = { x0: 0, y0: 0, x1: this.w - 1, y1: this.h - 1 };
+    }
+  }
+  _bumpPathEpoch() { this.invalidatePaths(false); }
 
   // ---------------------------------------------------------------- bonuses & stats
   computeBonus(p) {
@@ -384,7 +412,7 @@ export class Game {
   landCostFor(owner) {
     if (!this.nationAt || owner == null || !this.players[owner]) return this.costLand;
     const hit = this.landCostCache.get(owner);
-    if (hit && hit.stamp === this.diploStamp) return hit.arr;
+    if (hit && hit.stamp === this.diploStamp && hit.epoch === this.landVersion) return hit.arr;
     const arr = new Float32Array(this.costLand);
     for (let y = 0; y < this.h; y++) {
       const row = y * this.w;
@@ -393,9 +421,50 @@ export class Game {
         if (arr[i] > 0 && this.tileClosedTo(owner, x, y)) arr[i] = 0;
       }
     }
-    this.landCostCache.set(owner, { stamp: this.diploStamp, arr });
+    this.landCostCache.set(owner, { stamp: this.diploStamp, epoch: this.landVersion, arr });
     return arr;
   }
+
+  // Road-aware path cost grid for one realm and one unit class (cached per pathEpoch).
+  // Tile cost = terrain cost * unit-class terrain modifier / road speed on that realm's own roads.
+  // Closed foreign realms are already 0 in landCostFor(owner); ships use the water grid without roads.
+  pathGrid(owner, cls = 'infantry') {
+    cls = cls || 'infantry';
+    const ship = cls === 'naval';
+    const key = (owner == null ? -1 : owner) + ':' + cls;
+    if (!this.pathCostCache) this.pathCostCache = new Map();
+    const hit = this.pathCostCache.get(key);
+    if (hit && hit.epoch === this.pathEpoch) return hit;
+    const n = this.w * this.h;
+    const arr = new Float32Array(n);
+    const base = ship ? this.costShip : (owner != null && this.players[owner] ? this.landCostFor(owner) : this.costLand);
+    const mod = PATH_MODS[cls] || null;
+    const modScale = mod && PATH_MOD_SCALE[cls] != null ? PATH_MOD_SCALE[cls] : 1;
+    const roadFactor = 1 / (BALANCE.roadSpeed || 1);
+    const roads = !ship && owner != null && this.roadAt && this.roadAt.length === n ? this.roadAt : null;
+    const own = owner != null ? owner + 1 : 0;
+    const terrain = this.terrain;
+    let minCost = Infinity;
+    for (let i = 0; i < n; i++) {
+      let c = base[i];
+      if (c <= 0) continue;
+      if (mod) c *= 1 + ((mod[terrain[i]] || 1) - 1) * modScale;
+      if (roads && roads[i] === own) c *= roadFactor;
+      arr[i] = c;
+      if (c < minCost) minCost = c;
+    }
+    if (!isFinite(minCost)) minCost = 1;
+    const entry = { epoch: this.pathEpoch, arr, minCost };
+    this.pathCostCache.set(key, entry);
+    return entry;
+  }
+  pathCostFor(owner, cls = 'infantry') { return this.pathGrid(owner, cls).arr; }
+  pathClassFor(u) {
+    if (u.isShip) return 'naval';
+    const def = UNITS[u.type];
+    return def && def.cls && PATH_MODS[def.cls] ? def.cls : 'infantry';
+  }
+  pathGridFor(u) { return this.pathGrid(u.owner, this.pathClassFor(u)); }
 
   // ---------------------------------------------------------------- roads
   // Every completed building links by a dirt road to the nearest other completed building of the same realm.
@@ -405,9 +474,11 @@ export class Game {
     let cnt = 0, sum = 0;
     for (const b of this.buildings) if (!b.dead && b.done && b.owner != null) { cnt++; sum += b.id * 31 + b.owner; }
     const key = cnt + ':' + sum;
-    if (this.roadKey === key && this.roadAt && this.roadAt.length === this.w * this.h) return;
+    const n = this.w * this.h;
+    if (this.roadKey === key && this.roadAt && this.roadAt.length === n) return;
     this.roadKey = key;
-    if (!this.roadAt || this.roadAt.length !== this.w * this.h) this.roadAt = new Uint8Array(this.w * this.h);
+    const prev = this.roadAt && this.roadAt.length === n ? this.roadAt.slice() : null;
+    if (!this.roadAt || this.roadAt.length !== n) this.roadAt = new Uint8Array(n);
     this.roadAt.fill(0);
     const list = this.buildings.filter(b => !b.dead && b.done && b.owner != null && b.type !== 'dock' && !(BUILDINGS[b.type] && BUILDINGS[b.type].farm));
     const maxD2 = (26 * TS) * (26 * TS);
@@ -419,6 +490,22 @@ export class Game {
         if (d < nd) { nd = d; near = o; }
       }
       if (near) this._markRoad(b, near);
+    }
+    // Invalidate path costs and mark the changed road tiles so units near the change can replan.
+    if (!prev) this.invalidatePaths(true, null);
+    else {
+      let x0 = this.w, y0 = this.h, x1 = -1, y1 = -1;
+      for (let y = 0; y < this.h; y++) {
+        const row = y * this.w;
+        for (let x = 0; x < this.w; x++) {
+          const i = row + x;
+          if (prev[i] === this.roadAt[i]) continue;
+          if (x < x0) x0 = x; if (x > x1) x1 = x;
+          if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+      }
+      if (x1 >= 0) this.invalidatePaths(true, { x0, y0, x1, y1 });
+      else this.invalidatePaths(false);
     }
   }
   _markRoad(a, b) {
@@ -442,7 +529,7 @@ export class Game {
 
   // ---------------------------------------------------------------- diplomacy
   getRel(a, b) { return this.players[a].diplo[b] || 'war'; }
-  setRel(a, b, rel) { this.players[a].diplo[b] = rel; this.players[b].diplo[a] = rel; this.diploStamp++; }
+  setRel(a, b, rel) { this.players[a].diplo[b] = rel; this.players[b].diplo[a] = rel; this.diploStamp++; this.invalidatePaths(true, null); }
   isAlly(a, b) { return a === b || this.getRel(a, b) === 'ally'; }
   isEnemy(a, b) { return a !== b && b != null && this.getRel(a, b) === 'war' && !this.players[b].defeated; }
   visionAllies(pid) {
@@ -548,6 +635,7 @@ export class Game {
   }
 
   _blockBuilding(b, on) {
+    if (BUILDINGS[b.type] && BUILDINGS[b.type].gate) { this.landVersion = (this.landVersion || 0) + 1; this._bumpPathEpoch(); }
     for (let dy = 0; dy < b.size; dy++) for (let dx = 0; dx < b.size; dx++) {
       const tx = b.bx + dx, ty = b.by + dy;
       if (tx < 0 || ty < 0 || tx >= this.w || ty >= this.h) continue;
@@ -796,6 +884,7 @@ export class Game {
       const free = this.findFreeSpotNear(u.x, u.y, ship, 10, u.owner);
       u.x = free.x; u.y = free.y;
     }
+    u.pathGoalX = gx; u.pathGoalY = gy;
     const reqId = ++this.pathReqSeq;
     u.pathReqId = reqId; u.pathPending = true;
     if (this.pathQueue.length >= 400) {
@@ -805,7 +894,7 @@ export class Game {
         if (d.u && d.u.pathReqId === d.reqId && d.u.pathPending) { d.u.pathPending = false; d.u.noPathT = 0.2; }
       }
     }
-    this.pathQueue.push({ u, reqId, sx: start ? start.x : stx, sy: start ? start.y : sty, gx: goal.x, gy: goal.y, ship, owner: u.owner, finalX: gx, finalY: gy });
+    this.pathQueue.push({ u, reqId, sx: start ? start.x : stx, sy: start ? start.y : sty, gx: goal.x, gy: goal.y, ship, owner: u.owner, cls: this.pathClassFor(u), finalX: gx, finalY: gy });
   }
 
   applyOrder(pid, ids, order) {
