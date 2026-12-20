@@ -1,11 +1,14 @@
 // Procedural terrain painter: turns the tile grid into a polished strategy-game map.
 // It is painted once per match into an offscreen canvas:
-//   - wavy coastlines with turquoise shallows, deeper blue offshore water, a thin foam line at the waterline,
-//     a soft breaker band and ripple streaks
-//   - lush grass, warm golden plains, warm sand with wet-sand strip at the waterline, mossy forest floor
-//   - hills with shaded slopes and sunlit tops; mountains with lit rock faces and clean snow caps
-//   - a subtle tile mosaic: per-tile tone / warm-cool variation from a hash, soft beveled tile edges on land
-//     and painted tile details (crop-row fields, meadow patches, baked tree canopies, stones, ripples, pebbles)
+//   - smooth, meandering coastlines (domain-warped waterline, never tile steps) with pale turquoise shallows,
+//     teal mid-water, rich deep blue offshore, a thin foam line at the waterline, a soft breaker band,
+//     ripple streaks and a few glints
+//   - lush layered greens with soft sunlit and cool patches, golden plains, warm sand with a wet strip at the
+//     waterline, mossy forest floor
+//   - hills with lit NW slopes and shaded SE slopes; mountains with lit rock faces, snowy caps and soft cast
+//     shadows on the ground to the south-east
+//   - hand-painted details: organic cultivated plots with curved furrows (never rectangles), soft meadow washes,
+//     tiny flowers, baked forest canopies, hill stones and tufts, sand ripples, dirt pebbles
 // Moving details (waves, grass tufts) are drawn on top by the renderer every frame.
 import { TS, T, TERRAIN } from './config.js';
 import { EUROPE_BOUNDS, EUROPE_COUNTRIES, europeCountryAt } from './mapgen.js';
@@ -14,13 +17,13 @@ const WATER = T.WATER;
 const HEIGHT = [0.14, 0.16, 0.05, 0.10, 0.18, 0.48, 1.0, 0];
 // Local palette: saturated but natural, like a hand-painted strategy map. TERRAIN colours are the fallback.
 const PALETTE = [
-  [80, 138, 58],    // T.GRASS — lush meadow green
-  [142, 140, 68],   // T.PLAINS — warm golden olive
-  [222, 196, 130],  // T.SAND — warm sand
-  [150, 120, 82],   // T.DIRT
-  [52, 94, 44],     // T.FOREST — mossy forest floor
-  [120, 132, 74],   // T.HILL
-  [124, 115, 106],  // T.MOUNTAIN — grey-brown rock
+  [84, 144, 58],    // T.GRASS — lush meadow green
+  [150, 146, 72],   // T.PLAINS — warm golden olive
+  [228, 202, 138],  // T.SAND — warm sand
+  [156, 124, 84],   // T.DIRT
+  [50, 92, 42],     // T.FOREST — mossy forest floor
+  [124, 138, 76],   // T.HILL
+  [126, 118, 110],  // T.MOUNTAIN — grey-brown rock
   [40, 104, 140],   // T.WATER (fallback only; water is painted separately)
 ];
 
@@ -99,9 +102,37 @@ function paintNationOverlay(c2, cw, ch, cstat, natColors) {
   c2.restore();
 }
 
-// Painted tile details on top of the pixel layer: crop-row field plots, meadow patches with tiny flowers,
-// baked tree-crown clusters on forest tiles, hill stones and grass tufts, sand ripples and dirt pebbles.
-// Soft and low-contrast so units and buildings stay readable on top.
+// Soft cast shadows on the ground to the south-east of hills and mountains (sun from the upper left).
+// Drawn with radial gradients before the tile details so fields and trees sit on top of the shadow.
+function paintReliefShadows(c2, g, TP) {
+  const W = g.w, H = g.h, ter = g.terrain;
+  c2.save();
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const t = ter[y * W + x];
+      if (t !== T.MOUNTAIN && t !== T.HILL) continue;
+      const mtn = t === T.MOUNTAIN;
+      const x0 = (x + 0.5) * TP, y0 = (y + 0.5) * TP;
+      const ox = x0 + TP * (mtn ? 0.30 : 0.18), oy = y0 + TP * (mtn ? 0.36 : 0.20);
+      const rr = TP * (mtn ? 0.90 : 0.62);
+      // softer shadow where the shadow falls on open water
+      const sx = Math.min(W - 1, x + 1), sy = Math.min(H - 1, y + 1);
+      const wet = ter[sy * W + sx] === WATER;
+      const a = (mtn ? 0.30 : 0.13) * (wet ? 0.45 : 1);
+      const gr = c2.createRadialGradient(ox, oy, rr * 0.10, ox, oy, rr);
+      gr.addColorStop(0, `rgba(16,24,28,${a.toFixed(3)})`);
+      gr.addColorStop(0.55, `rgba(16,24,28,${(a * 0.52).toFixed(3)})`);
+      gr.addColorStop(1, 'rgba(16,24,28,0)');
+      c2.fillStyle = gr;
+      c2.beginPath(); c2.ellipse(ox, oy, rr * 1.15, rr * 0.82, 0.32, 0, 6.283); c2.fill();
+    }
+  }
+  c2.restore();
+}
+
+// Painted details on top of the pixel layer: organic cultivated plots with curved furrows, soft meadow washes
+// with tiny flowers, baked forest canopies, hill stones and tufts, sand ripples and dirt pebbles.
+// Soft and low-contrast so units and buildings stay readable on top; nothing is rectangular.
 function paintTileDetails(c2, g, TP, seed) {
   const W = g.w, H = g.h, ter = g.terrain;
   const th = (x, y, salt) => {
@@ -121,61 +152,88 @@ function paintTileDetails(c2, g, TP, seed) {
         else if (x < W - 1 && ter[y * W + x + 1] === WATER) nearWater = true;
         else if (y > 0 && ter[(y - 1) * W + x] === WATER) nearWater = true;
         else if (y < H - 1 && ter[(y + 1) * W + x] === WATER) nearWater = true;
-        if (nearWater) continue;
-        const h0 = th(x, y, 1);
-        if (h0 < 0.25) {
-          // cultivated field plot with crop rows (soft edges, slightly irregular size)
-          const h1 = th(x, y, 2), h2 = th(x, y, 3), h3 = th(x, y, 4);
-          const padX = TP * (0.11 + h2 * 0.06), padY = TP * (0.12 + h3 * 0.07);
-          const fx = x0 + padX, fy = y0 + padY, fw = TP - padX * 2, fh = TP - padY * 2;
-          const ripe = h1 > 0.42;
-          c2.fillStyle = ripe ? (t === T.PLAINS ? 'rgba(238,204,104,0.14)' : 'rgba(214,194,92,0.12)') : 'rgba(40,86,38,0.12)';
-          c2.fillRect(fx, fy, fw, fh);
+        const h0 = th(x, y, 1), h1 = th(x, y, 2), h2 = th(x, y, 3), h3 = th(x, y, 4);
+        if (!nearWater && h0 < 0.125) {
+          // cultivated plot: soft rotated oval with curved furrow lines (hand-painted, never a rectangle)
+          const cx = x0 + TP * (0.45 + (h2 - 0.5) * 0.16), cy = y0 + TP * (0.45 + (h3 - 0.5) * 0.16);
+          const rx = TP * (0.30 + h2 * 0.055), ry = TP * (0.185 + h3 * 0.05), rot = (h2 - 0.5) * 1.5;
+          const ripe = h1 > 0.45;
+          c2.save();
+          c2.translate(cx, cy); c2.rotate(rot);
+          c2.fillStyle = ripe
+            ? (t === T.PLAINS ? 'rgba(242,208,112,0.22)' : 'rgba(224,202,102,0.18)')
+            : 'rgba(64,120,48,0.22)';
+          c2.beginPath(); c2.ellipse(0, 0, rx, ry, 0, 0, 6.283); c2.fill();
+          c2.beginPath(); c2.ellipse(0, 0, rx * 0.92, ry * 0.92, 0, 0, 6.283); c2.clip();
           const rows = 3 + Math.floor(h2 * 3);
-          c2.strokeStyle = ripe ? 'rgba(255,238,158,0.21)' : 'rgba(150,188,96,0.18)';
-          c2.lineWidth = Math.max(0.7, TP * 0.05);
+          c2.strokeStyle = ripe ? 'rgba(255,240,166,0.32)' : 'rgba(164,204,110,0.28)';
+          c2.lineWidth = Math.max(0.8, TP * 0.052); c2.lineCap = 'round';
+          const bow = (h3 - 0.5) * TP * 0.18;
           c2.beginPath();
-          if (h3 > 0.5) {
-            for (let i = 0; i < rows; i++) { const yy = fy + ((i + 0.5) * fh) / rows; c2.moveTo(fx + 0.5, yy); c2.lineTo(fx + fw - 0.5, yy); }
-          } else {
-            for (let i = 0; i < rows; i++) { const xx = fx + ((i + 0.5) * fw) / rows; c2.moveTo(xx, fy + 0.5); c2.lineTo(xx, fy + fh - 0.5); }
+          for (let i = 0; i < rows; i++) {
+            const yy = -ry * 0.74 + ((i + 0.5) * ry * 1.48) / rows;
+            c2.moveTo(-rx * 0.95, yy); c2.quadraticCurveTo(0, yy + bow, rx * 0.95, yy);
           }
           c2.stroke();
-        } else if (h0 < 0.40) {
+          // a lighter sunlit crown on the upper-left of the plot
+          c2.fillStyle = 'rgba(255,252,220,0.08)';
+          c2.beginPath(); c2.ellipse(-rx * 0.2, -ry * 0.3, rx * 0.5, ry * 0.36, 0, 0, 6.283); c2.fill();
+          c2.restore();
+        } else if (!nearWater && h0 < 0.32) {
           // meadow wash with a few tiny flowers
-          const h1 = th(x, y, 2), h2 = th(x, y, 3), h3 = th(x, y, 4);
-          c2.fillStyle = h1 > 0.5 ? 'rgba(182,198,98,0.11)' : 'rgba(40,86,38,0.11)';
-          c2.beginPath(); c2.ellipse(x0 + TP * (0.4 + h2 * 0.2), y0 + TP * (0.4 + h3 * 0.2), TP * 0.30, TP * 0.22, h1 * 3.14, 0, 6.283); c2.fill();
-          const fl = h2 > 0.64 ? 2 : 1;
+          c2.fillStyle = h1 > 0.5 ? 'rgba(192,208,108,0.13)' : 'rgba(42,92,42,0.14)';
+          c2.beginPath(); c2.ellipse(x0 + TP * (0.38 + h2 * 0.24), y0 + TP * (0.38 + h3 * 0.24), TP * (0.30 + h2 * 0.10), TP * (0.20 + h3 * 0.08), h1 * 3.14, 0, 6.283); c2.fill();
+          if (h3 > 0.5) {
+            c2.fillStyle = 'rgba(208,220,128,0.11)';
+            c2.beginPath(); c2.ellipse(x0 + TP * (0.62 - h2 * 0.34), y0 + TP * (0.62 - h3 * 0.30), TP * 0.22, TP * 0.16, 0.6, 0, 6.283); c2.fill();
+          }
+          const fl = h2 > 0.58 ? 3 : 1;
           for (let i = 0; i < fl; i++) {
-            const fx = x0 + TP * (0.28 + th(x, y, 10 + i) * 0.44), fy = y0 + TP * (0.28 + th(x, y, 20 + i) * 0.44);
-            c2.fillStyle = th(x, y, 30 + i) > 0.5 ? 'rgba(250,242,196,0.62)' : 'rgba(248,214,120,0.55)';
+            const fx = x0 + TP * (0.20 + th(x, y, 10 + i) * 0.60), fy = y0 + TP * (0.20 + th(x, y, 20 + i) * 0.60);
+            c2.fillStyle = th(x, y, 30 + i) > 0.5 ? 'rgba(252,246,206,0.70)' : 'rgba(250,220,124,0.62)';
             c2.beginPath(); c2.arc(fx, fy, Math.max(0.55, TP * 0.03), 0, 6.283); c2.fill();
+          }
+        } else if (h0 > 0.85) {
+          // light wildflower speckles
+          for (let i = 0; i < 2; i++) {
+            const fx = x0 + TP * (0.20 + th(x, y, 70 + i) * 0.60), fy = y0 + TP * (0.20 + th(x, y, 80 + i) * 0.60);
+            c2.fillStyle = th(x, y, 90 + i) > 0.5 ? 'rgba(250,242,214,0.48)' : 'rgba(244,214,132,0.46)';
+            c2.beginPath(); c2.arc(fx, fy, Math.max(0.55, TP * 0.028), 0, 6.283); c2.fill();
           }
         }
       } else if (t === T.FOREST) {
-        // baked canopy clusters: soft dark-green crowns with a small lit cap
-        const cnt = 3 + Math.floor(th(x, y, 5) * 2);
+        // soft understory shadow, then baked canopy clusters: dark-green crowns with a small lit cap
+        c2.fillStyle = 'rgba(12,32,18,0.20)';
+        c2.beginPath();
+        c2.ellipse(x0 + TP * (0.5 + (th(x, y, 3) - 0.5) * 0.18), y0 + TP * 0.54, TP * 0.46, TP * 0.36, th(x, y, 4) * 3.14, 0, 6.283);
+        c2.fill();
+        const cnt = 3 + Math.floor(th(x, y, 5) * 3);
         for (let i = 0; i < cnt; i++) {
-          const px = x0 + TP * (0.22 + th(x, y, 40 + i) * 0.56);
-          const py = y0 + TP * (0.24 + th(x, y, 50 + i) * 0.52);
-          const rr = TP * (0.11 + th(x, y, 60 + i) * 0.05);
-          c2.fillStyle = 'rgba(14,40,20,0.32)';
-          c2.beginPath(); c2.arc(px + rr * 0.22, py + rr * 0.26, rr, 0, 6.283); c2.fill();
-          c2.fillStyle = i & 1 ? 'rgba(40,86,38,0.40)' : 'rgba(32,74,34,0.42)';
+          const px = x0 + TP * (0.20 + th(x, y, 40 + i) * 0.60);
+          const py = y0 + TP * (0.22 + th(x, y, 50 + i) * 0.56);
+          const rr = TP * (0.10 + th(x, y, 60 + i) * 0.055);
+          c2.fillStyle = 'rgba(10,34,18,0.34)';
+          c2.beginPath(); c2.arc(px + rr * 0.24, py + rr * 0.28, rr, 0, 6.283); c2.fill();
+          c2.fillStyle = i & 1 ? 'rgba(40,88,38,0.42)' : 'rgba(31,74,34,0.44)';
           c2.beginPath(); c2.arc(px, py, rr * 0.92, 0, 6.283); c2.fill();
-          c2.fillStyle = 'rgba(84,128,62,0.26)';
-          c2.beginPath(); c2.arc(px - rr * 0.26, py - rr * 0.28, rr * 0.46, 0, 6.283); c2.fill();
+          c2.fillStyle = 'rgba(94,138,66,0.28)';
+          c2.beginPath(); c2.arc(px - rr * 0.28, py - rr * 0.30, rr * 0.46, 0, 6.283); c2.fill();
         }
       } else if (t === T.HILL) {
-        const px = x0 + TP * (0.24 + th(x, y, 6) * 0.52), py = y0 + TP * (0.28 + th(x, y, 7) * 0.44);
-        c2.fillStyle = 'rgba(52,58,38,0.34)';
-        c2.beginPath(); c2.ellipse(px, py, TP * 0.085, TP * 0.052, 0, 0, 6.283); c2.fill();
-        c2.fillStyle = 'rgba(226,224,176,0.24)';
-        c2.beginPath(); c2.ellipse(px - TP * 0.03, py - TP * 0.03, TP * 0.05, TP * 0.032, 0, 0, 6.283); c2.fill();
-        if (th(x, y, 8) > 0.45) {
-          c2.strokeStyle = 'rgba(48,56,32,0.36)'; c2.lineWidth = Math.max(0.7, TP * 0.035);
-          const gx = x0 + TP * (0.2 + th(x, y, 9) * 0.55), gy = y0 + TP * (0.55 + th(x, y, 12) * 0.2);
+        // soft sunlit crown on the NW part of the tile, a stone and a grass tuft
+        const hA = th(x, y, 5), hB = th(x, y, 6), hC = th(x, y, 7);
+        c2.fillStyle = 'rgba(232,228,160,0.13)';
+        c2.beginPath(); c2.ellipse(x0 + TP * (0.30 + hA * 0.14), y0 + TP * (0.30 + hB * 0.12), TP * 0.32, TP * 0.22, 0.5, 0, 6.283); c2.fill();
+        c2.fillStyle = 'rgba(42,50,32,0.16)';
+        c2.beginPath(); c2.ellipse(x0 + TP * (0.66 + hB * 0.1), y0 + TP * (0.68 + hA * 0.08), TP * 0.28, TP * 0.18, 0.5, 0, 6.283); c2.fill();
+        const px = x0 + TP * (0.24 + hB * 0.52), py = y0 + TP * (0.28 + hC * 0.44);
+        c2.fillStyle = 'rgba(48,54,36,0.36)';
+        c2.beginPath(); c2.ellipse(px + TP * 0.02, py + TP * 0.025, TP * 0.09, TP * 0.052, 0, 0, 6.283); c2.fill();
+        c2.fillStyle = 'rgba(226,224,180,0.30)';
+        c2.beginPath(); c2.ellipse(px - TP * 0.012, py - TP * 0.018, TP * 0.055, TP * 0.034, 0, 0, 6.283); c2.fill();
+        if (hA > 0.4) {
+          c2.strokeStyle = 'rgba(46,56,32,0.38)'; c2.lineWidth = Math.max(0.7, TP * 0.036); c2.lineCap = 'round';
+          const gx = x0 + TP * (0.2 + hB * 0.55), gy = y0 + TP * (0.55 + hC * 0.2);
           c2.beginPath();
           c2.moveTo(gx, gy); c2.lineTo(gx - TP * 0.07, gy - TP * 0.14);
           c2.moveTo(gx, gy); c2.lineTo(gx + TP * 0.03, gy - TP * 0.17);
@@ -183,12 +241,17 @@ function paintTileDetails(c2, g, TP, seed) {
           c2.stroke();
         }
       } else if (t === T.SAND) {
-        c2.strokeStyle = 'rgba(255,246,214,0.32)'; c2.lineWidth = Math.max(0.7, TP * 0.04);
+        c2.strokeStyle = 'rgba(255,246,214,0.34)'; c2.lineWidth = Math.max(0.7, TP * 0.04); c2.lineCap = 'round';
         const yy = y0 + TP * (0.34 + th(x, y, 13) * 0.3);
         c2.beginPath(); c2.moveTo(x0 + TP * 0.22, yy); c2.quadraticCurveTo(x0 + TP * 0.5, yy - TP * 0.10, x0 + TP * 0.78, yy); c2.stroke();
-        if (th(x, y, 14) > 0.5) {
+        if (th(x, y, 14) > 0.45) {
+          const yy2 = y0 + TP * (0.68 + th(x, y, 17) * 0.14);
+          c2.strokeStyle = 'rgba(170,138,88,0.24)'; c2.lineWidth = Math.max(0.6, TP * 0.032);
+          c2.beginPath(); c2.moveTo(x0 + TP * 0.3, yy2); c2.quadraticCurveTo(x0 + TP * 0.52, yy2 + TP * 0.08, x0 + TP * 0.76, yy2); c2.stroke();
+        }
+        if (th(x, y, 15) > 0.52) {
           c2.fillStyle = 'rgba(150,120,72,0.30)';
-          c2.fillRect(x0 + TP * (0.56 + th(x, y, 15) * 0.18), y0 + TP * (0.6 + th(x, y, 16) * 0.14), Math.max(1, TP * 0.06), Math.max(0.8, TP * 0.032));
+          c2.beginPath(); c2.arc(x0 + TP * (0.56 + th(x, y, 16) * 0.18), y0 + TP * (0.6 + th(x, y, 18) * 0.14), Math.max(0.7, TP * 0.036), 0, 6.283); c2.fill();
         }
       } else if (t === T.DIRT) {
         const px = x0 + TP * (0.26 + th(x, y, 18) * 0.48), py = y0 + TP * (0.3 + th(x, y, 19) * 0.42);
@@ -196,6 +259,10 @@ function paintTileDetails(c2, g, TP, seed) {
         c2.beginPath(); c2.arc(px, py, Math.max(0.65, TP * 0.045), 0, 6.283); c2.fill();
         c2.fillStyle = 'rgba(214,190,148,0.30)';
         c2.beginPath(); c2.arc(px + TP * 0.12, py + TP * 0.10, Math.max(0.5, TP * 0.032), 0, 6.283); c2.fill();
+        if (th(x, y, 21) > 0.5) {
+          c2.fillStyle = 'rgba(52,40,26,0.24)';
+          c2.beginPath(); c2.ellipse(x0 + TP * (0.6 + th(x, y, 22) * 0.14), y0 + TP * (0.62 + th(x, y, 23) * 0.12), TP * 0.10, TP * 0.06, th(x, y, 24) * 3.14, 0, 6.283); c2.fill();
+        }
       }
     }
   }
@@ -232,7 +299,7 @@ export function buildTerrainCanvas(g) {
   const seed = (((g.seed >>> 0) ^ 0x51ed2701) | 0);
   const { n, h: raw } = makeNoise(seed);
 
-  // Per-tile identity from a hash of the tile coordinates: luminance tone and warm/cool hue shift.
+  // Per-tile identity from a hash of the tile coordinates: luminance tone and warm/cool hue shift (very subtle).
   const toneArr = new Float32Array(P * PH), hueArr = new Float32Array(P * PH);
   const tileHash = (ix, iy, salt) => {
     let v = (Math.imul(ix + 11, 374761393) + Math.imul(iy + 29, 668265263) + seed + salt) | 0;
@@ -268,13 +335,6 @@ export function buildTerrainCanvas(g) {
 
   const inv = 1 / scale;
   const S = TS;
-  const edgeLine = 0.55;   // canvas pixels: half-width of the soft tile edge line
-  const edgeBevel = 1.10;  // canvas pixels: outer edge of the subtle bevel highlight
-  // Distance (in canvas pixels) from each pixel column/row to the nearest tile edge, precomputed once.
-  const exArr = new Float32Array(cw), eyArr = new Float32Array(ch);
-  const exSide = new Uint8Array(cw), eySide = new Uint8Array(ch);
-  for (let px = 0; px < cw; px++) { const v = ((px + 0.5) * inv) / S; const lx = v - Math.floor(v); exArr[px] = (lx < 0.5 ? lx : 1 - lx) * S * scale; exSide[px] = lx < 0.5 ? 1 : 0; }
-  for (let py = 0; py < ch; py++) { const v = ((py + 0.5) * inv) / S; const ly = v - Math.floor(v); eyArr[py] = (ly < 0.5 ? ly : 1 - ly) * S * scale; eySide[py] = ly < 0.5 ? 1 : 0; }
   let k = 0;
   for (let py = 0; py < ch; py++) {
     const wy = (py + 0.5) * inv;
@@ -293,46 +353,52 @@ export function buildTerrainCanvas(g) {
       const t00 = grid[rowA + ix], t10 = grid[rowA + ix + 1], t01 = grid[rowB + ix], t11 = grid[rowB + ix + 1];
       const land = (t00 !== WATER ? w00 : 0) + (t10 !== WATER ? w10 : 0) + (t01 !== WATER ? w01 : 0) + (t11 !== WATER ? w11 : 0);
 
-      // --- low-frequency warp: moves coastlines and biome borders away from the tile grid ---
-      const wobX = (n(wx * 0.0135, wy * 0.0135) - 0.5) * 0.72 + (n(wx * 0.052, wy * 0.052) - 0.5) * 0.18;
-      const wobY = (n(wx * 0.0135 + 31.7, wy * 0.0135 + 17.3) - 0.5) * 0.72 + (n(wx * 0.052 + 9.1, wy * 0.052 + 51.2) - 0.5) * 0.18;
-      const Lw = land + wobX * 0.45 + wobY * 0.25;
+      // --- domain warp: pulls coastlines and biome borders away from the tile grid ---
+      // Low-frequency bays and headlands plus a mid-frequency wobble; together they move the waterline by
+      // up to about 0.5 tile so the coast is one smooth curve and never follows tile squares.
+      const wobX = (n(wx * 0.0115, wy * 0.0115) - 0.5) * 1.35 + (n(wx * 0.050, wy * 0.050) - 0.5) * 0.46;
+      const wobY = (n(wx * 0.0115 + 31.7, wy * 0.0115 + 17.3) - 0.5) * 1.35 + (n(wx * 0.050 + 9.1, wy * 0.050 + 51.2) - 0.5) * 0.46;
 
       const mot = n(wx * 0.047, wy * 0.047);
       const fine = raw(px + 11, py + 7);
+      const Lw = land + wobX * 0.30 + wobY * 0.24 + (mot - 0.5) * 0.10;
 
       // =================== water ===================
       if (Lw < 0.5) {
         if (nations) creg[py * cw + px] = 255;
         const dep = 0.5 - Lw;
-        let t = dep / 0.42; if (t > 1) t = 1;
+        let t = dep / 0.46; if (t > 1) t = 1;
         let wr, wg, wb;
-        if (t < 0.20) { const f = t / 0.20; wr = 128 + (66 - 128) * f; wg = 214 + (178 - 214) * f; wb = 200 + (188 - 200) * f; }
-        else if (t < 0.48) { const f = (t - 0.20) / 0.28; wr = 66 + (34 - 66) * f; wg = 178 + (122 - 178) * f; wb = 188 + (164 - 188) * f; }
-        else { const f = Math.min(1, (t - 0.48) / 0.52); wr = 34 + (16 - 34) * f; wg = 122 + (68 - 122) * f; wb = 164 + (114 - 164) * f; }
-        const vv = 1 + wobX * 0.11 + (mot - 0.5) * 0.15 + (fine - 0.5) * 0.05;
+        if (t < 0.14) { const f = t / 0.14; wr = 150 + (84 - 150) * f; wg = 226 + (198 - 226) * f; wb = 208 + (200 - 208) * f; }
+        else if (t < 0.38) { const f = (t - 0.14) / 0.24; wr = 84 + (44 - 84) * f; wg = 198 + (152 - 198) * f; wb = 200 + (184 - 200) * f; }
+        else if (t < 0.68) { const f = (t - 0.38) / 0.30; wr = 44 + (22 - 44) * f; wg = 152 + (100 - 152) * f; wb = 184 + (158 - 184) * f; }
+        else { const f = Math.min(1, (t - 0.68) / 0.32); wr = 22 + (8 - 22) * f; wg = 100 + (46 - 100) * f; wb = 158 + (102 - 158) * f; }
+        const vv = 1 + wobX * 0.09 + (mot - 0.5) * 0.16 + (fine - 0.5) * 0.055;
         let r = wr * vv, gg = wg * vv, b = wb * vv;
+        // sandy lightening of the water right next to the beach
+        if (t < 0.20) { const s = 1 - t / 0.20; r += 24 * s; gg += 14 * s; b += 2 * s; }
         // ripple streaks: wavy lighter bands that fade in deep water
-        const wav = Math.sin(wy * 0.185 + wx * 0.052 + mot * 7.2 + wobY * 3.0);
-        if (wav > 0.78) {
-          const s = ((wav - 0.78) / 0.22) * (1 - t * 0.6);
-          r += 18 * s; gg += 23 * s; b += 20 * s;
+        const wav = Math.sin(wy * 0.170 + wx * 0.048 + mot * 7.5 + wobY * 3.2);
+        if (wav > 0.82 && t < 0.86) {
+          // ripple streaks live in the shallows and mid-water only; the deep sea stays one calm colour
+          const s = ((wav - 0.82) / 0.18) * Math.max(0, 1 - t / 0.86) * 1.15;
+          r += 13 * s; gg += 17 * s; b += 13 * s;
         }
         // baked glints on deeper water
-        if (fine > 0.985 && dep > 0.03) { r += 20; gg += 22; b += 20; }
+        if (fine > 0.984 && dep > 0.04) { r += 12; gg += 13; b += 12; }
         // foam line hugging the waterline
-        if (dep < 0.032) {
-          const f1 = 1 - dep / 0.032;
+        if (dep < 0.030) {
+          const f1 = 1 - dep / 0.030;
           const brk = 0.32 + 0.68 * n(wx * 0.15 + 5.2, wy * 0.15 + 8.4);
           const a = f1 * f1 * brk * 0.95;
-          r += (246 - r) * a; gg += (250 - gg) * a; b += (244 - b) * a;
-        } else if (dep < 0.080) {
+          r += (248 - r) * a; gg += (252 - gg) * a; b += (246 - b) * a;
+        } else if (dep < 0.086) {
           // soft breaker band just off the shore, broken up by noise
-          const f2 = 1 - Math.abs(dep - 0.055) / 0.025;
+          const f2 = 1 - Math.abs(dep - 0.058) / 0.028;
           if (f2 > 0) {
             const brk = 0.20 + 0.80 * n(wx * 0.17 + 3.7, wy * 0.17 + 9.1);
-            const a = f2 * f2 * brk * 0.26;
-            r += (236 - r) * a; gg += (247 - gg) * a; b += (242 - b) * a;
+            const a = f2 * f2 * brk * 0.30;
+            r += (240 - r) * a; gg += (250 - gg) * a; b += (245 - b) * a;
           }
         }
         out[k] = r > 255 ? 255 : r; out[k + 1] = gg > 255 ? 255 : gg; out[k + 2] = b > 255 ? 255 : b; out[k + 3] = 255;
@@ -367,7 +433,7 @@ export function buildTerrainCanvas(g) {
       let r = ar / aw, gg = ag / aw, b = ab / aw;
       const tone = av / aw, hueS = ah / aw;
 
-      // Relief lighting, snowy peaks and sunlit hill tops.
+      // Relief lighting (sun from the upper left: lit NW slopes, deeper shaded SE slopes), snowy peaks and hill tops.
       let shade = 1, snow = 0;
       if (bh > 0.20) {
         const e1 = 3.2;
@@ -375,29 +441,30 @@ export function buildTerrainCanvas(g) {
         const gx1 = bump(wx + e1, wy) - bump(wx - e1, wy);
         const gy1 = bump(wx, wy + e1) - bump(wx, wy - e1);
         const isMtn = bh > 0.72;
-        const strength = (isMtn ? 5.2 : 3.1) * (0.42 + bh * 0.78);
-        shade = 1 + (gx1 * 0.85 + gy1 * 0.65) * strength;
-        if (shade < 0.58) shade = 0.58; else if (shade > 1.52) shade = 1.52;
+        const strength = (isMtn ? 4.6 : 2.5) * (0.42 + bh * 0.78);
+        const light = gx1 * 0.85 + gy1 * 0.65;
+        shade = 1 + light * strength * (light < 0 ? 1.16 : 1);
+        if (shade < 0.62) shade = 0.62; else if (shade > 1.5) shade = 1.5;
         if (isMtn) {
           const hgt = bh + (b0 - 0.5) * 0.40 + (n(wx * 0.026 + 7.7, wy * 0.026 + 3.3) - 0.5) * 0.34;
           const ridgeN = n(wx * 0.085 + 1.7, wy * 0.085 + 4.3);
           let s0 = (hgt - 0.82) / 0.13 + (ridgeN - 0.5) * 0.6;
           if (s0 > 0) snow = s0 > 1 ? 1 : s0;
         } else if (b0 > 0.56) {
-          shade += (b0 - 0.56) * 0.45;
+          shade += (b0 - 0.56) * 0.4;
           if (shade > 1.5) shade = 1.5;
         }
       }
 
-      // Colour variation: broad patches, mottling, per-pixel grain and the tile mosaic identity.
-      const vv = 1 + wobX * 0.26 + (mot - 0.5) * 0.20 + (fine - 0.5) * 0.075;
+      // Colour variation: large sunlit / cool patches, mottling, per-pixel grain and a faint tile identity.
+      const vv = 1 + wobX * 0.15 + (mot - 0.5) * 0.22 + (fine - 0.5) * 0.085;
       r *= vv; gg *= vv; b *= vv;
-      r *= 1 + tone * 0.065 + hueS * 0.030;
-      gg *= 1 + tone * 0.060 - hueS * 0.010;
-      b *= 1 + tone * 0.052 - hueS * 0.034;
+      r *= 1 + tone * 0.035 + hueS * 0.020;
+      gg *= 1 + tone * 0.032 - hueS * 0.006;
+      b *= 1 + tone * 0.028 - hueS * 0.024;
       const patch = n(wx * 0.021 + 13.1, wy * 0.021 + 4.7);
-      if (patch > 0.58) { const s = (patch - 0.58) * 1.15; r += 22 * s; gg += 18 * s; b += 5 * s; }
-      else if (patch < 0.40) { const s = (0.40 - patch) * 1.15; r -= 13 * s; gg -= 9 * s; b -= 6 * s; }
+      if (patch > 0.56) { const s = (patch - 0.56) * 1.3; r += 24 * s; gg += 17 * s; b += 1 * s; }
+      else if (patch < 0.44) { const s = (0.44 - patch) * 1.3; r -= 10 * s; gg -= 4 * s; b += 3 * s; }
       r *= shade; gg *= shade; b *= shade;
 
       // Snow caps: bright on the lit ridge, blue-white in the shadow side.
@@ -408,7 +475,7 @@ export function buildTerrainCanvas(g) {
         r += (sr - r) * s; gg += (sg - gg) * s; b += (sb - b) * s;
       }
 
-      // Beach band: dry sand above, darker wet sand at the waterline.
+      // Beach band: dry sand above, darker wet sand at the waterline (follows the warped coast).
       if (Lw < 0.665) {
         const bAmt = (0.665 - Lw) / 0.165;
         const bs = bAmt > 1 ? 1 : bAmt;
@@ -417,21 +484,6 @@ export function buildTerrainCanvas(g) {
         const dr = 226 + (178 - 226) * wet, dg = 202 + (154 - 202) * wet, db = 148 + (110 - 148) * wet;
         const a = sm * (bh > 0.7 ? 0.22 : 0.92);
         r += (dr - r) * a; gg += (dg - gg) * a; b += (db - b) * a;
-      }
-
-      // Subtle tile mosaic: soft dark line at tile edges and a light/dark bevel (sun from the upper left)
-      // so each tile reads as a patch of cultivated landscape instead of one flat wash.
-      const exd = exArr[px], eyd = eyArr[py];
-      const e = exd < eyd ? exd : eyd;
-      if (e < edgeBevel) {
-        if (e < edgeLine) {
-          const kk = 1 - 0.060 * (1 - e / edgeLine);
-          r *= kk; gg *= kk; b *= kk;
-        } else {
-          const f = (edgeBevel - e) / (edgeBevel - edgeLine);
-          const d = ((exd < eyd ? exSide[px] : eySide[py]) ? 0.024 : -0.022) * f;
-          r += 255 * d; gg += 255 * d; b += 255 * d;
-        }
       }
 
       if (nations) {
@@ -460,6 +512,7 @@ export function buildTerrainCanvas(g) {
   }
   if (nations) nationInk(out, cw, ch, creg);
   c2.putImageData(img, 0, 0);
+  paintReliefShadows(c2, g, TS * scale);
   paintTileDetails(c2, g, TS * scale, seed);
   if (nations) paintNationOverlay(c2, cw, ch, cstat, natColors);
   return cv;

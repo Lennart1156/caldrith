@@ -31,10 +31,14 @@ node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuild
 - 8 civilizations (unique unit + unique technology each), 31 unit types,
   4 ages, 40 technologies, 4 victory paths, 6 campaign chapters, scenario
   editor, skirmish against up to 7 AI rulers (4 difficulties, 5 personalities).
+- Hand-painted-style world art, all Canvas 2D vector drawing: layered terrain
+  (smooth warped coastlines, relief shading, no tile grid), detailed buildings
+  (`src/buildingart.js`) and unit, ship and siege sprites (`src/unitart.js`),
+  tiered trees, a soft realm wash and rim instead of tile-step border lines.
 - Roads between completed buildings (+15 % speed on own roads), territory
   overlay, city banners, animated details, navy/parchment/gold interface.
 - Multiplayer over BroadcastChannel (tabs) or WebSocket rooms in `tools/server.mjs`.
-- English, Deutsch, Polski (885 keys each, `langcheck` passes).
+- English, Deutsch, Polski (886 keys each, `langcheck` passes).
 - Landing page, README, MIT licence, credits.
 
 ## Open items

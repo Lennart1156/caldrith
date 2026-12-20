@@ -1,7 +1,7 @@
 # Ember Crown — Ages of the Realm · Architecture
 
 A browser RTS with a deterministic, fixed-step simulation, Canvas 2D rendering and Web Audio sound.
-Ember Crown was made by Lennart1156 and Freebuff. Game design, code, civilizations, names, maps, world art (procedural drawing in `src/renderer.js` and `src/terrain.js`) and sound (procedural synthesis) are original work by them. Interface icons are from game-icons.net (CC BY 3.0) and interface fonts are Cinzel and EB Garamond (SIL Open Font License); credits are in `assets/icons/CREDITS.txt` and in the main menu footer.
+Ember Crown was made by Lennart1156 and Freebuff. Game design, code, civilizations, names, maps, world art (procedural drawing in `src/renderer.js`, `src/terrain.js`, `src/buildingart.js` and `src/unitart.js`) and sound (procedural synthesis) are original work by them. Interface icons are from game-icons.net (CC BY 3.0) and interface fonts are Cinzel and EB Garamond (SIL Open Font License); credits are in `assets/icons/CREDITS.txt` and in the main menu footer.
 
 ## Layers
 
@@ -12,7 +12,7 @@ Ember Crown was made by Lennart1156 and Freebuff. Game design, code, civilizatio
 | World | `src/mapgen.js`, `src/pathfind.js` | Procedural maps, balanced starts, resources, A* pathfinding. `mapgen.js` also holds the hand-drawn Europe coastlines, the eight kingdom polygons of the Europe — Nations map (`EUROPE_COUNTRIES`, `europeCountryAt`) and its start sites. |
 | Simulation | `src/game.js`, `src/sim.js` | Players, entities, fog of war, economy, construction, combat, naval, trade, relics, wonders, victory, save/load. No DOM. |
 | AI | `src/ai.js`, `src/campaign.js` | AI opponents (economy / military / strategy, 4 difficulties, 5 personalities), campaign scenarios. |
-| Presentation | `src/renderer.js`, `src/terrain.js`, `src/audio.js`, `src/input.js` | Canvas renderer (entities, waves, fog, minimap), procedural terrain painter, Web Audio synth, camera and controls (keyboard, mouse, touch: pan, tap, pinch, two-finger tap, minimap touch). |
+| Presentation | `src/renderer.js`, `src/terrain.js`, `src/buildingart.js`, `src/unitart.js`, `src/audio.js`, `src/input.js` | Canvas renderer (entities, fog, minimap, selection markers, lighting), procedural terrain painter, hand-painted-style building art and unit/ship/siege sprites (all Canvas 2D vector drawing, no images), Web Audio synth, camera and controls (keyboard, mouse, touch: pan, tap, pinch, two-finger tap, minimap touch). |
 | Interface | `src/ui.js`, `src/icons.js`, `game.html`, `style.css`, `assets/` | Menus, lobby, HUD, minimap, command panel, tech tree, diplomacy, economy panel, editor, saves, touch HUD buttons and responsive mobile layout. Aged war-style look: wood, iron, bronze and parchment colours, Cinzel and EB Garamond fonts, sharp carved panels. Icon pictures replace emoji: `ic(name, cls)` returns an `<i class="ic ic-name">` element drawn with a CSS mask (`--ic: url(assets/icons/<name>.svg)`), so it takes the text colour; the renderer draws the same SVGs on the canvas for research, age and carried-resource markers. |
 | Website | `index.html`, `landing.css`, `assets/site/` | Project landing page served at the repository root (GitHub Pages home): hero, content stats, feature cards, Europe — Nations section, screenshot gallery, civilization cards, how-to-play steps, controls, local run steps and credits. The game itself is `game.html`; every Play button links to it. |
 | Language | `src/i18n.js`, `src/lang/de.js`, `src/lang/pl.js` | English is the source language; `t('English text', { vars })` looks up German or Polish. Data registries (units, buildings, techs, civs, campaigns) are translated in place when the language changes. |
@@ -41,7 +41,7 @@ assets/
   site/          (curated JPEG screenshots for the landing page and README)
 src/
   config.js util.js mapgen.js pathfind.js game.js sim.js ai.js campaign.js
-  renderer.js terrain.js audio.js input.js ui.js icons.js net.js main.js i18n.js
+  renderer.js terrain.js buildingart.js unitart.js audio.js input.js ui.js icons.js net.js main.js i18n.js
   lang/de.js lang/pl.js  (translation dictionaries)
 tools/
   server.mjs     (static file host + WebSocket relay for online rooms; no dependencies)
@@ -59,15 +59,23 @@ node tools/langcheck.mjs     # checks the German and Polish dictionaries against
 
 ## Terrain painting
 
-`src/terrain.js` turns the tile grid into a hand-painted-style strategy map once per match, painted into an offscreen canvas (about 0.8–1.2 s on an 88×88 map):
+`src/terrain.js` turns the tile grid into a hand-painted-style strategy map once per match, painted into an offscreen canvas (about 1–1.3 s on an 88×88 map):
 
-- A subtle tile mosaic: every tile gets a tone / warm-cool variation from a hash with soft beveled edges, so the map reads as tiles without looking like a flat grid. Tiles also carry painted details: crop-row field plots on plains, meadow patches, baked tree canopies on forest floor, stones, ripples and pebbles.
-- Coastlines are wavy from a bilinear land/water field moved by low-frequency noise; water fades from a thin foam line at the waterline through turquoise shallows to deep blue, with a soft breaker band and ripple streaks.
-- Lush grass, warm golden plains, warm sand with a wet strip at the waterline; hills get shaded slopes and sunlit tops, mountains get lit rock faces and clean snow caps.
-- Biome colours are blended at a warped position, so grass, plains, sand, dirt, forest floor, hills and mountains flow into each other.
+- Smooth, organic coastlines: a bilinear land/water field is moved by low- and mid-frequency domain warp (up to about half a tile), so the waterline meanders instead of following tile squares. The beach band, wet-sand strip, foam line, breaker band and shallows all follow that same warped curve.
+- Water fades from pale turquoise shallows (with a sandy glow next to the beach) through teal mid-water to a calm, rich deep blue offshore. Ripple streaks live in the shallows and mid-water only; a thin foam line hugs the waterline and a soft breaker band sits just off the shore.
+- Lush grass with large sunlit and cool colour patches, warm golden plains, warm sand and mossy forest floor; hills get sunlit NW slopes and shaded SE slopes with a soft cast shadow, mountains add lit rock faces and clean snow caps. Biome colours blend at a warped position, so terrains flow into each other.
+- No tile grid: tile identity is only a very faint tone shift (about 3.5 %). Painted details are organic: soft cultivated field plots with curved furrows, meadow washes with flowers, forest-floor canopy clusters, hill stones and tufts, sand ripples and pebbles.
 - Fog of war is drawn from a small per-tile canvas scaled up with smoothing, which gives soft fog edges.
 - The same canvas is the base image of the minimap.
-- Moving details (waves, grass tufts, flowers, pebbles, undergrowth, smoke, sails, flags) are drawn as vectors on top each frame.
+- Moving details (wave crests, grass tufts, flowers, pebbles, undergrowth, chimney smoke, mill sails, flags, torches) are drawn as vectors on top each frame.
+
+## Buildings and units art
+
+`src/buildingart.js` and `src/unitart.js` hold the hand-painted-style world art, drawn procedurally with Canvas 2D (no image files):
+
+- `drawBuildingArt(ctx, b, def, p, time)` draws every building type around the building centre: stone plinths, plaster or stone walls with timber framing and brick seams, tiled roofs with shingle rows and gold trim, lit windows, arched plank doors, team-coloured roofs, banners and flags, plus type details (rotating mill sails, fenced farm fields whose crops follow the stored food, a glowing forge hearth, market awnings, pier crane, castle towers, wonder dome, wall segments). Each building has a soft layered ground shadow and a dark ink outline; the sun comes from the upper left. The renderer adds construction scaffolding, HP bars, research/age rings and chimney smoke.
+- `drawUnitArt(ctx, u, def, p, time)` draws every unit class with its own silhouette: villagers with tools and carried resources, infantry with shields, helms and weapons, archers with bows and crossbows, cavalry with full horses and riders, siege engines with wheels and animated arms, ships with hulls, oars, sails and team colours, and the trade cart. Sprites use team colours for tabards, shields and sails; the body stays upright while weapons, horses, ships and engines turn with `facing`.
+- Both modules are deterministic for a given frame (hash of the entity id for small variation), use no `ctx.filter` or `shadowBlur`, and restore the canvas state before they return. The renderer also draws richer trees in `_resource` (tiered pines, broadleaf canopies with sunlit crown and rim, soft ground shadows) and a warm sun glow over the scene.
 
 ## Europe — Nations
 
@@ -95,7 +103,7 @@ On `europe_nations` the map is split into realms, and borders matter:
 On every map except `europe_nations` the renderer shows Civilization-style realms (`_territory`, `_territoryData` in `src/renderer.js`):
 
 - A per-tile owner grid is computed from completed buildings (a circle around each building, bigger for Town Centers, Castles and larger footprints; nearest building wins; water is never claimed). The grid is cached and keyed by a stamp of the buildings.
-- The tint is kept as a small tile-resolution canvas and drawn smoothed over the world, so the colour flows softly; crisp border lines (dark underlay + the player's light colour, constant width on screen) are drawn where two realms meet. The minimap draws the same tint.
+- The tint is kept as a small tile-resolution canvas and drawn smoothed over the world, so the colour flows softly. The realm rim is a second small mask (two cells per tile) enlarged with smoothing, which gives a soft dark border about one tile wide instead of lines that step along tile edges. The minimap draws the same tint.
 - `_banners()` draws a floating plate above every visible Town Center in screen space, so it keeps its size at every zoom: owner colour gradient with a gold edge, the civilization emblem on a dark round badge, the city name in Cinzel capitals (from `civ.cities` in `src/config.js`, by order of founding), an age badge (I–IV), a health bar, and a thin gold progress line while the town trains a unit or advances an age. The selection panel shows the same city name (`UI._cityLabel`).
 
 ## Map picker
