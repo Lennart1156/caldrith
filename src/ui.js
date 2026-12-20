@@ -119,7 +119,7 @@ export class UI {
         <button class="menu-btn" data-act="menu-exit"><span class="mi">${ic('menu_exit')}</span><span>${t('Exit')}<span class="ms">${t('Leave the game')}</span></span></button>
       </div>
       <div class="lang-switch">${ic('language')} ${LANGS.map(l => `<button class="lang-btn ${getLang() === l.id ? 'on' : ''}" data-act="set-lang" data-lang="${l.id}">${l.name}</button>`).join('')}</div>
-      <div class="menu-foot">${t('Ember Crown is an original strategy game. All civilizations, maps, units and sounds are original creations.')}<div class="credit">Icons: game-icons.net contributors (Lorc, Delapouite, Sbed, Skoll and others), CC BY 3.0 · Fonts: Cinzel and EB Garamond (SIL Open Font License)</div></div>
+      <div class="menu-foot"><div class="byline">${t('Made by Lennart1156 and Freebuff')}</div>${t('Ember Crown is an original strategy game. All civilizations, maps, units and sounds are original creations.')}<div class="credit">Icons: game-icons.net contributors (Lorc, Delapouite, Sbed, Skoll and others), CC BY 3.0 · Fonts: Cinzel and EB Garamond (SIL Open Font License)</div></div>
     </div>`);
   }
 

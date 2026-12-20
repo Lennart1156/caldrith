@@ -223,6 +223,7 @@ p { margin: 0 0 1em; }
 .site-footer a:hover { color: var(--gold-hi); }
 .footer-brand { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 12px; font-family: 'Cinzel', Georgia, serif; font-weight: 700; font-size: 18px; letter-spacing: .1em; text-transform: uppercase; color: var(--gold-hi); }
 .footer-brand .ic { font-size: 22px; color: var(--gold); }
+.made-by { margin: 0 0 10px !important; font-family: 'Cinzel', Georgia, serif; font-weight: 600; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold-hi); }
 .legal { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; margin-top: 34px; padding-top: 20px; border-top: 1px solid var(--line-soft); font-size: 15px; }
 
 /* ---------------------------------------------------------------- responsive */

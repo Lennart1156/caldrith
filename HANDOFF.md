@@ -2,6 +2,7 @@
 
 Ember Crown — Ages of the Realm is a browser real-time strategy game written in
 plain JavaScript modules (Canvas 2D, Web Audio). No packages, no build step.
+Made by Lennart1156 and Freebuff 🤞.
 
 - Repository: <https://github.com/Lennart1156/ember-crown>
 - Project page: <https://lennart1156.github.io/ember-crown/>

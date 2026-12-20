@@ -7,6 +7,8 @@
 **A free real-time strategy game that runs in your browser.**
 Found a settlement, gather and build, raise armies through four ages, and win land with steel and diplomacy.
 
+Made by **Lennart1156** and **Freebuff** 🤞
+
 [![Play in browser](https://img.shields.io/badge/Play_in_browser-lennart1156.github.io-e8b84a?style=for-the-badge&logo=googlechrome&logoColor=white)](https://lennart1156.github.io/ember-crown/game.html)
 [![Project page](https://img.shields.io/badge/Project_page-ember--crown-2f7ee6?style=for-the-badge&logo=githubpages&logoColor=white)](https://lennart1156.github.io/ember-crown/)
 [![License MIT](https://img.shields.io/badge/License-MIT-3fa34d?style=for-the-badge)](LICENSE)
@@ -195,6 +197,6 @@ CREDITS.md            third-party asset credits
 
 ## Credits and license
 
-- **Game, code, names, maps, art and sound:** original work made for this project, released under the [MIT License](LICENSE).
+- **Made by:** Lennart1156 and Freebuff 🤞. Game design, code, names, maps, art and sound, released under the [MIT License](LICENSE).
 - **Icons:** [game-icons.net](https://game-icons.net) contributors (Lorc, Delapouite, Skoll, Carl Olsen, Caro Asercion, Cathelineau, Guard13007, Heavenly Dog, Sbed, Willdabeast), CC BY 3.0 — full list in [assets/icons/CREDITS.txt](assets/icons/CREDITS.txt).
 - **Fonts:** Cinzel by Natanael Gama and EB Garamond by Georg Duffner and Octavio Pardo, SIL Open Font License 1.1 — see [assets/fonts/LICENSE.txt](assets/fonts/LICENSE.txt).

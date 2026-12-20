@@ -309,6 +309,7 @@ p { margin: 6px 0; }
 .menu-btn.primary .ms { color: #5a3d14; }
 .menu-foot { text-align: center; color: #c3d2ea; font-size: 14.5px; margin-top: 14px; }
 .menu-foot .credit { font-size: 12.5px; opacity: .78; margin-top: 4px; }
+.menu-foot .byline { font-family: 'Cinzel', Georgia, serif; font-weight: 700; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: #f0c96a; margin-bottom: 6px; }
 
 .screen-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid rgba(240, 201, 106, .4); box-shadow: 0 1px 0 rgba(4, 10, 24, .4); }
 .screen-head h2 { margin: 0; font-family: 'Cinzel', Georgia, serif !important; color: #f6d77f !important; font-size: 30px !important; letter-spacing: .1em !important; text-transform: uppercase; flex: 1; font-weight: 700; }

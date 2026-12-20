@@ -1,10 +1,11 @@
 # Credits and licenses
 
-Ember Crown — Ages of the Realm is an original game. Its design, source code,
-civilization and place names, maps, world art (drawn in code on canvas) and
-sound (synthesized in code with Web Audio) were made for this project. The
-Python-free, dependency-free code is published under the MIT License (see
-`LICENSE`).
+Ember Crown — Ages of the Realm was made by **Lennart1156** and **Freebuff** 🤞.
+
+The game's design, source code, civilization and place names, maps, world art
+(drawn in code on canvas) and sound (synthesized in code with Web Audio) were
+made for this project. The dependency-free code is published under the MIT
+License (see `LICENSE`).
 
 The project uses two sets of third-party assets. Their licenses apply to those
 files only.

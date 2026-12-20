@@ -1,7 +1,7 @@
 # Ember Crown — Ages of the Realm · Architecture
 
 A browser RTS with a deterministic, fixed-step simulation, Canvas 2D rendering and Web Audio sound.
-Game design, code, civilizations, names, maps, world art (procedural drawing in `src/renderer.js` and `src/terrain.js`) and sound (procedural synthesis) are original. Interface icons are from game-icons.net (CC BY 3.0) and interface fonts are Cinzel and EB Garamond (SIL Open Font License); credits are in `assets/icons/CREDITS.txt` and in the main menu footer.
+Ember Crown was made by Lennart1156 and Freebuff. Game design, code, civilizations, names, maps, world art (procedural drawing in `src/renderer.js` and `src/terrain.js`) and sound (procedural synthesis) are original work by them. Interface icons are from game-icons.net (CC BY 3.0) and interface fonts are Cinzel and EB Garamond (SIL Open Font License); credits are in `assets/icons/CREDITS.txt` and in the main menu footer.
 
 ## Layers
 

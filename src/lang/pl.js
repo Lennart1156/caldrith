@@ -884,5 +884,6 @@ export default {
  "Your unit": "Twoja jednostka",
  "Borders matter: armies cannot enter another realm while its ruler is at peace with you. Declare war in the Diplomacy panel first.": "Granice mają znaczenie: armie nie mogą wkraczać do innego królestwa, dopóki jego władca jest z tobą w pokoju. Najpierw wypowiedz wojnę w panelu dyplomacji.",
  "Choose a map": "Wybierz mapę",
- "You are at peace with {name}. Declare war to enter their land.": "Jesteś w pokoju z {name}. Wypowiedz wojnę, aby wkroczyć na ich ziemię."
+ "You are at peace with {name}. Declare war to enter their land.": "Jesteś w pokoju z {name}. Wypowiedz wojnę, aby wkroczyć na ich ziemię.",
+ "Made by Lennart1156 and Freebuff": "Stworzone przez Lennart1156 i Freebuff"
 };
