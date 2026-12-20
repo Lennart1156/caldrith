@@ -730,5 +730,257 @@ const NAVAL_MATCHES = [
   }
 }
 
+// ---------- Test 10: advanced rally points — set/change/remove, villagers, infantry, ships, multiple buildings, save/load, unreachable
+{
+  const base = {
+    seed: 4242, mapType: 'continental', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 2000, startingVillagers: 3, startingScout: true, fog: true,
+    players: [
+      { name: 'A', civ: 'edenmoor', team: 0, isAI: false, difficulty: 'normal', personality: 'balanced' },
+      { name: 'B', civ: 'valdoria', team: 1, isAI: false, difficulty: 'normal', personality: 'balanced' },
+    ],
+  };
+  const gr = new Game(base);
+  const p0 = gr.players[0];
+  p0.age = 3; p0.autoAssign = false; p0.resources = { food: 5000, wood: 5000, gold: 3000, stone: 2000 };
+  const tc = gr.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  for (let k = 0; k < 3; k++) {
+    const hs = gr.findBuildSpot(0, 'house', Math.floor(tc.x / TS), Math.floor(tc.y / TS), 10);
+    if (hs) gr.placeBuilding(0, 'house', hs.bx, hs.by, { free: true, complete: true });
+  }
+  check('rally: all six production buildings are supported', ['town_center', 'barracks', 'archery_range', 'stable', 'siege_workshop', 'dock'].every(k => gr.isRallyBuilding(k)) && !gr.isRallyBuilding('house') && !gr.isRallyBuilding('market'));
+  const houseSpot = gr.findBuildSpot(0, 'house', Math.floor(tc.x / TS), Math.floor(tc.y / TS), 10);
+  const plainHouse = houseSpot ? gr.placeBuilding(0, 'house', houseSpot.bx, houseSpot.by, { free: true, complete: true }) : null;
+  check('rally: non-production building cannot take a rally point', !!plainHouse && gr.act(0, { type: 'rally', building: plainHouse.id, rally: { type: 'move', x: tc.x, y: tc.y } }) === false && !plainHouse.rally);
+
+  // set, change, remove
+  const rx = tc.x + 6 * TS, ry = tc.y + 2 * TS;
+  const okSet = gr.act(0, { type: 'rally', building: tc.id, rally: { type: 'move', x: rx, y: ry } });
+  check('rally: set a move rally point on the Town Center', okSet === true && !!tc.rally && tc.rally.type === 'move' && Math.abs(tc.rally.x - rx) < 1 && Math.abs(tc.rally.y - ry) < 1);
+  check('rally: another player cannot change our rally point', gr.act(1, { type: 'rally', building: tc.id, rally: { type: 'defend', x: rx, y: ry } }) === false && tc.rally.type === 'move');
+  const okDef = gr.act(0, { type: 'rally', building: tc.id, rally: { type: 'defend', x: rx + 32, y: ry } });
+  check('rally: change the move rally point to a defend point', okDef === true && tc.rally.type === 'defend' && Math.abs(tc.rally.x - rx - 32) < 1);
+  check('rally: invalid rally order rejected', gr.act(0, { type: 'rally', building: tc.id, rally: { type: 'bogus' } }) === false && gr.act(0, { type: 'rally', building: tc.id, rally: { type: 'gather', targetId: 99999999 } }) === false);
+  gr.act(0, { type: 'rally', building: tc.id, rally: null });
+  check('rally: remove the rally point', tc.rally === null && gr.act(0, { type: 'rally', building: tc.id, rally: { type: 'defend', x: rx, y: ry } }) === true && tc.rally.type === 'defend');
+
+  // Town Center villagers auto-gather
+  let tree = null, td = 1e18;
+  for (const r of gr.resources) {
+    if (r.rtype !== 'tree' || r.amount <= 0) continue;
+    const d = Math.hypot(r.x - tc.x, r.y - tc.y);
+    if (d < td) { td = d; tree = r; }
+  }
+  check('rally: found a tree near the Town Center for the gather test', !!tree && td < 16 * TS);
+  const okGather = gr.act(0, { type: 'rally', building: tc.id, rally: { type: 'gather', targetId: tree.id } });
+  check('rally: Town Center accepts a gather rally on a tree', okGather === true && tc.rally.type === 'gather' && tc.rally.targetId === tree.id && tc.rally.resType === 'wood');
+  const woodBefore = p0.resources.wood;
+  const beforeVill = new Set(gr.units.map(u => u.id));
+  check('rally: villager queued at the Town Center', gr.act(0, { type: 'train', building: tc.id, unit: 'villager', silent: true }) === true);
+  step(gr, 15, false);
+  const newVill = gr.units.find(u => u.owner === 0 && u.type === 'villager' && !beforeVill.has(u.id));
+  check('rally: produced villager receives the gather rally order', !!newVill && newVill.order.type === 'gather' && newVill.order.targetId === tree.id && newVill.order.rally === true);
+  step(gr, 50, false);
+  check('rally: produced villager gathers wood automatically', !!newVill && !newVill.dead && newVill.order.type === 'gather' && p0.resources.wood > woodBefore + 5, `wood ${Math.round(woodBefore)} -> ${Math.round(p0.resources.wood)}`);
+
+  // Barracks: move, guard, defend, army rally
+  const bspot = gr.findBuildSpot(0, 'barracks', Math.floor(tc.x / TS), Math.floor(tc.y / TS), 12);
+  const bar = bspot ? gr.placeBuilding(0, 'barracks', bspot.bx, bspot.by, { free: true, complete: true }) : null;
+  check('rally: barracks built for the rally tests', !!bar && bar.done && gr.canRallyCombat('barracks') && !gr.canRallyGather('barracks'));
+  const mv = gr.findFreeSpotNear(bar.x + 4 * TS, bar.y, false, 8, 0);
+  check('rally: barracks accepts a move rally', gr.act(0, { type: 'rally', building: bar.id, rally: { type: 'move', x: mv.x, y: mv.y } }) === true && bar.rally.type === 'move');
+  let beforeU = new Set(gr.units.map(u => u.id));
+  check('rally: infantry queued at the barracks', gr.act(0, { type: 'train', building: bar.id, unit: 'spearman', silent: true }) === true);
+  step(gr, 15.2, false);
+  const spMove = gr.units.find(u => u.owner === 0 && u.type === 'spearman' && !beforeU.has(u.id));
+  check('rally: produced infantry receives the move rally order', !!spMove && spMove.order.type === 'move' && spMove.order.rally === true && Math.abs(spMove.order.x - mv.x) < 1 && Math.abs(spMove.order.y - mv.y) < 1);
+  step(gr, 10, false);
+  check('rally: produced infantry arrives at the move rally point', !!spMove && spMove.order.type === 'idle' && Math.hypot(spMove.x - mv.x, spMove.y - mv.y) < 1.5 * TS);
+
+  // guard a building
+  check('rally: barracks accepts a guard building rally', gr.act(0, { type: 'rally', building: bar.id, rally: { type: 'guard', targetId: tc.id } }) === true && bar.rally.type === 'guard' && bar.rally.targetId === tc.id);
+  beforeU = new Set(gr.units.map(u => u.id));
+  check('rally: second infantry queued for guard rally', gr.act(0, { type: 'train', building: bar.id, unit: 'spearman', silent: true }) === true);
+  step(gr, 26, false);
+  const spGuard = gr.units.find(u => u.owner === 0 && u.type === 'spearman' && !beforeU.has(u.id));
+  check('rally: produced infantry marches to the guarded building and guards it', !!spGuard && spGuard.order.type === 'idle' && spGuard.stance === 'guard' && Math.abs(spGuard.homeX - tc.x) < 1 && Math.abs(spGuard.homeY - tc.y) < 1, spGuard ? `stance=${spGuard.stance} home=${Math.round(spGuard.homeX)},${Math.round(spGuard.homeY)}` : 'missing');
+
+  // defend a location
+  const dpt = gr.findFreeSpotNear(bar.x - 4 * TS, bar.y + 3 * TS, false, 8, 0);
+  check('rally: barracks accepts a defend location rally', gr.act(0, { type: 'rally', building: bar.id, rally: { type: 'defend', x: dpt.x, y: dpt.y } }) === true && bar.rally.type === 'defend' && Math.abs(bar.rally.x - dpt.x) < 1);
+  beforeU = new Set(gr.units.map(u => u.id));
+  check('rally: third infantry queued for defend rally', gr.act(0, { type: 'train', building: bar.id, unit: 'spearman', silent: true }) === true);
+  step(gr, 27, false);
+  const spDef = gr.units.find(u => u.owner === 0 && u.type === 'spearman' && !beforeU.has(u.id));
+  check('rally: produced infantry defends the chosen spot', !!spDef && spDef.order.type === 'idle' && spDef.stance === 'guard' && Math.abs(spDef.homeX - dpt.x) < 1 && Math.abs(spDef.homeY - dpt.y) < 1 && Math.hypot(spDef.x - dpt.x, spDef.y - dpt.y) < 1.5 * TS, spDef ? `dist=${(Math.hypot(spDef.x - dpt.x, spDef.y - dpt.y) / TS).toFixed(2)} tiles` : 'missing');
+
+  // join an existing army (the guarding spearman keeps its post, so the army anchor stays near the Town Center)
+  const vill0 = gr.units.find(u => u.owner === 0 && u.type === 'villager');
+  check('rally: villagers cannot form an army', gr.act(0, { type: 'armyCreate', units: [vill0.id] }) === false && gr.armies.length === 0);
+  const armyId = gr.act(0, { type: 'armyCreate', units: [spGuard.id] });
+  const army = gr.armyById(armyId);
+  check('rally: soldiers can form an army', typeof armyId === 'number' && !!army && army.owner === 0 && army.units.length === 1 && army.units[0] === spGuard.id);
+  step(gr, 0.5, false);
+  check('rally: army anchor follows its soldiers', !!army && Math.hypot(army.x - spGuard.x, army.y - spGuard.y) < 2);
+  check('rally: barracks accepts a join-army rally', gr.act(0, { type: 'rally', building: bar.id, rally: { type: 'army', armyId } }) === true && bar.rally.type === 'army' && bar.rally.armyId === armyId);
+  check('rally: rally to another player army is rejected', gr.act(0, { type: 'rally', building: bar.id, rally: { type: 'army', armyId: 999999 } }) === false && bar.rally.armyId === armyId);
+  beforeU = new Set(gr.units.map(u => u.id));
+  check('rally: fourth infantry queued for army rally', gr.act(0, { type: 'train', building: bar.id, unit: 'spearman', silent: true }) === true);
+  step(gr, 24, false);
+  const spArmy = gr.units.find(u => u.owner === 0 && u.type === 'spearman' && !beforeU.has(u.id));
+  check('rally: produced infantry marches to the army and joins it', !!spArmy && army.units.includes(spArmy.id) && army.units.length === 2, spArmy ? `army=${army.units.length}` : 'missing');
+
+  // multiple production buildings with independent rally points
+  const aspot = gr.findBuildSpot(0, 'archery_range', Math.floor(tc.x / TS), Math.floor(tc.y / TS), 14);
+  const arch = aspot ? gr.placeBuilding(0, 'archery_range', aspot.bx, aspot.by, { free: true, complete: true }) : null;
+  check('rally: archery range built for the multi-building test', !!arch && arch.done);
+  const dpt2 = gr.findFreeSpotNear(arch.x + 4 * TS, arch.y - 2 * TS, false, 8, 0);
+  gr.act(0, { type: 'rally', building: bar.id, rally: { type: 'guard', targetId: tc.id } });
+  gr.act(0, { type: 'rally', building: arch.id, rally: { type: 'defend', x: dpt2.x, y: dpt2.y } });
+  check('rally: three buildings hold three different rally points', tc.rally.type === 'gather' && bar.rally.type === 'guard' && arch.rally.type === 'defend' && tc.rally.targetId === tree.id && arch.rally.targetId == null);
+  const beforeMulti = new Set(gr.units.map(u => u.id));
+  const q1 = gr.act(0, { type: 'train', building: tc.id, unit: 'villager', silent: true });
+  const q2 = gr.act(0, { type: 'train', building: bar.id, unit: 'spearman', silent: true });
+  const q3 = gr.act(0, { type: 'train', building: arch.id, unit: 'archer', silent: true });
+  check('rally: all three buildings queue production at the same time', q1 && q2 && q3);
+  step(gr, 19, false);
+  const mVill = gr.units.find(u => u.owner === 0 && u.type === 'villager' && !beforeMulti.has(u.id));
+  const mSp = gr.units.find(u => u.owner === 0 && u.type === 'spearman' && !beforeMulti.has(u.id));
+  const mArch = gr.units.find(u => u.owner === 0 && u.type === 'archer' && !beforeMulti.has(u.id));
+  check('rally: each building\'s new unit gets its own rally order', !!mVill && mVill.order.type === 'gather' && mVill.order.targetId === tree.id && !!mSp && (mSp.order.rally === true || mSp.stance === 'guard') && !!mArch && mArch.order.type === 'move' && Math.abs(mArch.order.x - dpt2.x) < 1 && Math.abs(mArch.order.y - dpt2.y) < 1);
+  step(gr, 12, false);
+  check('rally: multi-building units finish at their own posts', !!mSp && mSp.stance === 'guard' && Math.abs(mSp.homeX - tc.x) < 1 && !!mArch && mArch.stance === 'guard' && Math.abs(mArch.homeX - dpt2.x) < 1 && Math.hypot(mArch.x - dpt2.x, mArch.y - dpt2.y) < 1.5 * TS);
+
+  // save / load persistence
+  const snapR = JSON.parse(JSON.stringify(gr.serialize()));
+  const gl = new Game({ ...base, seed: 4242 }, snapR);
+  const ltc = gl.byId.get(tc.id), lbar = gl.byId.get(bar.id), larch = gl.byId.get(arch.id);
+  check('rally save/load: all building rally points survive', !!ltc && !!ltc.rally && ltc.rally.type === 'gather' && ltc.rally.targetId === tree.id && !!lbar && !!lbar.rally && lbar.rally.type === 'guard' && lbar.rally.targetId === tc.id && !!larch && !!larch.rally && larch.rally.type === 'defend' && Math.abs(larch.rally.x - dpt2.x) < 1);
+  const glArmy = gl.armies.find(a => a.owner === 0 && a.id === armyId);
+  check('rally save/load: armies and their members survive', gl.armies.length === gr.armies.length && !!glArmy && glArmy.units.length === 2 && glArmy.units.includes(spArmy.id));
+  const lbefore = new Set(gl.units.map(u => u.id));
+  gl.players[0].resources = { food: 5000, wood: 5000, gold: 3000, stone: 2000 };
+  lbar.queue = [];
+  check('rally save/load: production queued after loading', gl.act(0, { type: 'train', building: lbar.id, unit: 'spearman', silent: true }) === true);
+  step(gl, 16, false);
+  const lsp = gl.units.find(u => u.owner === 0 && u.type === 'spearman' && !lbefore.has(u.id));
+  check('rally save/load: unit produced after loading follows the saved rally point', !!lsp && ((lsp.order.type === 'move' && lsp.order.rally === true) || lsp.stance === 'guard') && Math.hypot((lsp.order.x ?? lsp.homeX) - ltc.x, (lsp.order.y ?? lsp.homeY) - ltc.y) < 7 * TS);
+
+  // Dock: ships move to a naval rally destination
+  const gd = new Game({ ...base, mapType: 'islands', seed: 777 });
+  gd.players[0].age = 1; gd.players[0].resources = { food: 3000, wood: 3000, gold: 2000, stone: 1000 };
+  const gtc = gd.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const geo = navalGeo(gd, 0, gtc);
+  const dsite = findDockSite(gd, 0, gtc, geo);
+  const dock = dsite ? gd.placeBuilding(0, 'dock', dsite.bx, dsite.by, { free: true, complete: true }) : null;
+  check('rally: dock built on the islands map', !!dock && dock.done && gd.isRallyBuilding('dock'));
+  let dest = null;
+  for (let r = 6; r <= 16 && !dest; r++) for (let a = 0; a < 16 && !dest; a++) {
+    const tx = Math.floor(dock.x / TS) + Math.round(Math.cos(a * Math.PI / 8) * r), ty = Math.floor(dock.y / TS) + Math.round(Math.sin(a * Math.PI / 8) * r);
+    if (tx < 1 || ty < 1 || tx >= gd.w - 1 || ty >= gd.h - 1) continue;
+    const i = ty * gd.w + tx;
+    if (gd.costShip[i] > 0 && geo.water[i] === 1) dest = { x: (tx + 0.5) * TS, y: (ty + 0.5) * TS };
+  }
+  check('rally: a reachable naval destination exists near the dock', !!dest);
+  const okNaval = gd.act(0, { type: 'rally', building: dock.id, rally: { type: 'move', x: dest.x, y: dest.y } });
+  check('rally: dock accepts a naval move rally', okNaval === true && !!dock.rally && Math.abs(dock.rally.x - dest.x) < 1 && Math.abs(dock.rally.y - dest.y) < 1);
+  const treeAny = gd.resources.find(r => r.rtype === 'tree');
+  check('rally: dock rejects a land gather rally', gd.act(0, { type: 'rally', building: dock.id, rally: { type: 'gather', targetId: treeAny.id } }) === false && dock.rally.type === 'move');
+  const beforeShip = new Set(gd.units.map(u => u.id));
+  check('rally: warship queued at the dock', gd.act(0, { type: 'train', building: dock.id, unit: 'warship', silent: true }) === true);
+  step(gd, 28.5, false);
+  const ship = gd.units.find(u => u.owner === 0 && u.type === 'warship' && !beforeShip.has(u.id));
+  check('rally: dock produces the ship with the naval move order', !!ship && ship.order.type === 'move' && ship.order.rally === true && Math.abs(ship.order.x - dest.x) < 1 && Math.abs(ship.order.y - dest.y) < 1);
+  step(gd, 16, false);
+  const shipOnWater = !!ship && gd.costShip[Math.floor(ship.y / TS) * gd.w + Math.floor(ship.x / TS)] > 0;
+  check('rally: produced ship sails to the naval rally point', !!ship && shipOnWater && Math.hypot(ship.x - dest.x, ship.y - dest.y) < 3 * TS, ship ? `remaining ${(Math.hypot(ship.x - dest.x, ship.y - dest.y) / TS).toFixed(2)} tiles` : 'missing');
+
+  // unreachable destination (land unit ordered to open sea)
+  const isDeep = (tx, ty) => {
+    for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+      const x = tx + dx, y = ty + dy;
+      if (x < 0 || y < 0 || x >= gd.w || y >= gd.h) continue;
+      if (gd.costLand[y * gd.w + x] > 0) return false;
+    }
+    return true;
+  };
+  let deep = null;
+  for (let ty = 2; ty < gd.h - 2 && !deep; ty++) for (let tx = 2; tx < gd.w - 2 && !deep; tx++) {
+    if (gd.terrain[ty * gd.w + tx] === T.WATER && isDeep(tx, ty)) deep = { x: (tx + 0.5) * TS, y: (ty + 0.5) * TS };
+  }
+  check('rally: deep open water found for the unreachable test', !!deep);
+  const bspotG = gd.findBuildSpot(0, 'barracks', Math.floor(gtc.x / TS), Math.floor(gtc.y / TS), 12);
+  const gbar = bspotG ? gd.placeBuilding(0, 'barracks', bspotG.bx, bspotG.by, { free: true, complete: true }) : null;
+  check('rally: barracks built on the island for the unreachable test', !!gbar && gbar.done);
+  gd.act(0, { type: 'rally', building: gbar.id, rally: { type: 'move', x: deep.x, y: deep.y } });
+  const evBefore = gd.eventSeq;
+  const beforeUn = new Set(gd.units.map(u => u.id));
+  check('rally: infantry queued for the unreachable rally', gd.act(0, { type: 'train', building: gbar.id, unit: 'spearman', silent: true }) === true);
+  step(gd, 17, false);
+  const spUn = gd.units.find(u => u.owner === 0 && u.type === 'spearman' && !beforeUn.has(u.id));
+  const warnUn = gd.events.some(e => e.id > evBefore && e.pid === 0 && e.kind === 'warn' && /unreachable/i.test(e.text));
+  const unOnLand = !!spUn && gd.costLand[Math.floor(spUn.y / TS) * gd.w + Math.floor(spUn.x / TS)] > 0;
+  check('rally: unreachable rally point shows a warning notification', warnUn, gd.events.filter(e => e.id > evBefore && e.pid === 0).map(e => e.text).join(' | '));
+  check('rally: unit with unreachable rally stops or takes the nearest reachable spot on land', !!spUn && unOnLand && (spUn.order.type === 'idle' || (spUn.order.type === 'move' && spUn.order.rally === true && Math.hypot(spUn.order.x - deep.x, spUn.order.y - deep.y) > TS * 5)), spUn ? `order=${spUn.order.type} at ${Math.round(spUn.x)},${Math.round(spUn.y)}` : 'missing');
+}
+
+// ---------- Test 11: multiplayer synchronization of rally points and armies (host act + snapshot to client)
+{
+  const base = {
+    seed: 4242, mapType: 'continental', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 2000, startingVillagers: 3, startingScout: true, fog: true,
+    players: [
+      { name: 'Host', civ: 'edenmoor', team: 0, isAI: false, difficulty: 'normal', personality: 'balanced' },
+      { name: 'Guest', civ: 'valdoria', team: 1, isAI: false, difficulty: 'normal', personality: 'balanced' },
+    ],
+  };
+  const host = new Game(base);
+  host.players[1].age = 3; host.players[1].resources = { food: 5000, wood: 5000, gold: 3000, stone: 2000 };
+  const tcH = host.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const tcG = host.buildings.find(b => b.owner === 1 && b.type === 'town_center');
+  const gspot = host.findBuildSpot(1, 'barracks', Math.floor(tcG.x / TS), Math.floor(tcG.y / TS), 12);
+  const gbar = gspot ? host.placeBuilding(1, 'barracks', gspot.bx, gspot.by, { free: true, complete: true }) : null;
+  check('multiplayer: guest barracks built on the host', !!gbar && gbar.done);
+  const pt = host.findFreeSpotNear(gbar.x + 4 * TS, gbar.y, false, 8, 1);
+  // the net host runs g.act(pid, action) for commands from a client
+  const okMove = host.act(1, { type: 'rally', building: gbar.id, rally: { type: 'move', x: pt.x, y: pt.y } });
+  check('multiplayer: guest rally command accepted through the host action path', okMove === true && !!gbar.rally && gbar.rally.type === 'move' && Math.abs(gbar.rally.x - pt.x) < 1);
+  check('multiplayer: players cannot set rally points on foreign buildings', host.act(1, { type: 'rally', building: tcH.id, rally: { type: 'move', x: tcH.x, y: tcH.y } }) === false && host.act(0, { type: 'rally', building: gbar.id, rally: null }) === false && gbar.rally.type === 'move');
+  const clientA = new Game(base, JSON.parse(JSON.stringify(host.serialize())));
+  const cbarA = clientA.byId.get(gbar.id);
+  check('multiplayer: rally point reaches the client through the snapshot', !!cbarA && !!cbarA.rally && cbarA.rally.type === 'move' && Math.abs(cbarA.rally.x - pt.x) < 1 && Math.abs(cbarA.rally.y - pt.y) < 1);
+
+  // unit produced on the host after a guest rally command carries the rally order in the next snapshot
+  const beforeS1 = new Set(host.units.map(u => u.id));
+  check('multiplayer: guest queues infantry at its barracks', host.act(1, { type: 'train', building: gbar.id, unit: 'spearman', silent: true }) === true);
+  let sp1 = null;
+  for (let i = 0; i < 700 && !sp1; i++) {
+    updateGame(host, DT);
+    sp1 = host.units.find(u => u.owner === 1 && u.type === 'spearman' && !beforeS1.has(u.id));
+  }
+  check('multiplayer: host spawns the guest unit with the rally move order', !!sp1 && sp1.order.type === 'move' && sp1.order.rally === true && Math.abs(sp1.order.x - pt.x) < 1 && Math.abs(sp1.order.y - pt.y) < 1);
+  const clientB = new Game(base, JSON.parse(JSON.stringify(host.serialize())));
+  const csp1 = sp1 ? clientB.byId.get(sp1.id) : null;
+  check('multiplayer: client snapshot contains the spawned unit and its rally order', !!csp1 && csp1.order.type === 'move' && csp1.order.rally === true && Math.abs(csp1.order.x - pt.x) < 1 && Math.abs(clientB.byId.get(gbar.id).rally.x - pt.x) < 1 && clientB.byId.get(gbar.id).rally.type === 'move');
+
+  // guest forms an army around a soldier that holds its post, switches the barracks rally to it, produces a soldier that joins the army on the host; client sees it too
+  const gSoldier = host.addUnit('spearman', 1, pt.x, pt.y);
+  host.applyOrder(1, [gSoldier.id], { type: 'guard' });
+  const armyId = host.act(1, { type: 'armyCreate', units: [gSoldier.id] });
+  const gArmy = host.armyById(armyId);
+  check('multiplayer: guest army created through the host action path', typeof armyId === 'number' && !!gArmy && gArmy.owner === 1 && gArmy.units.includes(gSoldier.id));
+  check('multiplayer: guest switches the barracks rally to the new army', host.act(1, { type: 'rally', building: gbar.id, rally: { type: 'army', armyId } }) === true && gbar.rally.type === 'army' && gbar.rally.armyId === armyId);
+  const clientC = new Game(base, JSON.parse(JSON.stringify(host.serialize())));
+  const cArmyC = clientC.armies.find(a => a.id === armyId);
+  check('multiplayer: army and join-army rally sync to the client', !!cArmyC && cArmyC.owner === 1 && cArmyC.units.includes(gSoldier.id) && clientC.byId.get(gbar.id).rally.type === 'army' && clientC.byId.get(gbar.id).rally.armyId === armyId);
+  const beforeS2 = new Set(host.units.map(u => u.id));
+  check('multiplayer: second guest infantry queued for the army rally', host.act(1, { type: 'train', building: gbar.id, unit: 'spearman', silent: true }) === true);
+  step(host, 24, false);
+  const sp2 = host.units.find(u => u.owner === 1 && u.type === 'spearman' && !beforeS2.has(u.id));
+  check('multiplayer: produced soldier joins the guest army on the host', !!sp2 && gArmy.units.includes(sp2.id) && gArmy.units.length === 2);
+  const clientD = new Game(base, JSON.parse(JSON.stringify(host.serialize())));
+  const cArmyD = clientD.armies.find(a => a.id === armyId);
+  const csp2 = sp2 ? clientD.byId.get(sp2.id) : null;
+  check('multiplayer: client snapshot shows the joined soldier and the army anchor', !!cArmyD && !!csp2 && cArmyD.units.includes(sp2.id) && cArmyD.units.length === 2 && Math.abs(cArmyD.x - gArmy.x) < 1 && Math.abs(cArmyD.y - gArmy.y) < 1);
+}
+
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

@@ -227,6 +227,14 @@ export class Renderer {
         ctx.setLineDash([8, 5]); ctx.strokeRect(b.x - half, b.y - half, half * 2, half * 2); ctx.setLineDash([]);
       }
     }
+    // rally point markers (all own production buildings get a small pennant; the selected one gets a dashed line and a ring)
+    {
+      const selB = app.sel && app.sel.bId ? g.byId.get(app.sel.bId) : null;
+      for (const rb of g.buildings) {
+        if (rb.dead || rb.owner !== app.pid || !rb.rally) continue;
+        this._rally(ctx, app, rb, time, z, rb === selB);
+      }
+    }
     // hover highlight
     if (app.hover && app.hover.id) {
       const h = app.hover;
@@ -276,6 +284,75 @@ export class Renderer {
       ctx.strokeStyle = '#ff7a6a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, 12, 0, 6.283); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(p.x - 18, p.y); ctx.lineTo(p.x + 18, p.y); ctx.moveTo(p.x, p.y - 18); ctx.lineTo(p.x, p.y + 18); ctx.stroke();
     }
+    if (app.rallyPick && app.hoverWorld) {
+      const p = this.toScreen(app, app.hoverWorld.x, app.hoverWorld.y);
+      const mode = app.rallyPick.mode;
+      ctx.strokeStyle = mode === 'defend' ? '#ffd27a' : mode === 'gather' ? '#9fe08a' : mode === 'guard' ? '#8cc8ff' : '#ffe9a8';
+      ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(p.x, p.y, 16, 0, 6.283); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(p.x - 10, p.y); ctx.lineTo(p.x + 10, p.y); ctx.moveTo(p.x, p.y - 10); ctx.lineTo(p.x, p.y + 10); ctx.stroke();
+    }
+  }
+
+  // Subtle world-space rally marker: pennant on a small pole, a ring at the target and a dashed line from the building.
+  _rally(ctx, app, b, time, z, selected) {
+    const g = app.g, r = b.rally; if (!r) return;
+    let px = r.x, py = r.y, target = null;
+    if (r.type === 'gather' || r.type === 'guard') {
+      const e = g.byId.get(r.targetId);
+      if (e && !e.dead) { px = e.x; py = e.y; target = e; }
+    } else if (r.type === 'army') {
+      const a = g.armyById(r.armyId);
+      if (a) { px = a.x; py = a.y; target = a; }
+    }
+    if (px == null || py == null) return;
+    const p = g.players[b.owner];
+    const pulse = 0.5 + 0.5 * Math.sin(time * 2.6 + b.id * 0.7);
+    ctx.save();
+    ctx.globalAlpha = selected ? 1 : 0.72;
+    if (selected) {
+      const dx = px - b.x, dy = py - b.y, d = Math.hypot(dx, dy) || 1;
+      const startR = b.size * TS * 0.5 + 2;
+      if (d > startR + 4) {
+        const sx = b.x + dx / d * startR, sy = b.y + dy / d * startR;
+        ctx.setLineDash([7 / z, 6 / z]);
+        ctx.lineWidth = 3.2 / z; ctx.strokeStyle = 'rgba(10,16,24,0.45)';
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(px, py); ctx.stroke();
+        ctx.lineWidth = 1.6 / z; ctx.strokeStyle = p.color.light;
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(px, py); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (r.type === 'guard' && target && target.kind === 'building') {
+        const half = target.size * TS / 2 + 3;
+        ctx.setLineDash([6 / z, 5 / z]); ctx.strokeStyle = p.color.light; ctx.lineWidth = 2 / z;
+        ctx.strokeRect(px - half, py - half, half * 2, half * 2); ctx.setLineDash([]);
+      } else if (r.type === 'defend') {
+        ctx.strokeStyle = 'rgba(255,233,168,' + (0.4 + 0.3 * pulse).toFixed(3) + ')'; ctx.lineWidth = 2 / z;
+        ctx.setLineDash([5 / z, 5 / z]); ctx.beginPath(); ctx.arc(px, py, 34, 0, 6.283); ctx.stroke(); ctx.setLineDash([]);
+      } else if (r.type === 'gather') {
+        ctx.strokeStyle = 'rgba(255,233,168,' + (0.45 + 0.3 * pulse).toFixed(3) + ')'; ctx.lineWidth = 2 / z;
+        ctx.beginPath(); ctx.arc(px, py, 18, 0, 6.283); ctx.stroke();
+      } else if (r.type === 'army') {
+        ctx.strokeStyle = p.color.light; ctx.lineWidth = 2 / z;
+        ctx.beginPath(); ctx.arc(px, py, 15 + pulse * 2, 0, 6.283); ctx.stroke();
+      }
+    }
+    // base ring and shadow
+    ctx.fillStyle = 'rgba(12,18,26,0.45)';
+    ctx.beginPath(); ctx.ellipse(px, py + 1, 8, 3.4, 0, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = (selected ? 1.8 : 1.4) / z;
+    ctx.beginPath(); ctx.arc(px, py, 6 + pulse * 1.2, 0, 6.283); ctx.stroke();
+    // pole and pennant
+    const topY = py - (selected ? 22 : 17) - pulse * 1.5;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(12,18,26,0.7)'; ctx.lineWidth = 3.2 / z;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, topY); ctx.stroke();
+    ctx.strokeStyle = '#f6e7bd'; ctx.lineWidth = 1.4 / z;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, topY); ctx.stroke();
+    const fw = selected ? 15 : 11, fh = selected ? 10 : 8;
+    ctx.fillStyle = p.color.main;
+    ctx.beginPath(); ctx.moveTo(px, topY); ctx.lineTo(px + fw, topY + fh * 0.5); ctx.lineTo(px, topY + fh); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#fff3cf'; ctx.lineWidth = 1.2 / z; ctx.stroke();
+    ctx.restore();
   }
 
   _visBuilding(app, b) {
@@ -846,6 +923,17 @@ export class Renderer {
       const p = g.players[u.owner];
       c.fillStyle = ally ? p.color.light : p.color.main;
       c.fillRect(u.x / TS * sx - 1.3, u.y / TS * sy - 1.3, 2.8, 2.8);
+    }
+    // rally point dots for own production buildings
+    for (const b of g.buildings) {
+      if (b.dead || b.owner !== app.pid || !b.rally) continue;
+      const r = b.rally; let px = r.x, py = r.y;
+      if (r.type === 'gather' || r.type === 'guard') { const e = g.byId.get(r.targetId); if (e && !e.dead) { px = e.x; py = e.y; } }
+      else if (r.type === 'army') { const a = g.armyById(r.armyId); if (a) { px = a.x; py = a.y; } }
+      if (px == null || py == null) continue;
+      c.fillStyle = '#ffe9a8';
+      c.beginPath(); c.arc(px / TS * sx, py / TS * sy, 2.2, 0, 6.283); c.fill();
+      c.strokeStyle = g.players[b.owner].color.main; c.lineWidth = 1; c.stroke();
     }
     // camera viewport
     const z = app.cam.zoom;

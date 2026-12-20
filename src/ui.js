@@ -616,6 +616,7 @@ export class UI {
       if (b.type === 'farm') extra += `<span><b>${t('Food left:')}</b> ${Math.max(0, Math.ceil(b.food))}</span>`;
       if (def.pop) extra += `<span><b>${t('Population bonus:')}</b> +${def.pop}</span>`;
       if (!b.done) extra += `<span><b>${t('Building:')}</b> ${Math.round(b.progress * 100)}%</span>`;
+      if (own && g.isRallyBuilding(b.type)) extra += `<span><b>${t('Rally:')}</b> ${this.rallyText(g, b)}</span>`;
       const rel = own ? t('Your building') : g.isAlly(a.pid, b.owner) ? t('Ally') : t(g.getRel(a.pid, b.owner));
       const city = b.type === 'town_center' ? this._cityLabel(g, b) : '';
       el.innerHTML = `<div class="title">${ic(def.icon)} ${city || def.name}</div><div class="sub">${city ? def.name + ' · ' : ''}${p.name} · ${rel}</div>
@@ -635,6 +636,41 @@ export class UI {
     let idx = 0;
     for (const o of g.buildings) if (o.type === 'town_center' && o.owner === b.owner && !o.dead && o.id < b.id) idx++;
     return names[idx % names.length];
+  }
+  rallyText(g, b) {
+    const r = b.rally; if (!r) return t('No rally point');
+    if (r.type === 'move') return t('Move to location');
+    if (r.type === 'defend') return t('Defend location');
+    if (r.type === 'gather') return t('Gather {res}', { res: r.resType ? resName(r.resType) : '' });
+    if (r.type === 'guard') {
+      const tb = g.byId.get(r.targetId);
+      return t('Guard {name}', { name: tb && !tb.dead ? BUILDINGS[tb.type].name : t('building') });
+    }
+    if (r.type === 'army') {
+      const a = g.armyById(r.armyId);
+      return t('Join {name}', { name: a ? t('Army {n}', { n: a.num }) : t('a disbanded army') });
+    }
+    return t('No rally point');
+  }
+  _rallyCol(a, g, pid, b, touch) {
+    const combat = g.canRallyCombat(b.type), gather = g.canRallyGather(b.type);
+    const rpMode = a.rallyPick && a.rallyPick.bId === b.id ? a.rallyPick.mode : null;
+    const rbtn = (act, data, icon, name, title, desc, on, disabled, count) => `<button class="cbtn ${on ? 'on' : ''} ${disabled ? 'disabled' : ''}" ${disabled ? 'disabled' : ''} data-act="${act}" ${data || ''} ${this.componentTip({ title, desc })}>${ic(icon, 'ci')}<span class="cn">${name}</span>${count ? `<span class="cnt">${count}</span>` : ''}</button>`;
+    const modes = [rbtn('rally-mode', 'data-mode="move"', 'war', t('Rally: Move'), t('Move to location'), t('New units move to the chosen spot.'), rpMode === 'move')];
+    if (combat) modes.push(rbtn('rally-mode', 'data-mode="defend"', 'guard', t('Rally: Defend'), t('Defend location'), t('New units move to the chosen spot and defend the area around it.'), rpMode === 'defend'));
+    if (combat) modes.push(rbtn('rally-mode', 'data-mode="guard"', 'watchtower', t('Rally: Guard'), t('Guard a building'), t('New units move to one of your buildings and guard it.'), rpMode === 'guard'));
+    if (gather) modes.push(rbtn('rally-mode', 'data-mode="gather"', 't_knapsack', t('Rally: Gather'), t('Gather resources'), t('New villagers and fishing boats gather the chosen resource.'), rpMode === 'gather'));
+    modes.push(rbtn('rally-clear', '', 'cancel', t('Rally: Remove'), t('Remove rally point'), t('New units stay near the building again.'), false, !b.rally));
+    const armies = (g.armies || []).filter(x => x.owner === pid);
+    const armyBtns = armies.map(x => rbtn('rally-army', `data-army="${x.id}"`, 't_tattered_banner', t('Army {n}', { n: x.num }), t('Join {name}', { name: t('Army {n}', { n: x.num }) }), t('New soldiers move to this army and join it.'), false, !combat, x.units.length)).join('');
+    const pickHint = rpMode === 'move' || rpMode === 'defend' ? t('Click the map to place the rally point.') : rpMode === 'guard' ? t('Click one of your own buildings to guard it.') : rpMode === 'gather' ? t('Click a resource, farm or animal to gather.') : '';
+    const hint = touch
+      ? t('Press a rally button, then tap the map. Tap a resource, own building or soldier to set its order directly.')
+      : t('Right-click the map: ground moves there, a resource gathers, your building guards, a soldier in an army joins it. Shift+right-click defends the spot.');
+    return `<div class="cmd-col" style="min-width:210px"><h4>${t('Rally Point')}</h4><div class="cmd-grid">${modes.join('')}</div>
+      ${armyBtns ? `<div class="hint" style="margin-top:4px">${t('Join army:')}</div><div class="cmd-grid">${armyBtns}</div>` : (combat ? `<div class="hint" style="margin-top:4px">${t('No armies yet. Select soldiers and press Form Army first.')}</div>` : '')}
+      <div class="info-box" style="margin-top:4px">${t('Rally:')} <b>${this.rallyText(g, b)}</b>${pickHint ? `<br><span style="color:var(--warn)">${pickHint}</span>` : ''}</div>
+      <div class="hint">${hint}</div></div>`;
   }
   taskName(u) {
     const o = u.order || {};
@@ -691,7 +727,7 @@ export class UI {
     const b = a.sel.bId ? g.byId.get(a.sel.bId) : null;
     const p = g.players[pid];
     const touch = this.isTouchUI();
-    const sig = [a.sel.units.join(','), a.sel.bId || '', a.buildMenu || '', this.buildTab, a.place ? a.place.btype : '', p.age, p.researched.length, Math.round(g.time * 2), a.sel.units.length, b ? Math.round((b.queue ? b.queue.length : 0)) + ':' + (b.research ? 1 : 0) + (b.advance ? 1 : 0) + (b.done ? 1 : 0) : '', a.attackCursor ? 1 : 0, touch ? 'T' : 'M'].join('|');
+    const sig = [a.sel.units.join(','), a.sel.bId || '', a.buildMenu || '', this.buildTab, a.place ? a.place.btype : '', p.age, p.researched.length, Math.round(g.time * 2), a.sel.units.length, b ? Math.round((b.queue ? b.queue.length : 0)) + ':' + (b.research ? 1 : 0) + (b.advance ? 1 : 0) + (b.done ? 1 : 0) + (b.rally ? ':' + b.rally.type + (b.rally.resType || '') + (b.rally.targetId || '') + (b.rally.armyId || '') + Math.round(b.rally.x || 0) + ',' + Math.round(b.rally.y || 0) : '') : '', a.rallyPick ? a.rallyPick.bId + ':' + a.rallyPick.mode : '', (g.armies || []).map(x => x.id + ':' + x.owner + ':' + x.units.length + ':' + x.num).join(','), a.attackCursor ? 1 : 0, touch ? 'T' : 'M'].join('|');
     if (sig === this.lastSig) return; this.lastSig = sig;
     const parts = [];
     const btn = (o) => `<button class="cbtn ${o.disabled ? 'disabled' : ''}" ${o.disabled ? 'disabled' : ''} data-act="${o.act}" ${o.data || ''} ${this.componentTip({ title: o.title, desc: o.desc, stats: o.stats, cost: o.cost })}>${ic(o.icon, 'ci')}<span class="cn">${o.name}</span>${o.hot ? `<span class="hot">${o.hot}</span>` : ''}${o.count ? `<span class="cnt">${o.count}</span>` : ''}</button>`;
@@ -710,6 +746,8 @@ export class UI {
           }).join('')}</div>${this.queueHtml(b)}</div>`;
           parts.push(col);
         }
+        // rally point
+        if (g.isRallyBuilding(b.type)) parts.push(this._rallyCol(a, g, pid, b, touch));
         // techs
         const techs = g.techsAt(pid, b.type);
         if (techs.length) {
@@ -765,6 +803,8 @@ export class UI {
           cmds.push(cmd('attack-move', '', 'war', t('Attack Move'), t('Attack-move'), t('Units march to the clicked point and attack every enemy they meet along the way (Q, then click).'), 'Q', false));
           cmds.push(cmd('cmd', 'data-cmd="guard"', 'guard', t('Guard'), t('Guard position'), t('Units guard their current position and chase nearby enemies a short distance (G).'), 'G'));
           cmds.push(cmd('cmd', 'data-cmd="stop"', 'stop', t('Stop'), t('Stop'), t('Cancels the current orders (X).'), 'X'));
+          const canArmy = mil.some(u => { const def = UNITS[u.type]; return def && def.cls !== 'villager' && !def.worker && !def.trader && def.atk > 0; });
+          if (canArmy) cmds.push(cmd('army-create', '', 't_tattered_banner', t('Form Army'), t('Form Army'), t('Forms a new army from the selected soldiers. Use a building rally point to send new soldiers into it.')));
         }
         if (allVill) cmds.push(cmd('cmd', 'data-cmd="stop"', 'stop', t('Stop'), t('Stop'), t('Cancels the current orders (X).'), 'X'));
         if (mil.length) {
@@ -784,6 +824,8 @@ export class UI {
           ? `<div class="info-box"><b>${t('Army:')}</b> ${t('Tap the ground to move (in formation). Tap an enemy to attack it. Use the attack-move button, then tap a target point.')}</div>`
           : `<div class="info-box"><b>${t('Army:')}</b> ${t('Right-click the ground to move (in formation). Right-click an enemy to attack it.')} ${t('Press {key} then click to attack-move. Stance {stance}, formation {formation}.', { key: 'Q', stance: 'C', formation: 'V' })}</div>`);
       parts.push(`<div class="cmd-col" style="flex:1;max-width:340px"><h4>${t('Orders')}</h4>${info}<div class="hint" style="margin-top:4px">${t('{n} selected', { n: units.length })}${a.attackCursor ? ` · <b style="color:var(--bad)">${t('Attack-move: click a target point')}</b>` : ''}${touch && a.place ? ` · <b style="color:var(--warn)">${t('Placing: tap the map')}</b>` : ''}</div></div>`);
+      const armies = (g.armies || []).filter(x => x.owner === pid);
+      if (armies.length) parts.push(`<div class="cmd-col" style="min-width:150px"><h4>${t('Armies')}</h4><div class="cmd-grid">${armies.map(x => `<button class="cbtn" data-act="sel-army" data-army="${x.id}" ${this.componentTip({ title: t('Army {n}', { n: x.num }), desc: t('Selects all soldiers in this army.'), stats: t('{n} soldiers', { n: x.units.length }) })}>${ic('t_tattered_banner', 'ci')}<span class="cn">${t('Army {n}', { n: x.num })}</span><span class="cnt">${x.units.length}</span></button>`).join('')}</div></div>`);
       el.innerHTML = parts.join('');
       return;
     }
@@ -1030,12 +1072,24 @@ export class UI {
       case 'open-build': a.buildMenu = 'eco'; this.lastSig = ''; break;
       case 'build-tab': this.buildTab = d.tab; this.lastSig = ''; break;
       case 'place': a.place = { btype: d.btype }; a.buildMenu = null; this.lastSig = ''; break;
-      case 'attack-move': a.attackCursor = !a.attackCursor; this.lastSig = ''; break;
+      case 'attack-move': a.attackCursor = !a.attackCursor; a.rallyPick = null; this.lastSig = ''; break;
       case 'train': { const b = a.g.byId.get(a.sel.bId); if (b) m.sendCommand({ type: 'train', building: b.id, unit: d.unit }); this.lastSig = ''; break; }
       case 'cancelq': { const b = a.g.byId.get(a.sel.bId); if (b) { m.sendCommand({ type: 'cancelTrain', building: b.id, index: Number(d.idx) }); this.lastSig = ''; } break; }
       case 'tech': { const b = a.g.byId.get(a.sel.bId); if (b) { m.sendCommand({ type: 'research', building: b.id, tech: d.tech }); this.lastSig = ''; } break; }
       case 'age': { const b = a.g.byId.get(a.sel.bId); if (b) { m.sendCommand({ type: 'age', building: b.id }); this.lastSig = ''; } break; }
       case 'trade': { const b = a.g.byId.get(a.sel.bId); if (b) { m.sendCommand({ type: 'trade', res: d.res, dir: d.dir, amount: BALANCE.marketAmount }); this.lastSig = ''; } break; }
+      case 'rally-mode': {
+        const b = a.g.byId.get(a.sel.bId); if (!b) break;
+        const same = a.rallyPick && a.rallyPick.bId === b.id && a.rallyPick.mode === d.mode;
+        a.rallyPick = same ? null : { bId: b.id, mode: d.mode };
+        a.attackCursor = false; a.buildMenu = null; this.lastSig = '';
+        if (a.input) a.input._updCursor();
+        break;
+      }
+      case 'rally-army': { const b = a.g.byId.get(a.sel.bId); if (b) m.sendCommand({ type: 'rally', building: b.id, rally: { type: 'army', armyId: Number(d.army) } }); a.rallyPick = null; this.lastSig = ''; break; }
+      case 'rally-clear': { const b = a.g.byId.get(a.sel.bId); if (b) m.sendCommand({ type: 'rally', building: b.id, rally: null }); a.rallyPick = null; this.lastSig = ''; break; }
+      case 'army-create': m.formArmy(); break;
+      case 'sel-army': m.selectArmy(Number(d.army)); break;
       case 'cmd': m.commandHotkey(d.cmd); break;
       case 'stance': m.commandHotkey('stance'); break;
       case 'formation': m.commandHotkey('formation'); break;

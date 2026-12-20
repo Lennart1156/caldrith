@@ -12,7 +12,7 @@ Made by Lennart1156 and Freebuff 🤞.
 
 ```
 node tools/server.mjs 3000      # http://localhost:3000  (landing page; press Play or open /game.html)
-node tools/simtest.mjs          # headless checks, about a minute, 130 checks
+node tools/simtest.mjs          # headless checks, about two minutes, 194 checks
 node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuilds tools/langkeys.json)
 ```
 
@@ -45,15 +45,16 @@ node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuild
 - Roads between completed buildings (+15 % speed on own roads), territory
   overlay, city banners, animated details, navy/parchment/gold interface.
 - AI naval invasions (`src/ainaval.js`): the AI builds docks, loads transports (capacity 10), sails with escorts, picks landing beaches, unloads, regroups and attacks the far settlement; fog limits its knowledge; personalities and difficulties change fleet size, escorts and timing. Tested on seeded Islands and Archipelago AI-vs-AI matches that end in conquest by sea.
+- Rally points on all six production buildings (Town Center, Barracks, Archery Range, Stable, Siege Workshop, Dock): move, gather, guard a building, defend a location or join an army; new units follow the rally order, unreachable destinations warn and fall back to the nearest reachable spot, markers and a rally panel show the state. Armies (`Form Army`, Armies column) gather soldiers; rally points and armies sync in multiplayer snapshots and save files.
 - Multiplayer over BroadcastChannel (tabs) or WebSocket rooms in `tools/server.mjs`.
-- English, Deutsch, Polski (888 keys each, `langcheck` passes).
+- English, Deutsch, Polski (941 keys each, `langcheck` passes).
 - Landing page, README, MIT licence, credits.
 
 ## Open items
 
 See `DEVELOPMENT_CHECKLIST.md` section 14 (balance pass, campaign re-check,
-online match end-to-end, rally points, roads in path costs, phone check,
-proofreading, and the ranked ideas list).
+online match end-to-end, roads in path costs, phone check, proofreading,
+army follow-up ideas, and the ranked ideas list).
 
 ## Publishing rule
 

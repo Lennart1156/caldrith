@@ -856,3 +856,5 @@ body.touch .trade-row { flex-wrap: wrap; }
   .map-pick { width: 100%; flex: 1 1 100%; max-width: 100%; min-height: 40px; }
   .map-card { padding: 10px 12px; }
 }
+
+.cbtn.on { border-color: #f6d77f; box-shadow: 0 0 0 2px rgba(255, 220, 130, .4), inset 0 0 10px rgba(255, 220, 130, .16); background: linear-gradient(180deg, #4a86d2 0%, #2f61a3 60%, #1f467e 100%); }

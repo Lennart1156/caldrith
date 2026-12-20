@@ -1,6 +1,6 @@
 // Per-tick simulation: units, villagers, buildings, combat, projectiles, animals, relics, victory.
 import {
-  TS, T, TERRAIN, BALANCE, UNITS, BUILDINGS, RESOURCE_INFO, ANIMALS, TECH_BY_ID, RES_IDS,
+  TS, T, TERRAIN, BALANCE, UNITS, BUILDINGS, RESOURCE_INFO, ANIMALS, TECH_BY_ID, RES_IDS, resName,
 } from './config.js';
 import { clamp, dist, dist2 } from './util.js';
 import { SHIP_TYPES } from './game.js';
@@ -12,6 +12,7 @@ const AGGRO = () => BALANCE.aggroRange;
 export function updateGame(g, dt) {
   if (g.finished) { updateEffects(g, dt); return; }
   g.time += dt; g.tick++;
+  updateArmies(g);
   g.refreshRoads();
   processPathQueue(g);
   g.hash.clear();
@@ -73,6 +74,176 @@ function panicRelocate(g, u) {
     const pos = g.findFreeSpotNear(home.x, home.y + TS * 1.5, u.isShip, 12, u.owner);
     u.x = pos.x; u.y = pos.y; u.path = []; u.pathIdx = 0; u.stuckT = 0;
   }
+}
+
+// ------------------------------------------------------------------ armies & rally points
+function updateArmies(g) {
+  if (!g.armies || !g.armies.length) return;
+  const dropped = [];
+  for (const a of g.armies) {
+    let sx = 0, sy = 0, n = 0;
+    const keep = [];
+    for (const id of a.units) {
+      const u = g.byId.get(id);
+      if (!u || u.dead || u.kind !== 'unit' || u.owner !== a.owner) continue;
+      keep.push(id);
+      if (!u.garrison) { sx += u.x; sy += u.y; n++; }
+    }
+    a.units = keep;
+    if (n) { a.x = sx / n; a.y = sy / n; }
+    if (!keep.length) dropped.push(a);
+  }
+  if (dropped.length) {
+    g.armies = g.armies.filter(a => !dropped.includes(a));
+    for (const a of dropped) g.msg(a.owner, t('{name} has no soldiers left.', { name: t('Army {n}', { n: a.num }) }), 'warn', a.x, a.y);
+  }
+}
+
+// Pick the goal point for a rally move. If the exact spot is impassable for the unit, return the nearest
+// reachable tile instead (or stop:true when the unit cannot get any closer).
+function rallyResolveGoal(g, u, x, y) {
+  const cost = u.isShip ? g.costShip : g.landCostFor(u.owner);
+  const tx = clamp(Math.floor(x / TS), 0, g.w - 1), ty = clamp(Math.floor(y / TS), 0, g.h - 1);
+  if (g.paths.passable(cost, g.gateOwner, u.owner, ty * g.w + tx)) return { x, y, ok: true };
+  const stx = clamp(Math.floor(u.x / TS), 0, g.w - 1), sty = clamp(Math.floor(u.y / TS), 0, g.h - 1);
+  const start = g.paths.nearestPassable(cost, g.gateOwner, u.owner, stx, sty, 3);
+  const alt = start ? g.paths.reachableGoal(cost, g.gateOwner, u.owner, start.x, start.y, tx, ty) : null;
+  if (!alt) return { stop: true };
+  const ax = (alt.x + 0.5) * TS, ay = (alt.y + 0.5) * TS;
+  if (Math.hypot(ax - u.x, ay - u.y) < TS * 1.2) return { stop: true };
+  return { x: ax, y: ay, alt: true };
+}
+
+function rallyStartMove(g, u, x, y, opts = {}) {
+  const goal = x == null || y == null ? { stop: true } : rallyResolveGoal(g, u, x, y);
+  if (goal.stop) {
+    g.msg(u.owner, t('Rally point is unreachable — {name} stops here.', { name: UNITS[u.type].name }), 'warn', u.x, u.y);
+    return false;
+  }
+  if (opts.note) g.msg(u.owner, opts.note, 'warn', u.x, u.y);
+  else if (goal.alt) g.msg(u.owner, t('Rally point is unreachable — moving to the nearest reachable spot.'), 'warn', u.x, u.y);
+  const ord = { type: 'move', x: goal.x, y: goal.y, form: 'single', cx: goal.x, cy: goal.y, rally: true };
+  if (opts.guard) {
+    ord.rallyThen = 'guard';
+    ord.rallyHomeX = opts.homeX != null ? opts.homeX : goal.x;
+    ord.rallyHomeY = opts.homeY != null ? opts.homeY : goal.y;
+  }
+  u.order = ord; u.dest = { x: goal.x, y: goal.y };
+  u.combatTarget = 0; u.targetId = 0; u.taskPhase = null; u.working = false; u.huntId = 0;
+  u.path = []; u.pathIdx = 0; u.stuckT = 0; u.pathPending = false;
+  g.requestPath(u, goal.x, goal.y);
+  return true;
+}
+
+// A newly produced unit receives the rally order of its building.
+function applyRally(g, b, u) {
+  const r = b.rally; if (!r) return;
+  const owner = u.owner;
+  if (r.type === 'gather') {
+    const gatherer = u.type === 'villager' || u.type === 'fishing_boat';
+    if (!gatherer) {
+      // fighting units from a gather-rally building (for example a scout) walk to the resource spot
+      const tgt = g.byId.get(r.targetId);
+      const live = tgt && !tgt.dead && tgt.kind !== 'building';
+      rallyStartMove(g, u, live ? tgt.x : r.x, live ? tgt.y : r.y, {});
+      return;
+    }
+    let target = g.byId.get(r.targetId);
+    const vill = u.type === 'villager';
+    const ok = target && !target.dead && (
+      (target.kind === 'resource' && target.amount > 0 && (vill || target.rtype === 'fish')) ||
+      (vill && target.kind === 'animal' && target.hp > 0) ||
+      (vill && target.kind === 'building' && target.owner === owner && target.done && target.type === 'farm' && target.food > 0)
+    );
+    let lostNote = '';
+    if (!ok) {
+      target = findNearestResource(g, u, r.resType || 'wood');
+      if (target) lostNote = t('Rally resource is gone — gathering the nearest {res} instead.', { res: resName(r.resType || 'wood') });
+    }
+    if (!target) {
+      g.msg(owner, t('Rally resource is unreachable — {name} stops.', { name: UNITS[u.type].name }), 'warn', u.x, u.y);
+      return;
+    }
+    if (lostNote) g.msg(owner, lostNote, 'warn', b.x, b.y);
+    const ord = target.kind === 'animal' ? { type: 'gather', targetId: target.id, hunt: true } : { type: 'gather', targetId: target.id };
+    if (g.applyOrder(owner, [u.id], ord) && u.order && u.order.type === 'gather') {
+      u.order.rally = true; u.order.rallyRes = r.resType || 'wood';
+      if (lostNote) u.order.rallyWarned = true;
+    }
+    return;
+  }
+  let tx = r.x, ty = r.y, guardHome = null, note = '';
+  if (r.type === 'guard') {
+    const tb = g.byId.get(r.targetId);
+    if (tb && !tb.dead && tb.kind === 'building' && tb.owner === owner) {
+      const ang = Math.atan2(u.y - tb.y, u.x - tb.x);
+      const rr = tb.size * TS / 2 + 24;
+      tx = tb.x + Math.cos(ang) * rr; ty = tb.y + Math.sin(ang) * rr;
+      guardHome = { x: tb.x, y: tb.y };
+    } else if (r.x == null || r.y == null) {
+      g.msg(owner, t('Rally point is unreachable — {name} stops here.', { name: UNITS[u.type].name }), 'warn', u.x, u.y);
+      return;
+    } else {
+      note = t('The guarded building is gone — moving to its last position.');
+    }
+  } else if (r.type === 'army') {
+    const a = g.armyById(r.armyId);
+    if (a) {
+      tx = a.x; ty = a.y;
+      const goal = rallyResolveGoal(g, u, tx, ty);
+      if (goal.stop) { g.msg(owner, t('Rally point is unreachable — {name} stops here.', { name: UNITS[u.type].name }), 'warn', u.x, u.y); return; }
+      if (goal.ok) {
+        u.order = { type: 'joinArmy', armyId: a.id, x: goal.x, y: goal.y, rally: true };
+        u.dest = { x: goal.x, y: goal.y };
+        u.combatTarget = 0; u.targetId = 0; u.taskPhase = null; u.working = false; u.huntId = 0;
+        u.path = []; u.pathIdx = 0; u.stuckT = 0; u.pathPending = false;
+        g.requestPath(u, goal.x, goal.y);
+        return;
+      }
+      tx = goal.x; ty = goal.y;
+      guardHome = { x: tx, y: ty };
+    } else {
+      if (r.x == null || r.y == null) { g.msg(owner, t('Rally point is unreachable — {name} stops here.', { name: UNITS[u.type].name }), 'warn', u.x, u.y); return; }
+      tx = r.x; ty = r.y; guardHome = { x: tx, y: ty };
+      note = t('Army no longer exists — moving to its last position.');
+    }
+  } else if (r.type === 'defend') {
+    guardHome = { x: r.x, y: r.y };
+  }
+  if (tx == null || ty == null) { g.msg(owner, t('Rally point is unreachable — {name} stops here.', { name: UNITS[u.type].name }), 'warn', u.x, u.y); return; }
+  const wantGuard = r.type === 'defend' || r.type === 'guard' || r.type === 'army';
+  rallyStartMove(g, u, tx, ty, wantGuard ? { guard: true, homeX: guardHome ? guardHome.x : null, homeY: guardHome ? guardHome.y : null, note } : { note });
+}
+
+// Movement failed for a rally move order: try the nearest reachable tile, otherwise stop with a warning.
+function rallyNoPathFallback(g, u, ord) {
+  if (!ord.rally || ord.rallyGaveUp) return false;
+  ord.rallyGaveUp = true;
+  const cost = u.isShip ? g.costShip : g.landCostFor(u.owner);
+  const tx = clamp(Math.floor(ord.x / TS), 0, g.w - 1), ty = clamp(Math.floor(ord.y / TS), 0, g.h - 1);
+  const stx = clamp(Math.floor(u.x / TS), 0, g.w - 1), sty = clamp(Math.floor(u.y / TS), 0, g.h - 1);
+  const st = g.paths.nearestPassable(cost, g.gateOwner, u.owner, stx, sty, 4);
+  const alt = st ? g.paths.reachableGoal(cost, g.gateOwner, u.owner, st.x, st.y, tx, ty) : null;
+  if (alt) {
+    const ax = (alt.x + 0.5) * TS, ay = (alt.y + 0.5) * TS;
+    if (Math.hypot(ax - u.x, ay - u.y) > TS * 1.2) {
+      ord.x = ax; ord.y = ay; ord.cx = ax; ord.cy = ay; u.dest = { x: ax, y: ay };
+      u.noPathT = 0; u.repathT = 0; u.path = []; u.pathPending = false;
+      g.msg(u.owner, t('Rally point is unreachable — moving to the nearest reachable spot.'), 'warn', u.x, u.y);
+      g.requestPath(u, ax, ay);
+      return true;
+    }
+  }
+  g.msg(u.owner, t('Rally point is unreachable — {name} stops here.', { name: UNITS[u.type].name }), 'warn', u.x, u.y);
+  return false;
+}
+
+function armyUnreachable(g, u, ord) {
+  if (ord.rally && !ord.rallyGaveUp) {
+    ord.rallyGaveUp = true;
+    g.msg(u.owner, t('Army is unreachable — {name} stops here.', { name: UNITS[u.type].name }), 'warn', u.x, u.y);
+  }
+  return false;
 }
 
 // ------------------------------------------------------------------ path queue
@@ -212,12 +383,20 @@ function handleOrderMovement(g, u, dt) {
   const ord = u.order;
   if (ord.type === 'move' || ord.type === 'attackMove') {
     const d = dist(u.x, u.y, ord.x, ord.y);
-    if (d <= 12) { u.order = { type: 'idle' }; u.homeX = u.x; u.homeY = u.y; u.path = []; u.pathPending = false; return; }
+    if (d <= 12) {
+      u.order = { type: 'idle' }; u.homeX = u.x; u.homeY = u.y; u.path = []; u.pathPending = false;
+      if (ord.rallyThen === 'guard') {
+        u.stance = 'guard';
+        if (ord.rallyHomeX != null && ord.rallyHomeY != null) { u.homeX = ord.rallyHomeX; u.homeY = ord.rallyHomeY; }
+      }
+      return;
+    }
     if (u.path.length || u.pathPending) {
       advanceAndFollow(g, u, dt, ord.x, ord.y);
       if (!u.path.length && !u.pathPending && dist(u.x, u.y, ord.x, ord.y) > 16 && u.repathT <= 0) {
         if (u.noPathT > 0) {
           if (fallbackToCentre(g, u, ord)) return;
+          if (rallyNoPathFallback(g, u, ord)) return;
           u.order = { type: 'idle' }; u.homeX = u.x; u.homeY = u.y; return;
         }
         g.requestPath(u, ord.x, ord.y); u.repathT = 0.5;
@@ -225,9 +404,42 @@ function handleOrderMovement(g, u, dt) {
     } else if (u.repathT <= 0) {
       if (u.noPathT > 0) {
         if (fallbackToCentre(g, u, ord)) return;
+        if (rallyNoPathFallback(g, u, ord)) return;
         u.order = { type: 'idle' }; u.homeX = u.x; u.homeY = u.y; return;
       }
       g.requestPath(u, ord.x, ord.y); u.repathT = 0.5;
+    }
+    return;
+  }
+  if (ord.type === 'joinArmy') {
+    const a = ord.armyId ? g.armyById(ord.armyId) : null;
+    if (!a) {
+      // army was disbanded or wiped out: continue to its last known position
+      if (!ord.goneNote) { ord.goneNote = true; g.msg(u.owner, t('Army no longer exists — moving to its last position.'), 'warn', u.x, u.y); }
+      ord.type = 'move'; ord.rallyThen = 'guard'; ord.rallyHomeX = ord.x; ord.rallyHomeY = ord.y; ord.cx = ord.x; ord.cy = ord.y;
+      return;
+    }
+    ord.x = a.x; ord.y = a.y;
+    if (dist(u.x, u.y, a.x, a.y) <= 3.4 * TS) {
+      if (!a.units.includes(u.id)) a.units.push(u.id);
+      u.order = { type: 'idle' }; u.homeX = u.x; u.homeY = u.y; u.path = []; u.pathPending = false; u.stance = 'guard';
+      return;
+    }
+    if (u.path.length || u.pathPending) {
+      advanceAndFollow(g, u, dt, a.x, a.y);
+      if (!u.path.length && !u.pathPending && dist(u.x, u.y, a.x, a.y) > 24 && u.repathT <= 0) {
+        if (u.noPathT > 0) {
+          if (!armyUnreachable(g, u, ord)) { u.order = { type: 'idle' }; u.homeX = u.x; u.homeY = u.y; }
+          return;
+        }
+        g.requestPath(u, a.x, a.y); u.repathT = 0.5;
+      }
+    } else if (u.repathT <= 0) {
+      if (u.noPathT > 0) {
+        if (!armyUnreachable(g, u, ord)) { u.order = { type: 'idle' }; u.homeX = u.x; u.homeY = u.y; }
+        return;
+      }
+      g.requestPath(u, a.x, a.y); u.repathT = 0.5;
     }
     return;
   }
@@ -357,9 +569,12 @@ function findEnemyTarget(g, u) {
       check(b, prio);
     }
   }
-  for (const a of g.animals) {
-    if (a.dead) continue;
-    if (ANIMALS[a.atype].aggressive || a.engagedBy != null) check(a, 100);
+  // Ships stay on their naval orders: land animals on the shore are no target for a warship.
+  if (!u.isShip) {
+    for (const a of g.animals) {
+      if (a.dead) continue;
+      if (ANIMALS[a.atype].aggressive || a.engagedBy != null) check(a, 100);
+    }
   }
   return best;
 }
@@ -727,9 +942,11 @@ function updateGather(g, u, dt) {
     if (u.carry.amount > 0 && u.carry.type && u.carry.type !== u.resType) { u.taskPhase = 'toDrop'; return; }
     const nt = findNearestResource(g, u, u.resType || 'wood');
     if (nt) {
+      if (ord.rally && !ord.rallyWarned) { ord.rallyWarned = true; g.msg(u.owner, t('Rally resource is gone — gathering the nearest {res} instead.', { res: resName(u.resType || 'wood') }), 'warn', u.x, u.y); }
       ord.targetId = nt.id; u.targetId = nt.id; t = nt; u.taskPhase = 'toRes'; u.path = []; u.pathPending = false;
       if (nt.kind !== 'animal') g.requestPath(u, nt.x, nt.y);
     } else {
+      if (ord.rally && !ord.rallyWarned) { ord.rallyWarned = true; g.msg(u.owner, t('Rally resource is unreachable — {name} stops.', { name: UNITS[u.type].name }), 'warn', u.x, u.y); }
       u.order = { type: 'idle' }; u.path = []; u.pathPending = false; return;
     }
   }
@@ -772,11 +989,15 @@ function updateGather(g, u, dt) {
   // phase: travelling to resource
   if (t.kind === 'resource' && t.rtype === 'fish' && !u.isShip) {
     // villagers only fish from the shore: require walkable land close to the shoal
-    if (!canShoreFishTile(g, t)) { ord.targetId = 0; u.taskPhase = 'toRes'; u.path = []; return; }
+    if (!canShoreFishTile(g, t)) {
+      if (ord.rally && !ord.rallyWarned) { ord.rallyWarned = true; g.msg(u.owner, t('Rally resource is unreachable — looking for another one.'), 'warn', u.x, u.y); }
+      ord.targetId = 0; u.taskPhase = 'toRes'; u.path = []; return;
+    }
   }
   if (d <= reach) {
     if (t.kind === 'resource' && t.rtype === 'fish' && !u.isShip && d > reach + 4) {
       // nearest shore still too far from the fish: give up on this shoal
+      if (ord.rally && !ord.rallyWarned) { ord.rallyWarned = true; g.msg(u.owner, t('Rally resource is unreachable — looking for another one.'), 'warn', u.x, u.y); }
       ord.targetId = 0; u.path = []; return;
     }
     u.taskPhase = 'gathering'; u.path = []; u.pathIdx = 0; u.pathPending = false; u.working = true;
@@ -785,6 +1006,7 @@ function updateGather(g, u, dt) {
   if (!u.path.length && !u.pathPending) {
     if (u.noPathT > 0 && u.repathT <= 0) {
       // cannot reach this resource: remember it and choose another one
+      if (ord.rally && !ord.rallyWarned) { ord.rallyWarned = true; g.msg(u.owner, t('Rally resource is unreachable — looking for another one.'), 'warn', u.x, u.y); }
       markBadTarget(g, u, t.id); ord.targetId = 0; return;
     }
     if (u.repathT <= 0) { g.requestPath(u, t.x, t.y); u.repathT = 0.5; }
@@ -959,6 +1181,7 @@ function updateBuildings(g, dt) {
           if (!pos) pos = g.findFreeSpotNear(b.x + Math.cos(ang) * rr, b.y + Math.sin(ang) * rr, isShipSpawn, 12, isShipSpawn ? null : b.owner);
           const nu = g.addUnit(q.type, b.owner, pos.x, pos.y);
           nu.homeX = pos.x; nu.homeY = pos.y;
+          if (b.rally) applyRally(g, b, nu);
           g.spawnEffect('poof', pos.x, pos.y, { color: p.color.light });
           if (b.owner === 0 && !g.cfg.silent) { /* reserved for UI notifications */ }
         }

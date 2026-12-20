@@ -153,7 +153,7 @@ function sendCommand(action) {
 
 // ============================================================ match lifecycle
 function resetMatchState() {
-  app.place = null; app.wallDrag = null; app.attackCursor = false; app.buildMenu = null; app.sel = { units: [], bId: null };
+  app.place = null; app.wallDrag = null; app.attackCursor = false; app.rallyPick = null; app.buildMenu = null; app.sel = { units: [], bId: null };
   app.groups = {}; app.drag = null; app.hover = null; app.paused = false; app.endShown = false; app.acc = 0; app.incT = 0; app.hudT = 0; app.snapT = 0; app.autosaveT = 0;
   app.income = { food: 0, wood: 0, gold: 0, stone: 0 };
   app.lastAlertSound = 0; app.lastProposals = 0;
@@ -413,6 +413,7 @@ const main = {
     if (modalOpen) { app.ui.closeModal(); return; }
     if (app.place) { app.place = null; app.wallDrag = null; return; }
     if (app.attackCursor) { app.attackCursor = false; return; }
+    if (app.rallyPick) { app.rallyPick = null; app.ui.lastSig = ''; if (app.input) app.input._updCursor(); return; }
     if (app.buildMenu) { app.buildMenu = null; app.ui.lastSig = ''; return; }
     if (app.sel.units.length || app.sel.bId) { app.sel = { units: [], bId: null }; app.ui.lastSig = ''; return; }
     if (app.screen === 'game') this.openPause();
@@ -420,6 +421,7 @@ const main = {
   },
   onSelect(ids, add) {
     if (!app.g) return;
+    app.rallyPick = null;
     const cur = add ? app.sel.units.slice() : [];
     for (const id of ids) { const u = app.g.byId.get(id); if (!u || u.dead || u.kind !== 'unit') continue; const i = cur.indexOf(id); if (i >= 0) { if (add) cur.splice(i, 1); } else cur.push(id); }
     app.sel = { units: cur.slice(0, 80), bId: null };
@@ -428,6 +430,7 @@ const main = {
   },
   onSelectEntity(ent, shift) {
     if (!app.g) return;
+    app.rallyPick = null;
     if (!ent) { if (!shift) { app.sel = { units: [], bId: null }; app.ui.lastSig = ''; } return; }
     if (ent.kind === 'unit') {
       if (shift) this.onSelect([ent.id], true); else { app.sel = { units: [ent.id], bId: null }; app.audio.play('select'); app.ui.lastSig = ''; }
@@ -491,6 +494,72 @@ const main = {
     const u = g.byId.get(ids[0]); if (u) centerOn(u.x, u.y);
     app.audio.play('select');
   },
+  formArmy() {
+    const g = app.g; if (!g || app.screen !== 'game') return;
+    const units = ownSelectedUnits().filter(u => { const def = UNITS[u.type]; return def && def.cls !== 'villager' && !def.worker && !def.trader && def.atk > 0; });
+    if (!units.length) { app.ui.toast(t('Select soldiers to form an army.')); return; }
+    const ok = sendCommand({ type: 'armyCreate', units: units.map(u => u.id) });
+    if (ok && app.mode !== 'mpClient') app.ui.toast(t('Army formed.'));
+  },
+  selectArmy(id) {
+    const g = app.g; if (!g) return;
+    const a = g.armyById(id); if (!a) { app.ui.toast(t('This army no longer exists.')); return; }
+    const ids = a.units.filter(uid => { const u = g.byId.get(uid); return u && !u.dead && !u.garrison; });
+    if (!ids.length) { app.ui.toast(t('This army has no soldiers.')); return; }
+    app.rallyPick = null; app.sel = { units: ids.slice(0, 80), bId: null }; app.ui.lastSig = '';
+    const u = g.byId.get(ids[0]); if (u) centerOn(u.x, u.y);
+    app.audio.play('select');
+  },
+  // Left-click on the map while a building rally mode is armed.
+  onRallyPick(wx, wy) {
+    const g = app.g, rp = app.rallyPick; if (!g || !rp || app.screen !== 'game') return;
+    const b = g.byId.get(rp.bId);
+    if (!b || b.dead || b.owner !== app.pid) { app.rallyPick = null; app.ui.lastSig = ''; if (app.input) app.input._updCursor(); return; }
+    const ent = app.renderer.pickAt(app, wx, wy);
+    let rally = null;
+    if (rp.mode === 'move' || rp.mode === 'defend') {
+      rally = { type: rp.mode, x: wx, y: wy };
+    } else if (rp.mode === 'gather') {
+      const okRes = ent && ((ent.kind === 'resource' && ent.amount > 0) || (ent.kind === 'animal' && ent.hp > 0) || (ent.kind === 'building' && ent.owner === app.pid && ent.done && BUILDINGS[ent.type].farm));
+      if (!okRes) { app.ui.toast(t('Choose a resource, farm or animal.'), 'bad'); app.audio.play('error'); return; }
+      rally = { type: 'gather', targetId: ent.id };
+    } else if (rp.mode === 'guard') {
+      if (!ent || ent.kind !== 'building' || ent.owner !== app.pid) { app.ui.toast(t('Choose one of your own buildings.'), 'bad'); app.audio.play('error'); return; }
+      rally = { type: 'guard', targetId: ent.id };
+    } else return;
+    const ok = sendCommand({ type: 'rally', building: b.id, rally });
+    if (!ok) { app.ui.toast(t('This building cannot use that rally order.'), 'bad'); return; }
+    app.audio.play('command');
+    app.rallyPick = null; app.ui.lastSig = '';
+    if (app.input) app.input._updCursor();
+  },
+  // Right-click the map while a production building is selected.
+  assignRally(b, ent, wx, wy, shift) {
+    const g = app.g; if (!g || !b || b.owner !== app.pid) return false;
+    const combat = g.canRallyCombat(b.type), gather = g.canRallyGather(b.type);
+    const fog = ent ? app.renderer.fogAt(app, Math.floor(ent.x / TS), Math.floor(ent.y / TS)) : 2;
+    let rally = null;
+    if (ent && fog !== 0) {
+      if (ent.kind === 'resource' && ent.amount > 0) {
+        if (gather && (b.type === 'town_center' || ent.rtype !== 'fish')) rally = { type: 'gather', targetId: ent.id };
+        else if (combat) rally = { type: shift ? 'defend' : 'move', x: wx, y: wy };
+      } else if (ent.kind === 'animal' && ent.hp > 0 && gather) {
+        rally = { type: 'gather', targetId: ent.id };
+      } else if (ent.kind === 'building' && ent.owner === app.pid) {
+        if (ent.done && BUILDINGS[ent.type].farm && gather) rally = { type: 'gather', targetId: ent.id };
+        else if (combat) rally = { type: 'guard', targetId: ent.id };
+      } else if (ent.kind === 'unit' && ent.owner === app.pid && combat) {
+        const army = (g.armies || []).find(a => a.owner === app.pid && a.units.includes(ent.id));
+        if (army) rally = { type: 'army', armyId: army.id };
+        else rally = { type: shift ? 'defend' : 'move', x: wx, y: wy };
+      }
+    }
+    if (!rally) rally = { type: shift && combat ? 'defend' : 'move', x: wx, y: wy };
+    const ok = sendCommand({ type: 'rally', building: b.id, rally });
+    if (ok) { app.audio.play('command'); app.ui.lastSig = ''; }
+    else app.ui.toast(t('This building cannot use that rally order.'), 'bad');
+    return ok;
+  },
   toggleBuildMenu() {
     if (app.screen !== 'game') return;
     const units = ownSelectedUnits();
@@ -547,6 +616,7 @@ const main = {
     const units = ownSelectedUnits();
     if (!units.length) {
       const b = app.sel.bId ? g.byId.get(app.sel.bId) : null;
+      if (b && b.owner === app.pid && b.done && g.isRallyBuilding(b.type)) { this.assignRally(b, ent, wx, wy, shift); return; }
       if (b && b.owner === app.pid && b.type === 'town_center' && ent && ent.kind === 'resource') app.ui.toast(t('Select a villager, then right-click the resource to gather.'));
       return;
     }

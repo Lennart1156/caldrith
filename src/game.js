@@ -9,6 +9,8 @@ import { generateMap, EUROPE_BOUNDS, europeCountryAt } from './mapgen.js';
 import { Pathfinder } from './pathfind.js';
 
 export const SHIP_TYPES = new Set(Object.keys(UNITS).filter(k => UNITS[k].cls === 'naval'));
+// Buildings that can hold a rally point for their produced units.
+export const RALLY_BUILDINGS = new Set(['town_center', 'barracks', 'archery_range', 'stable', 'siege_workshop', 'dock']);
 
 export function defaultBonus() {
   return {
@@ -72,6 +74,7 @@ export class Game {
     this.nextId = 1;
     this.finished = false; this.winner = null;
     this.units = []; this.buildings = []; this.resources = []; this.animals = []; this.relics = [];
+    this.armies = [];
     this.projectiles = []; this.effects = [];
     this.byId = new Map();
     this.players = [];
@@ -528,7 +531,7 @@ export class Game {
       hp: complete ? st.hp : Math.max(1, Math.round(st.hp * 0.1)), maxHp: st.hp,
       armorM: st.armorM, armorR: st.armorR, atk: st.atk, range: st.range, reload: st.reload, cd: 0,
       done: complete, progress: complete ? 1 : 0, buildWork: complete ? def.time : 0,
-      queue: [], research: null, advance: null, targetId: 0, food: 0, dead: false, hitT: 0,
+      queue: [], research: null, advance: null, targetId: 0, food: 0, dead: false, hitT: 0, rally: null,
       age: def.age, capacity: def.farm ? def.farm.food : 0,
     };
     if (def.farm) {
@@ -731,6 +734,17 @@ export class Game {
     if (UNITS[uq].from.includes(btype) && !arr.includes(uq)) arr.push(uq);
     return arr.filter(t => p.age >= UNITS[t].age && (!UNITS[t].civ || UNITS[t].civ === p.civ));
   }
+
+  isRallyBuilding(btype) { return RALLY_BUILDINGS.has(btype); }
+  // A building can rally combat orders if it trains a fighting unit (not a villager, worker or trader).
+  canRallyCombat(btype) {
+    if (!RALLY_BUILDINGS.has(btype)) return false;
+    const def = BUILDINGS[btype]; if (!def) return false;
+    const list = (def.trains || []).concat(Object.keys(UNITS).filter(k => !UNITS[k].civ && (UNITS[k].from || []).includes(btype)));
+    return list.some(k => UNITS[k] && UNITS[k].cls !== 'villager' && !UNITS[k].worker && !UNITS[k].trader && UNITS[k].atk > 0);
+  }
+  canRallyGather(btype) { return btype === 'town_center' || btype === 'dock'; }
+  armyById(id) { return (this.armies || []).find(a => a.id === id) || null; }
 
   techAvailable(pid, tid) {
     const p = this.players[pid], t = TECH_BY_ID[tid];
@@ -957,6 +971,79 @@ export class Game {
     return false;
   }
 
+  // ---------------------------------------------------------------- rally points & armies
+  setRally(pid, action) {
+    const b = this.byId.get(action.building);
+    if (!b || b.kind !== 'building' || b.owner !== pid || !b.done) return false;
+    if (!this.isRallyBuilding(b.type)) return false;
+    const r = action.rally;
+    if (r == null) { b.rally = null; return true; }
+    if (typeof r !== 'object') return false;
+    const type = r.type;
+    if (type === 'move' || type === 'defend') {
+      const x = Number(r.x), y = Number(r.y);
+      if (!isFinite(x) || !isFinite(y)) return false;
+      if (type === 'defend' && !this.canRallyCombat(b.type)) return false;
+      b.rally = { type, x: clamp(x, TS * 0.5, (this.w - 0.5) * TS), y: clamp(y, TS * 0.5, (this.h - 0.5) * TS) };
+      return true;
+    }
+    if (type === 'gather') {
+      if (!this.canRallyGather(b.type)) return false;
+      const t = this.byId.get(r.targetId);
+      if (!t || t.dead) return false;
+      let resType = null;
+      if (t.kind === 'resource' && t.amount > 0) {
+        const info = RESOURCE_INFO[t.rtype]; if (!info) return false;
+        if (b.type === 'dock' && t.rtype !== 'fish') return false;
+        resType = info.res;
+      } else if (t.kind === 'animal' && t.hp > 0) {
+        if (b.type === 'dock') return false;
+        resType = 'food';
+      } else if (t.kind === 'building' && t.owner === pid && t.done && BUILDINGS[t.type].farm && t.food > 0) {
+        if (b.type === 'dock') return false;
+        resType = 'food';
+      } else return false;
+      b.rally = { type: 'gather', targetId: t.id, resType, x: t.x, y: t.y };
+      return true;
+    }
+    if (type === 'guard') {
+      if (!this.canRallyCombat(b.type)) return false;
+      const tb = this.byId.get(r.targetId);
+      if (!tb || tb.dead || tb.kind !== 'building' || tb.owner !== pid) return false;
+      b.rally = { type: 'guard', targetId: tb.id, x: tb.x, y: tb.y };
+      return true;
+    }
+    if (type === 'army') {
+      if (!this.canRallyCombat(b.type)) return false;
+      const a = this.armyById(r.armyId);
+      if (!a || a.owner !== pid) return false;
+      b.rally = { type: 'army', armyId: a.id, x: a.x, y: a.y };
+      return true;
+    }
+    return false;
+  }
+
+  armyCreate(pid, unitIds) {
+    const ids = [];
+    for (const id of (unitIds || [])) {
+      const u = this.byId.get(id);
+      if (!u || u.kind !== 'unit' || u.owner !== pid || u.garrison) continue;
+      const def = UNITS[u.type];
+      if (!def || def.cls === 'villager' || def.worker || def.trader || !(def.atk > 0)) continue;
+      if (!ids.includes(id)) ids.push(id);
+    }
+    if (!ids.length) return false;
+    for (const a of this.armies) if (a.owner === pid) a.units = a.units.filter(id => !ids.includes(id));
+    this.armies = this.armies.filter(a => a.units.length > 0);
+    let num = 0;
+    for (const a of this.armies) if (a.owner === pid && a.num > num) num = a.num;
+    let sx = 0, sy = 0, n = 0;
+    for (const id of ids) { const u = this.byId.get(id); sx += u.x; sy += u.y; n++; }
+    const army = { id: this.nextId++, kind: 'army', owner: pid, num: num + 1, units: ids, x: sx / n, y: sy / n };
+    this.armies.push(army);
+    return army.id;
+  }
+
   // ---------------------------------------------------------------- unified action dispatch (single player + network)
   act(pid, action) {
     if (!action || pid == null || !this.players[pid] || this.players[pid].defeated) return false;
@@ -1059,6 +1146,8 @@ export class Game {
       case 'trade': {
         return this.marketTrade(pid, action.res, action.dir, action.amount || BALANCE.marketAmount);
       }
+      case 'rally': return this.setRally(pid, action);
+      case 'armyCreate': return this.armyCreate(pid, action.units);
       case 'diplomacy': return this.diplomacy(pid, action);
       case 'autoAssign': {
         p.autoAssign = !!action.value;
@@ -1261,12 +1350,13 @@ export class Game {
       o.path = []; o.pathPending = false; o.pathReqId = 0;
       return o;
     };
-    const bj = (b) => ({ ...b, targetId: 0, hitT: 0 });
+    const bj = (b) => ({ ...b, rally: b.rally ? { ...b.rally } : null, targetId: 0, hitT: 0 });
     return {
       v: 1, cfg: this.cfg, seed: this.seed, rng: this.rng.getState(), time: this.time, tick: this.tick, speed: this.speed,
       nextId: this.nextId, finished: this.finished, winner: this.winner, victory: this.victory.slice(),
       w: this.w, h: this.h, mapName: this.mapName, mapType: this.mapType, terrain: b64enc(this.terrain), starts: this.starts,
       players: this.players.map(pj),
+      armies: (this.armies || []).map(a => ({ ...a, units: a.units.slice() })),
       units: this.units.map(uj), buildings: this.buildings.map(bj),
       resources: this.resources.map(e => ({ ...e })), animals: this.animals.map(e => ({ ...e })),
       relics: this.relics.map(e => ({ ...e })),
@@ -1299,7 +1389,7 @@ export class Game {
     }
     for (const p of this.players) this.computeBonus(p);
     // entities: resources first, then buildings, units, animals, relics
-    this.resources = []; this.buildings = []; this.units = []; this.animals = []; this.relics = [];
+    this.resources = []; this.buildings = []; this.units = []; this.animals = []; this.relics = []; this.armies = [];
     this.projectiles = []; this.effects = []; this.byId = new Map(); this.events = []; this.pathQueue = [];
     for (const r of (d.resources || [])) {
       const e = { ...r, dead: false };
@@ -1310,7 +1400,7 @@ export class Game {
       this.resources.push(e); this.byId.set(e.id, e);
     }
     for (const src of (d.buildings || [])) {
-      const b = { ...src, dead: false, targetId: 0, hitT: 0 };
+      const b = { ...src, rally: src.rally ? { ...src.rally } : null, dead: false, targetId: 0, hitT: 0 };
       if (!b.queue) b.queue = [];
       this._blockBuilding(b, true);
       this.buildings.push(b); this.byId.set(b.id, b);
@@ -1323,6 +1413,7 @@ export class Game {
       const a = { ...src, dead: false };
       this.animals.push(a); this.byId.set(a.id, a);
     }
+    this.armies = (d.armies || []).filter(a => a && Array.isArray(a.units) && a.units.length).map(a => ({ ...a, kind: 'army', num: a.num || 1, units: a.units.slice(), x: Number(a.x) || 0, y: Number(a.y) || 0 }));
     for (const src of (d.relics || [])) {
       const r = { ...src };
       this.relics.push(r); this.byId.set(r.id, r);

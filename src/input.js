@@ -109,6 +109,7 @@ export class Input {
       if (e.button === 2) { this.main.editorRightClick(w); return; }
     }
     if (e.button === 0) {
+      if (app.rallyPick && app.screen === 'game') { this.main.onRallyPick(w.x, w.y); this._updCursor(); return; }
       if (app.attackCursor && app.screen === 'game') { app.attackCursor = false; this.main.onCommandAt(w.x, w.y, e.shiftKey, 'attackMove'); this._updCursor(); return; }
       if (app.place) {
         this.down = { button: 0, x: e.clientX, y: e.clientY, world: w, placing: true };
@@ -118,6 +119,7 @@ export class Input {
       this.down = { button: 0, x: e.clientX, y: e.clientY, world: w };
       app.drag = { active: false, x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
     } else if (e.button === 2) {
+      if (app.rallyPick) { app.rallyPick = null; app.ui.lastSig = ''; this._updCursor(); return; }
       if (app.place) { this.main.onCancel(); return; }
       if (app.attackCursor) { app.attackCursor = false; this._updCursor(); return; }
       if (app.screen === 'game') this._rightCommand(w, e.shiftKey);
@@ -164,7 +166,7 @@ export class Input {
   _updCursor() {
     const app = this.app, cv = this.canvas;
     if (app.mode === 'editor') { cv.style.cursor = app.editor && app.editor.tool !== 'select' ? 'crosshair' : 'default'; return; }
-    cv.style.cursor = app.place || app.attackCursor ? 'crosshair' : 'default';
+    cv.style.cursor = app.place || app.attackCursor || app.rallyPick ? 'crosshair' : 'default';
   }
   _mouseup(e) {
     const app = this.app;
@@ -316,7 +318,7 @@ export class Input {
       } else this.main.onCancel();
       return;
     }
-    if (app.place || app.attackCursor || app.buildMenu) { this.main.onCancel(); return; }
+    if (app.place || app.attackCursor || app.buildMenu || app.rallyPick) { this.main.onCancel(); return; }
     this.main.onSelectEntity(null, false);
   }
   _touchTap(x, y) {
@@ -332,6 +334,7 @@ export class Input {
       main.onSelectEntity(ent0, false);
       return;
     }
+    if (app.rallyPick) { main.onRallyPick(w.x, w.y); app.ui.lastSig = ''; return; }
     if (app.place) { main.onPlaceClick(w.x, w.y, true); app.ui.lastSig = ''; return; }
     if (app.attackCursor) { app.attackCursor = false; main.onCommandAt(w.x, w.y, false); app.ui.lastSig = ''; return; }
     const ent = r.pickAt(app, w.x, w.y);

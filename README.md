@@ -28,6 +28,7 @@ Ember Crown is a complete real-time strategy game in the spirit of the classic a
 - **12 map types** and four sizes (64, 88, 112 and 144 tiles), including a hand-drawn map of Europe and **Europe — Nations** with eight bordered kingdoms.
 - **8 civilizations**, each with its own bonuses, city names, unique technology and unique unit.
 - **31 unit types** — villagers, scouts, infantry, archers, cavalry, siege engines, ships, trade carts and eight unique champions.
+- **Rally points and armies** — every production building (Town Center, Barracks, Archery Range, Stable, Siege Workshop, Dock) sends new units to its own rally point: move, gather, guard a building, defend a location or join an army. New villagers gather automatically, new ships sail to naval destinations, unreachable destinations warn and fall back to the nearest reachable spot; rally points and armies save and load and sync in multiplayer.
 - **Hand-painted look, drawn in code** — every building, unit, ship and landscape is drawn procedurally on Canvas 2D (no image files): textured terrain with soft, organic coastlines, detailed buildings with tiled roofs and team colours, readable unit sprites and soft realm borders.
 - **4 ages** and **40 technologies** across economy, military, defence and civilization.
 - **4 victory paths**: conquest, wonder, relics and economic.
