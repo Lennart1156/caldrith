@@ -35,6 +35,10 @@ node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuild
   (smooth warped coastlines, relief shading, no tile grid), detailed buildings
   (`src/buildingart.js`) and unit, ship and siege sprites (`src/unitart.js`),
   tiered trees, a soft realm wash and rim instead of tile-step border lines.
+  Unit animation runs on real frame time (`Renderer._updateAnim` +
+  the `anim` argument of `drawUnitArt`): walk, gallop, oars, wake and
+  wheel spin only while a unit moves, attacks play a short pulse, idle
+  units only breathe; animation speed is the same at every game speed.
 - Roads between completed buildings (+15 % speed on own roads), territory
   overlay, city banners, animated details, navy/parchment/gold interface.
 - Multiplayer over BroadcastChannel (tabs) or WebSocket rooms in `tools/server.mjs`.

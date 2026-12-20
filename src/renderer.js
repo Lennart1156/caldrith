@@ -32,6 +32,7 @@ export class Renderer {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.cw = 0; this.ch = 0;
     this.g = null; this.seedShade = null; this.mmBase = null; this.mmT = 0;
+    this._anim = new Map();
     this.resize();
   }
   resize() {
@@ -41,6 +42,7 @@ export class Renderer {
   }
   setGame(g) {
     this.g = g; this.mmBase = null; this.mmT = 0;
+    this._anim = new Map();
     this.terrainCv = null; this.terrainG = null; this.fogCv = null; this._fogPid = null;
     const n = g.w * g.h;
     this.seedShade = new Uint8Array(n);
@@ -125,6 +127,9 @@ export class Renderer {
     const tx0 = Math.max(0, Math.floor(vx0 / TS) - 1), tx1 = Math.min(g.w - 1, Math.ceil(vx1 / TS) + 1);
     const ty0 = Math.max(0, Math.floor(vy0 / TS) - 1), ty1 = Math.min(g.h - 1, Math.ceil(vy1 / TS) + 1);
     const time = performance.now() / 1000;
+    // unit animation state for this frame (movement speed, attack pulse, rolled wheels), driven by real frame time
+    const rdt = Math.min(0.1, Math.max(0.001, +dt || 0.016));
+    this._updateAnim(g, time, rdt);
     const inView = (x, y, pad = 40) => x > vx0 - pad && x < vx1 + pad && y > vy0 - pad && y < vy1 + pad;
 
     this._terrain(app, tx0, tx1, ty0, ty1, time);
@@ -271,7 +276,6 @@ export class Renderer {
       ctx.strokeStyle = '#ff7a6a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, 12, 0, 6.283); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(p.x - 18, p.y); ctx.lineTo(p.x + 18, p.y); ctx.moveTo(p.x, p.y - 18); ctx.lineTo(p.x, p.y + 18); ctx.stroke();
     }
-    void dt;
   }
 
   _visBuilding(app, b) {
@@ -706,12 +710,41 @@ export class Renderer {
   }
 
   // ---------- units ----------
+  // Per-frame animation state for every unit, measured from real frame time:
+  //   sm   smoothed movement speed 0..1 (walk cycles only play while a unit really moves)
+  //   atkT short attack pulse started when the weapon cooldown is reset to the full reload time
+  //   roll distance rolled so far, used to turn wheels of carts and siege engines
+  // Units that stand still keep sm = 0 and atkT = 0, so idle sprites stay calm and breathing only.
+  _updateAnim(g, time, dt) {
+    const prev = this._anim || (this._anim = new Map());
+    const next = new Map();
+    for (const u of g.units) {
+      if (u.dead || u.garrison) continue;
+      const p = prev.get(u.id);
+      let sm = 0, atkT = 0, roll = 0;
+      if (p) {
+        const d = Math.hypot(u.x - p.x, u.y - p.y);
+        const speed = d / Math.max(0.004, time - p.time);
+        const target = Math.min(1, speed / 28);
+        sm = p.sm + (target - p.sm) * Math.min(1, dt * 14);
+        if (sm < 0.03 && target < 0.03) sm = 0;
+        roll = p.roll + d;
+        atkT = p.atkT > 0 ? Math.max(0, p.atkT - dt) : 0;
+        const c = u.cd || 0, pc = p.cd || 0;
+        if (c > pc + 0.35 && c > 0.5) atkT = 0.36;
+      }
+      next.set(u.id, { x: u.x, y: u.y, time, cd: u.cd || 0, sm, atkT, roll });
+    }
+    this._anim = next;
+  }
   _unit(ctx, app, u, time) {
     const g = app.g, p = g.players[u.owner], def = UNITS[u.type];
     if (!def) return;
+    const a = this._anim ? this._anim.get(u.id) : null;
+    const anim = a ? { move: a.sm, atk: a.atkT > 0 ? 1 - a.atkT / 0.36 : 0, roll: a.roll } : null;
     ctx.save();
     ctx.translate(u.x, u.y);
-    drawUnitArt(ctx, u, def, p, time);
+    drawUnitArt(ctx, u, def, p, time, anim);
     if (u.hp < u.maxHp) {
       const cls = def.cls;
       const top = cls === 'naval' ? -35 : cls === 'cavalry' ? -33 : cls === 'siege' ? -28 : -27;

@@ -47,12 +47,14 @@ function shadow(ctx, x, y, rx, ry, a) {
   ctx.fillStyle = `rgba(0,0,0,${a == null ? 0.30 : a})`;
   ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 6.283); ctx.fill();
 }
-function wheel(ctx, x, y, r) {
+function wheel(ctx, x, y, r, ang) {
   ctx.fillStyle = '#2b2117'; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill(); ink(ctx, 1.3);
   ctx.fillStyle = '#8b6438'; ctx.beginPath(); ctx.arc(x, y, r * 0.68, 0, 6.283); ctx.fill();
   ctx.strokeStyle = 'rgba(40,26,12,0.75)'; ctx.lineWidth = 1; ctx.beginPath();
-  ctx.moveTo(x - r * 0.6, y); ctx.lineTo(x + r * 0.6, y);
-  ctx.moveTo(x, y - r * 0.6); ctx.lineTo(x, y + r * 0.6); ctx.stroke();
+  // spokes turn with the rolled distance, so wheels visibly spin while the cart or engine moves
+  const a = ang || 0, ca = Math.cos(a), sa = Math.sin(a), q = r * 0.6;
+  ctx.moveTo(x - q * ca, y - q * sa); ctx.lineTo(x + q * ca, y + q * sa);
+  ctx.moveTo(x + q * sa, y - q * ca); ctx.lineTo(x - q * sa, y + q * ca); ctx.stroke();
   ctx.fillStyle = '#e3c37a'; ctx.beginPath(); ctx.arc(x, y, r * 0.2, 0, 6.283); ctx.fill();
 }
 function drawHead(ctx, x, y, r) {
@@ -61,12 +63,15 @@ function drawHead(ctx, x, y, r) {
 }
 
 // ---------------------------------------------------------------- VILLAGER
-function drawVillager(ctx, u, def, team, t, facing) {
+function drawVillager(ctx, u, def, team, t, facing, mv) {
   const fx = Math.cos(facing), fy = Math.sin(facing);
   ctx.save(); ctx.scale(0.95, 0.95);
   shadow(ctx, 1.4, 8.6, 8.2, 3.1);
-  const step = u.working ? 0 : Math.sin(t * 7.5) * 1.1;
-  const bob = Math.abs(step) * -0.5;
+  // walk cycle only while the villager really moves; idle villagers stand still and breathe
+  const w = u.working ? 0 : (mv || 0);
+  const stride = Math.sin(t * 9.5) * w;
+  const step = stride * 1.15;
+  const bob = -Math.abs(stride) * 0.55 + Math.sin(t * 2.1) * 0.25;
   // legs / boots
   ctx.fillStyle = '#5a4229';
   rr(ctx, -3.7, 2.2 + step * 0.7 + bob, 3.3, 6.3, 1.4); ctx.fill(); ink(ctx, 1);
@@ -87,7 +92,7 @@ function drawVillager(ctx, u, def, team, t, facing) {
   ctx.beginPath(); ctx.ellipse(0, -12.5 + bob, 6.5, 2.4, 0, 0, 6.283); ctx.fill(); ink(ctx, 1.1);
   ctx.beginPath(); ctx.ellipse(0, -13.4 + bob, 3.6, 2.7, 0, Math.PI, 0); ctx.closePath(); ctx.fill(); ink(ctx, 1);
   // tool (axe or pick), swings while working
-  const swing = u.working ? Math.sin(t * 9) * 0.95 : 0.45;
+  const swing = u.working ? Math.sin(t * 9) * 0.95 : 0.45 + stride * 0.22;
   const resType = u.resType || (u.carry && u.carry.type) || 'wood';
   ctx.save(); ctx.translate(2.4, -2 + bob); ctx.rotate(facing + swing - 0.3);
   ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
@@ -113,8 +118,10 @@ function drawVillager(ctx, u, def, team, t, facing) {
 }
 
 // ---------------------------------------------------------------- INFANTRY
-function drawInfantry(ctx, u, def, team, t, facing, type) {
+function drawInfantry(ctx, u, def, team, t, facing, type, mv, atk) {
   const fx = Math.cos(facing), fy = Math.sin(facing);
+  // strike curve 0 -> 1 -> 0 during the attack pulse
+  const sw = atk ? Math.sin(Math.min(1, atk * 1.1) * Math.PI) : 0;
   let shield = 'round', helm = 'cap', blade = 'sword', crest = null, heavy = false, gold = false;
   if (type === 'spearman') { shield = 'round'; helm = 'cap'; blade = 'spear'; }
   else if (type === 'swordsman') { shield = 'kite'; helm = 'nasal'; }
@@ -127,8 +134,9 @@ function drawInfantry(ctx, u, def, team, t, facing, type) {
   const sc = heavy ? 1.08 : 1.0;
   ctx.save(); ctx.scale(sc, sc);
   shadow(ctx, 1.5, 8.8, 8.8, 3.3);
-  const step = u.working ? 0 : Math.sin(t * 7.2) * 1.0;
-  const bob = Math.abs(step) * -0.5;
+  const stride = u.working ? 0 : Math.sin(t * 9.0) * (mv || 0);
+  const step = stride * 1.1;
+  const bob = -Math.abs(stride) * 0.5 + Math.sin(t * 2.0 + (u.id || 0)) * 0.22;
   // legs (dark greaves / boots)
   ctx.fillStyle = heavy ? '#4a4f56' : '#53402b';
   rr(ctx, -3.9, 2.2 + step * 0.7 + bob, 3.4, 6.5, 1.4); ctx.fill(); ink(ctx, 1);
@@ -190,8 +198,11 @@ function drawInfantry(ctx, u, def, team, t, facing, type) {
       ctx.fillStyle = '#7fb356'; ctx.beginPath(); ctx.ellipse(0, hy - 5, 2.1, 1.1, 0, 0, 6.283); ctx.fill();
     }
   }
-  // weapon, rotated with facing
-  ctx.save(); ctx.translate(1.2, -3.4 + bob); ctx.rotate(facing + Math.sin(t * 3) * 0.08);
+  // weapon: spears thrust straight forward, swords hack down in an arc during the attack pulse
+  ctx.save();
+  ctx.translate(1.2 + fx * sw * 2.2, -3.4 + bob + fy * sw * 1.8);
+  if (blade === 'spear') { ctx.rotate(facing); ctx.translate(sw * 9, 0); }
+  else { ctx.rotate(facing + 0.35 - sw * 1.15); ctx.translate(sw * 3.5, 0); }
   if (blade === 'spear') {
     ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(21, 0); ctx.stroke();
@@ -209,7 +220,7 @@ function drawInfantry(ctx, u, def, team, t, facing, type) {
   }
   ctx.restore();
   // shield, shifted toward the facing direction
-  const sx = fx * 6.2, sy = 2.2 + fy * 3.2;
+  const sx = fx * (6.2 + sw * 2.4), sy = 2.2 + fy * (3.2 + sw * 1.4);
   const shieldFill = () => { ctx.beginPath(); ctx.arc(sx, sy, 5.3, 0, 6.283); ctx.fillStyle = lg(ctx, sx - 4, sy - 4, sx + 4, sy + 4, team.light, team.dark); ctx.fill(); ink(ctx, 1.25); };
   if (shield === 'round' || shield === 'round_elite') {
     const r = shield === 'round_elite' ? 5.8 : 5.3;
@@ -250,11 +261,12 @@ function drawInfantry(ctx, u, def, team, t, facing, type) {
 }
 
 // ---------------------------------------------------------------- ARCHERS
-function drawArcher(ctx, u, def, team, t, facing, type) {
+function drawArcher(ctx, u, def, team, t, facing, type, mv, atk) {
   ctx.save(); ctx.scale(0.98, 0.98);
   shadow(ctx, 1.4, 8.6, 8.2, 3.1);
-  const step = u.working ? 0 : Math.sin(t * 7.2) * 0.9;
-  const bob = Math.abs(step) * -0.4;
+  const stride = u.working ? 0 : Math.sin(t * 9.0) * (mv || 0);
+  const step = stride * 1.05;
+  const bob = -Math.abs(stride) * 0.45 + Math.sin(t * 2.0 + (u.id || 0)) * 0.22;
   const elite = type === 'elite_archer' || type === 'luminar_marksman';
   // legs
   ctx.fillStyle = '#3f3222';
@@ -279,9 +291,10 @@ function drawArcher(ctx, u, def, team, t, facing, type) {
   ctx.beginPath(); ctx.arc(0, -11 + bob, 4.8, Math.PI * 0.86, Math.PI * 2.14); ctx.quadraticCurveTo(3.4, -8.4 + bob, 0, -8.2 + bob); ctx.quadraticCurveTo(-3.4, -8.4 + bob, -4.3, -9.9 + bob); ctx.closePath();
   ctx.fillStyle = lg(ctx, -4, -15, 4, -8, elite ? '#639a4a' : '#578b41', '#2c4b23'); ctx.fill(); ink(ctx, 1.2);
   if (elite) { ctx.strokeStyle = '#f3d488'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, -11 + bob, 4.3, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke(); }
-  // bow aimed along facing
-  ctx.save(); ctx.translate(5.2, -3 + bob); ctx.rotate(facing);
-  const drawn = u.cd != null && u.cd < 0.45;
+  // bow aimed along facing: an arrow is nocked shortly before the shot, the release pulse kicks the bow
+  const rel = atk ? Math.sin(atk * Math.PI) : 0;
+  const nocked = rel <= 0 && u.cd != null && u.cd > 0 && u.cd < 0.5;
+  ctx.save(); ctx.translate(5.2 - rel * 1.8, -3 + bob); ctx.rotate(facing);
   if (type === 'crossbowman') {
     ctx.strokeStyle = '#5a3d22'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(-2, 0); ctx.lineTo(11, 0); ctx.stroke();
@@ -289,7 +302,7 @@ function drawArcher(ctx, u, def, team, t, facing, type) {
     ctx.beginPath(); ctx.arc(8, 0, 5.4, -1.25, 1.25); ctx.stroke();
     ctx.strokeStyle = 'rgba(240,236,220,0.85)'; ctx.lineWidth = 0.9;
     ctx.beginPath(); ctx.moveTo(8 + Math.cos(-1.25) * 5.4, Math.sin(-1.25) * 5.4); ctx.lineTo(2, 0); ctx.lineTo(8 + Math.cos(1.25) * 5.4, Math.sin(1.25) * 5.4); ctx.stroke();
-    if (drawn) { ctx.strokeStyle = '#f4eeda'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(2, 0); ctx.lineTo(15, 0); ctx.stroke(); }
+    if (nocked) { ctx.strokeStyle = '#f4eeda'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(2, 0); ctx.lineTo(15, 0); ctx.stroke(); }
   } else {
     const R = type === 'longbowman' ? 9.4 : elite ? 9.0 : 7.4;
     ctx.lineCap = 'round';
@@ -298,8 +311,8 @@ function drawArcher(ctx, u, def, team, t, facing, type) {
     if (elite) { ctx.strokeStyle = '#f3d488'; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.arc(0.5, 0, R, -0.95, 0.95); ctx.stroke(); }
     ctx.strokeStyle = 'rgba(245,240,224,0.85)'; ctx.lineWidth = 0.9; ctx.beginPath();
     const tx = Math.cos(1.08) * R, ty = Math.sin(1.08) * R;
-    ctx.moveTo(tx, -ty); ctx.lineTo(drawn ? -3 : 0, 0); ctx.lineTo(tx, ty); ctx.stroke();
-    if (drawn) { ctx.strokeStyle = '#efe6cc'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(R + 7, 0); ctx.stroke(); }
+    ctx.moveTo(tx, -ty); ctx.lineTo(nocked ? -3 : 0, 0); ctx.lineTo(tx, ty); ctx.stroke();
+    if (nocked) { ctx.strokeStyle = '#efe6cc'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(R + 7, 0); ctx.stroke(); }
   }
   ctx.restore();
   // team arm patch
@@ -308,7 +321,9 @@ function drawArcher(ctx, u, def, team, t, facing, type) {
 }
 
 // ---------------------------------------------------------------- CAVALRY
-function drawCavalry(ctx, u, def, team, t, facing, type) {
+function drawCavalry(ctx, u, def, team, t, facing, type, mv, atk) {
+  const mv0 = mv || 0;
+  const sw = atk ? Math.sin(Math.min(1, atk * 1.1) * Math.PI) : 0;
   let coat = ['#94734e', '#6f5236'], mane = '#3d2c1c', heavy = false, cloth = false;
   if (type === 'scout') { coat = ['#d6b47e', '#a8875a']; mane = '#6a4c2a'; }
   else if (type === 'light_cavalry') { coat = ['#a07d54', '#775a3b']; mane = '#45301d'; }
@@ -321,14 +336,17 @@ function drawCavalry(ctx, u, def, team, t, facing, type) {
   shadow(ctx, 1.8, 9.2, 15.5, 5.2);
   // ---- horse, rotated to heading
   ctx.save(); ctx.translate(0, 1.2); ctx.rotate(facing);
-  const gait = Math.sin(t * 9);
+  // hooves only gallop while the rider moves; a standing horse stays calm
+  const gait = Math.sin(t * 11) * mv0;
+  ctx.translate(0, -Math.abs(Math.sin(t * 11)) * 0.8 * mv0);
   // far-side legs
   ctx.fillStyle = shadeHex(coat[1], -0.28);
   rr(ctx, -9.6, 2.6 + gait * 1.2, 2.7, 6.4, 1.2); ctx.fill(); ink(ctx, 0.9);
   rr(ctx, 5.2, 2.6 - gait * 1.2, 2.7, 6.4, 1.2); ctx.fill(); ink(ctx, 0.9);
   // tail
   ctx.strokeStyle = mane; ctx.lineWidth = 2.9; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(-11, -0.8); ctx.quadraticCurveTo(-17.4, 0.4 + gait * 0.7, -16.6, 5.2); ctx.stroke();
+  const tail = gait * 0.7 + Math.sin(t * 1.9) * (1.6 - mv0 * 1.0);
+  ctx.beginPath(); ctx.moveTo(-11, -0.8); ctx.quadraticCurveTo(-17.4, 0.4 + tail, -16.6, 5.2); ctx.stroke();
   // barrel
   ctx.beginPath(); ctx.ellipse(0, 0, 11.8, 6.4, 0, 0, 6.283);
   ctx.fillStyle = lg(ctx, -8, -6, 8, 6, coat[0], coat[1]); ctx.fill(); ink(ctx, 1.35);
@@ -365,7 +383,7 @@ function drawCavalry(ctx, u, def, team, t, facing, type) {
   ctx.beginPath(); ctx.moveTo(7, -5.4); ctx.quadraticCurveTo(10, -9.8, 13.6, -9.8); ctx.stroke();
   ctx.restore();
   // ---- rider, upright above the saddle
-  const rb = Math.sin(t * 9 + 0.8) * 0.8;
+  const rb = mv0 > 0.02 ? -Math.abs(Math.sin(t * 11 + 0.8)) * 1.0 * mv0 : Math.sin(t * 2.1) * 0.25;
   // torso
   rr(ctx, -4.8, -15.8 + rb, 9.6, 10.4, 3.4);
   ctx.fillStyle = lg(ctx, -4, -15, 4, -6, team.main, team.dark); ctx.fill(); ink(ctx, 1.3);
@@ -400,7 +418,7 @@ function drawCavalry(ctx, u, def, team, t, facing, type) {
     }
   }
   // weapon along the facing direction
-  ctx.save(); ctx.translate(0, -12 + rb); ctx.rotate(facing);
+  ctx.save(); ctx.translate(0, -12 + rb); ctx.rotate(facing); ctx.translate(sw * 8, 0);
   if (type === 'mounted_archer') {
     ctx.strokeStyle = '#d9bd88'; ctx.lineWidth = 2; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.arc(9, 0, 7.6, -1.05, 1.05); ctx.stroke();
@@ -423,10 +441,13 @@ function drawCavalry(ctx, u, def, team, t, facing, type) {
 }
 
 // ---------------------------------------------------------------- SIEGE
-function drawSiege(ctx, u, def, team, t, facing, type) {
+function drawSiege(ctx, u, def, team, t, facing, type, mv, atk, roll) {
+  const mv0 = mv || 0, rl = roll || 0;
+  const sw = atk ? Math.sin(atk * Math.PI) : 0;
   ctx.save();
   shadow(ctx, 1.4, 7.6, 19.5, 6.6);
   ctx.save(); ctx.rotate(facing);
+  if (mv0 > 0.02) ctx.translate(0, Math.sin(t * 12) * 0.5 * mv0);
   // base beam
   rr(ctx, -15.5, -5, 31, 9.4, 2.2); ctx.fillStyle = lg(ctx, 0, -5, 0, 4, WOOD_L, WOOD_D); ctx.fill(); ink(ctx, 1.4);
   ctx.strokeStyle = 'rgba(48,28,10,0.4)'; ctx.lineWidth = 0.9;
@@ -440,12 +461,11 @@ function drawSiege(ctx, u, def, team, t, facing, type) {
     ctx.beginPath(); ctx.moveTo(-7, -4); ctx.lineTo(-1, tall ? -12 : -11); ctx.moveTo(5, -4); ctx.lineTo(-1, tall ? -12 : -11); ctx.stroke();
     ctx.strokeStyle = 'rgba(226,186,120,0.5)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(-2.2, -4.4); ctx.lineTo(-2.2, tall ? -15.4 : -12.4); ctx.stroke();
-    // throwing arm
-    const ready = u.cd != null && u.cd < 0.6;
+    // throwing arm: loaded at rest, snaps forward with the attack pulse
     const px = -1.5, py = tall ? -15 : -12;
-    let lx, ly;
-    if (tall) { lx = ready ? 15 : -13; ly = ready ? -21 : -26; }
-    else { lx = ready ? 13 : -12; ly = ready ? -18 : -22; }
+    const restX = tall ? -13 : -12, restY = tall ? -26 : -22;
+    const fireX = tall ? 15 : 13, fireY = tall ? -21 : -18;
+    const lx = restX + (fireX - restX) * sw, ly = restY + (fireY - restY) * sw;
     ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 2.9; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(lx, ly); ctx.stroke();
     ctx.strokeStyle = 'rgba(226,186,120,0.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px, py - 0.9); ctx.lineTo(lx, ly - 0.9); ctx.stroke();
@@ -456,7 +476,7 @@ function drawSiege(ctx, u, def, team, t, facing, type) {
       rr(ctx, cxw - 3, cyw - 2.6, 6, 6, 1); ctx.fillStyle = '#4a3420'; ctx.fill(); ink(ctx, 1.1);
       ctx.fillStyle = '#8b8178'; ctx.beginPath(); ctx.arc(cxw, cyw + 0.4, 1.3, 0, 6.283); ctx.fill();
     }
-    if (!ready) {
+    if (!atk) {
       ctx.fillStyle = '#8b8178'; ctx.beginPath(); ctx.arc(lx, ly, tall ? 3 : 3.2, 0, 6.283); ctx.fill(); ink(ctx, 1.1);
       ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.beginPath(); ctx.arc(lx - 1, ly - 1, 1.1, 0, 6.283); ctx.fill();
     } else {
@@ -473,9 +493,12 @@ function drawSiege(ctx, u, def, team, t, facing, type) {
     ctx.beginPath(); for (let x = -10; x <= 10; x += 4) { ctx.moveTo(x, -25.4); ctx.lineTo(x, -14.6); } ctx.stroke();
     ctx.fillStyle = team.main; rr(ctx, -14, -22, 28, 3.4, 1.2); ctx.fill(); ink(ctx, 0.9);
     ctx.fillStyle = team.light; rr(ctx, -14, -21.3, 28, 1.2, 0.6); ctx.fill();
-    // ram log + iron head
+    // ram log + iron head: sways on the guides while rolling and pounds forward on each attack pulse
+    ctx.save();
+    ctx.translate(sw * 6 + (mv0 > 0.02 ? Math.sin(t * 9) * 1.0 * mv0 : 0), 0);
     rr(ctx, -7, 0.8, 25, 4.4, 2); ctx.fillStyle = lg(ctx, 0, 0.8, 0, 5.2, '#8a5f33', '#4a3118'); ctx.fill(); ink(ctx, 1.15);
     rr(ctx, 17.4, -0.6, 6.4, 7.2, 1.7); ctx.fillStyle = lg(ctx, 17, -1, 22, 6, '#e0e6eb', '#7e8994'); ctx.fill(); ink(ctx, 1.2);
+    ctx.restore();
     ctx.strokeStyle = '#d9c193'; ctx.lineWidth = 1.1;
     ctx.beginPath(); ctx.moveTo(-4, 0.8); ctx.lineTo(-2, -14); ctx.moveTo(8, 0.8); ctx.lineTo(6, -14); ctx.stroke();
   } else {
@@ -496,18 +519,20 @@ function drawSiege(ctx, u, def, team, t, facing, type) {
     ctx.fillStyle = team.main; ctx.beginPath(); ctx.moveTo(-1, -35); ctx.quadraticCurveTo(5, -34 + fw, 10, -32); ctx.lineTo(10, -28); ctx.quadraticCurveTo(5, -29 + fw, -1, -28.4); ctx.closePath(); ctx.fill(); ink(ctx, 1);
     ctx.fillStyle = team.light; ctx.beginPath(); ctx.arc(5, -31.2, 1.6, 0, 6.283); ctx.fill();
   }
-  // wheels
-  wheel(ctx, -9.5, 5.4, 5.4); wheel(ctx, 9.5, 5.4, 5.4);
-  if (type === 'siege_tower') { wheel(ctx, -3.6, 0.6, 3.2); wheel(ctx, 3.6, 0.6, 3.2); }
+  // wheels roll with the distance travelled
+  const wa = rl / 5.4;
+  wheel(ctx, -9.5, 5.4, 5.4, wa); wheel(ctx, 9.5, 5.4, 5.4, wa);
+  if (type === 'siege_tower') { const wi = rl / 3.2; wheel(ctx, -3.6, 0.6, 3.2, wi); wheel(ctx, 3.6, 0.6, 3.2, wi); }
   ctx.restore();
   ctx.restore();
 }
 
 // ---------------------------------------------------------------- TRADE CART
-function drawCart(ctx, u, def, team, t, facing) {
+function drawCart(ctx, u, def, team, t, facing, mv, roll) {
   ctx.save();
   shadow(ctx, 1.4, 8.4, 14.5, 5);
   ctx.save(); ctx.rotate(facing);
+  if (mv > 0.02) ctx.translate(0, Math.sin(t * 11) * 0.45 * mv);
   // drawbar
   ctx.strokeStyle = WOOD_D; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(21, 0); ctx.stroke();
@@ -527,31 +552,35 @@ function drawCart(ctx, u, def, team, t, facing) {
   ctx.fillStyle = team.main; ctx.beginPath(); ctx.moveTo(-10.4, -17); ctx.quadraticCurveTo(-5, -16 + fw, -1.4, -14); ctx.lineTo(-1.4, -10.4); ctx.quadraticCurveTo(-5, -11.4 + fw, -10.4, -11.6); ctx.closePath(); ctx.fill(); ink(ctx, 1);
   ctx.fillStyle = team.light; ctx.beginPath(); ctx.arc(-6.2, -13.8, 1.4, 0, 6.283); ctx.fill();
   // wheels
-  wheel(ctx, -7.4, 6.2, 4.6); wheel(ctx, 7.4, 6.2, 4.6);
+  const wa = (roll || 0) / 4.6;
+  wheel(ctx, -7.4, 6.2, 4.6, wa); wheel(ctx, 7.4, 6.2, 4.6, wa);
   ctx.restore();
   ctx.restore();
 }
 
 // ---------------------------------------------------------------- SHIPS
-function drawShip(ctx, u, def, team, time, type) {
+function drawShip(ctx, u, def, team, time, type, mv) {
+  const mv0 = mv || 0;
   let sc = 1;
   if (type === 'advanced_warship' || type === 'thalassara_reaver') sc = 1.2;
   else if (type === 'transport_ship' || type === 'trade_ship') sc = 1.12;
   else if (type === 'warship') sc = 1.06;
   const facing = u.facing || 0;
-  const animT = u.animT || 0;
-  const rock = Math.sin(time * 1.9 + animT) * 0.055;
+  const rock = Math.sin(time * 1.5) * (0.028 + 0.032 * mv0);
   const war = type === 'warship' || type === 'advanced_warship' || type === 'thalassara_reaver';
   ctx.save(); ctx.scale(sc, sc);
   // water shadow
   ctx.fillStyle = 'rgba(5,22,38,0.38)'; ctx.beginPath(); ctx.ellipse(1, 6.4, 21, 7, 0, 0, 6.283); ctx.fill();
-  // wake behind the stern
-  const wv = Math.sin(time * 3 + animT);
-  ctx.strokeStyle = 'rgba(236,248,255,0.55)'; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-14, 6); ctx.quadraticCurveTo(-20, 6 + wv, -26, 4.2);
-  ctx.moveTo(-13, 8.8); ctx.quadraticCurveTo(-19, 9.8 - wv, -23.5, 9.2);
-  ctx.stroke();
+  // wake behind the stern: only while the ship is under way
+  const wv = Math.sin(time * 3.2);
+  if (mv0 > 0.04) {
+    ctx.save(); ctx.globalAlpha = Math.min(1, mv0 * 1.6);
+    ctx.strokeStyle = 'rgba(236,248,255,0.55)'; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-14, 6); ctx.quadraticCurveTo(-20, 6 + wv, -26, 4.2);
+    ctx.moveTo(-13, 8.8); ctx.quadraticCurveTo(-19, 9.8 - wv, -23.5, 9.2);
+    ctx.stroke(); ctx.restore();
+  }
   // hull follows the heading
   ctx.save(); ctx.rotate(facing + rock);
   ctx.beginPath();
@@ -572,11 +601,14 @@ function drawShip(ctx, u, def, team, time, type) {
   // gunwale highlight
   ctx.strokeStyle = 'rgba(232,196,132,0.65)'; ctx.lineWidth = 1.1;
   ctx.beginPath(); ctx.moveTo(-17, -1.2); ctx.quadraticCurveTo(-8, -5.4, 4, -5); ctx.lineTo(13, -4.6); ctx.stroke();
-  // oars
+  // oars row while the ship moves and rest when it lies at anchor
   if (war || type === 'transport_ship' || type === 'trade_ship') {
-    ctx.strokeStyle = '#5a3d22'; ctx.lineWidth = 1.3;
+    const stroke = mv0 > 0.04 ? Math.sin(time * 4.4) * 0.22 : 0;
+    ctx.save();
+    ctx.strokeStyle = '#5a3d22'; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-6, 6); ctx.lineTo(-8, 11); ctx.moveTo(0, 6.4); ctx.lineTo(-1, 11.6); ctx.moveTo(6, 6.2); ctx.lineTo(6.6, 11.2); ctx.stroke();
+    for (const ox of [-6, 0, 6]) { ctx.moveTo(ox, 6); ctx.lineTo(ox - 2 + stroke * 13, 11.4 - Math.abs(stroke) * 2.2); }
+    ctx.stroke(); ctx.restore();
   }
   // deck load
   if (type === 'fishing_boat') {
@@ -603,7 +635,7 @@ function drawShip(ctx, u, def, team, time, type) {
   const sTop = -24, sBot = -7, hw = war ? 12.5 : 10.5;
   ctx.strokeStyle = '#4a321c'; ctx.lineWidth = 1.8;
   ctx.beginPath(); ctx.moveTo(mx - hw - 1, sTop + 1); ctx.lineTo(mx + hw + 1, sTop + 1); ctx.stroke();
-  const bill = Math.sin(time * 1.6 + animT) * 1.2;
+  const bill = Math.sin(time * 1.6) * (0.6 + 0.9 * mv0);
   ctx.beginPath();
   ctx.moveTo(mx - hw, sTop);
   ctx.quadraticCurveTo(mx - hw - 3 + bill, sTop + 8, mx - hw + 1.5, sBot);
@@ -622,7 +654,7 @@ function drawShip(ctx, u, def, team, time, type) {
     ctx.fillStyle = 'rgba(243,212,136,0.92)'; rr(ctx, mx - hw + 2.5, sTop + 5.6, hw * 2 - 5, 2, 1); ctx.fill();
     ctx.fillStyle = team.dark; ctx.beginPath(); ctx.arc(mx, sTop + 12.2, 3.1, 0, 6.283); ctx.fill(); ink(ctx, 0.95);
     ctx.fillStyle = team.light; ctx.beginPath(); ctx.arc(mx, sTop + 12.2, 1.3, 0, 6.283); ctx.fill();
-    const fw = Math.sin(time * 4 + animT) * 1.4;
+    const fw = Math.sin(time * 4.4) * 1.4;
     ctx.fillStyle = team.light; ctx.beginPath(); ctx.moveTo(mx, -31); ctx.quadraticCurveTo(mx + 5, -30 + fw, mx + 10.5, -28.4); ctx.lineTo(mx, -26.2); ctx.closePath(); ctx.fill(); ink(ctx, 1);
   } else {
     // small team band on the plain sails
@@ -633,28 +665,33 @@ function drawShip(ctx, u, def, team, time, type) {
 }
 
 // ---------------------------------------------------------------- ENTRY
-export function drawUnitArt(ctx, u, def, p, time) {
+export function drawUnitArt(ctx, u, def, p, time, anim) {
   if (!u) return;
   const team = teamOf(p);
   const cls = (def && def.cls) || 'infantry';
   const type = u.type || '';
   const facing = (typeof u.facing === 'number' && isFinite(u.facing)) ? u.facing : 0;
-  const animT = u.animT || 0;
-  const t = time + animT * 7;
+  // Every animation phase runs on the real frame clock plus a fixed per-unit offset: units never move
+  // in lockstep, idle units stay calm, and animations keep their speed when the game speed changes.
+  const t = (time || 0) + hash01(u.id || 0, 3) * 6.283;
+  // anim comes from the renderer: move = smoothed walking speed 0..1, atk = progress 0..1 of an attack
+  // blow, roll = distance travelled (turns the wheels of carts and siege engines).
+  const mv = anim ? Math.max(0, Math.min(1, anim.move || 0)) : 0;
+  const atk = anim ? Math.max(0, Math.min(1, anim.atk || 0)) : 0;
+  const roll = anim ? (anim.roll || 0) : 0;
   ctx.save();
   ctx.lineJoin = 'round';
   try {
-    if (cls === 'naval') drawShip(ctx, u, def, team, time, type);
-    else if (cls === 'trade') drawCart(ctx, u, def, team, t, facing);
-    else if (cls === 'siege') drawSiege(ctx, u, def, team, t, facing, type);
-    else if (cls === 'cavalry') drawCavalry(ctx, u, def, team, t, facing, type);
-    else if (cls === 'archer' || cls === 'archerr') drawArcher(ctx, u, def, team, t, facing, type);
-    else if (cls === 'villager' || cls === 'worker' || (def && def.villager)) drawVillager(ctx, u, def, team, t, facing);
-    else drawInfantry(ctx, u, def, team, t, facing, type);
+    if (cls === 'naval') drawShip(ctx, u, def, team, t, type, mv);
+    else if (cls === 'trade') drawCart(ctx, u, def, team, t, facing, mv, roll);
+    else if (cls === 'siege') drawSiege(ctx, u, def, team, t, facing, type, mv, atk, roll);
+    else if (cls === 'cavalry') drawCavalry(ctx, u, def, team, t, facing, type, mv, atk);
+    else if (cls === 'archer' || cls === 'archerr') drawArcher(ctx, u, def, team, t, facing, type, mv, atk);
+    else if (cls === 'villager' || cls === 'worker' || (def && def.villager)) drawVillager(ctx, u, def, team, t, facing, mv);
+    else drawInfantry(ctx, u, def, team, t, facing, type, mv, atk);
   } catch (e) {
     // never break the frame loop because of one sprite
     if (typeof console !== 'undefined') console.error('unitart', u.type, e);
   }
   ctx.restore();
-  void hash01;
 }
