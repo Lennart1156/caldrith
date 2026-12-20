@@ -153,9 +153,81 @@ The map type on the setup screen is chosen in a modal grid of cards (`.map-pick`
 
 The game is plain ES modules with Canvas 2D and Web Audio, so no build step and no packages are needed. It must be served over HTTP (not opened as a file) because browsers block modules on `file://`. The server root `/` is the landing page (`index.html`); the game is at `/game.html` (every Play button on the landing page links there).
 
+## Grand Strategy layer (v1.3.0)
+
+The Grand Strategy mode lives beside Classic RTS without changing its simulation, renderer, saves or input. It has its own data, simulation, UI and save keys; Classic RTS only gained three menu entry buttons in `src/ui.js` and `style.css`.
+
+### Menu and shells
+
+- `src/ui.js` `showMain()` renders the mode row (`.gs-entry-row`) with **Classic RTS** (`data-act="classic-rts"`, keeps the existing menu), **Grand Strategy – 2D** (`game.html` → `strategy.html`) and **Grand Strategy – 3D BETA** (`strategy.html?mode=3d`).
+- `game.html` loads the unchanged Classic RTS (`style.css`, `src/main.js`). `strategy.html` loads `strategy.css` and `src/gs_main.js`, which calls `startGrandStrategy()` from `src/grandstrategy/ui.js`. Both are plain ES modules with no build step.
+
+### Modules
+
+| Module | Role |
+|---|---|
+| `data_countries.js` | 8 realms, 64 province seeds (8 per realm), names, ruler/heir seeds |
+| `data_world.js` | 9 resources, 5 terrains, 12 buildings, 7 army templates, 11 scenarios, 21 map modes, 8 victory conditions, help topics, cultures, religions, policies |
+| `data_politics.js` | 24 technologies, 8 governments, 6 estates, 12 law categories, 10 traits, 8 advisor roles, 25 focuses, 10 decisions, 12 events |
+| `worldmap.js` | Deterministic 160×100 Europe raster built on `europeLandAt` from `src/mapgen.js`; grows provinces from seed cells, builds polygonal provinces, adjacency, coasts, islands and sea crossings; `validateWorld` |
+| `state.js` | Date/calendar, seeded RNG, lookups, modifiers (`effectiveModifiers`), `provinceOutput`, weather, ruler/heir/advisor/general/admiral generation, `createState`, `createArmy` |
+| `economy.js` | Monthly province output, national budget, upkeep, bankruptcy, construction, development, market trade, food, manpower |
+| `politics.js` | Estates, laws, policies, focus, research, decisions, court/advisors, event generation and choices, ruler lifecycle and succession |
+| `diplomacy.js` | Relations, trust, treaties, offers, war declarations, war score, peace conferences, truces, war exhaustion, vassalage, AI diplomacy and AI peace offers |
+| `military.js` | Army recruitment/disband/movement, generals, frontlines, battles, sieges, occupation, fleets, amphibious sea crossings, supply, attrition, army pathfinding |
+| `ai.js` | Utility AI for every non-player realm: finance, construction, development, research, focus, laws/decisions, court, military, diplomacy, events |
+| `commands.js` | Single authoritative `dispatchCommand(state, playerId, command)` validating ownership, permissions, costs, queues, targets and peace terms |
+| `simulation.js` | `initializeState`, derived rebuild, `advanceDay`, `simulateDays`, `checkVictory`, collapse rules, world summary |
+| `save.js` | `gs_save_*` slots, metadata, serialise/deserialise, schema migration, corrupt-save handling, export/import helpers |
+| `game.js` | `GrandStrategyGame` facade: real-time accumulator, speed table, autosave every 365 days, `dispatchCommand`, `save`/`load`, subscribe |
+| `ui.js` | App controller: start screen, map/panel rendering, input, modals, 2D/3D switching, settings, language, toasts |
+| `ui_panels.js` | 20 realm panels, province inspector, topbar/nav/legend, start/saves/settings/help/notifications/event modals |
+| `ui_map2d.js` | 2D map canvas: province fills, borders, occupation stripes, labels, markers, routes, selection/hover, minimap, 21 colour modes, legend |
+| `renderer3d/*` | WebGL2 3D Beta renderer: camera, shaders/materials, terrain mesh, province layers, picking, effects and frame stats |
+
+### Command and state model
+
+- State is one plain-JSON object (`GrandStrategyGame.state`) owned by the simulation. UI code never writes authoritative country state directly; it sends commands through `game.dispatchCommand(playerId, cmd)`, which runs `dispatchCommand` in `commands.js`.
+- Validation happens before mutation: player identity, observer restrictions, defeated realms, technology prerequisites, law/policy ids, building terrain and level caps, provincial queue limits, resource costs, army/fleet ownership, movement adjacency and access, treaty requirements, occupied-province peace terms and event ownership. Rejected commands return `{ ok: false, reason }` and leave state unchanged.
+- State covers countries (treasury, resources, stability, legitimacy, prestige, legitimacy, rulers, heirs, laws, policies, estates, advisors, generals, admirals, techs, focus, research, decisions, construction, AI), provinces (owner, controller, population, development, buildings, stability, devastation, modifiers), diplomacy, wars, armies, fleets, battles, frontlines, trade, events, history, notifications, yearly statistics, victory status and timers.
+- Time: `SPEED_MS_PER_DAY = {1:260, 2:140, 3:80, 4:45, 5:22}` ms per day; the UI feeds real elapsed milliseconds to `game.advanceRealTime(dt)` (capped at 12 days per frame). `advanceDay` runs daily construction, research/focus, military, collapse checks and AI; on day 1 of a month it runs the budget, politics, ruler lifecycle and war scores; on 1 January it records demographics/history and evaluates victory.
+- Determinism: world generation, names and AI/economy rolls use the seeded state RNG/hashes; saves keep the RNG counter so test and long-run simulations replay consistently.
+
+### World map
+
+`worldmap.js` samples the existing Classic RTS Europe land function (`europeLandAt` in `src/mapgen.js`) on a 160×100 lon/lat raster. Each of the 64 province seed cities claims nearby land cells; remaining land is filled by nearest seed (multi-source growth), producing organic borders in longitude/latitude space. The world object stores the cell grids (`cellProv`, `cellCountry`, `cellSea`), province polygons in normalised map space, centres, coastal flags, land neighbours and sea crossings. `getWorld(seed)` caches one built world. The 3D terrain mesh reads this same grid, so coasts and borders match the 2D map.
+
+### Saves and compatibility
+
+- Keys: `gs_save_1`…`gs_save_6`, `gs_save_auto`, `gs_save_quick`; settings in `gs_settings`. Classic RTS keys (`ec_save_*`, `ec_settings`) are never written or deleted by Grand Strategy.
+- `saveMeta` stores format `caldrith-grand-strategy`, schema (`GS_SCHEMA = 1`), game version (`1.3.0`), scenario, country/observer, date, seed, province count and treasury. `serializeState` wraps `{ meta, state }`; `deserializeState` migrates older schemas, normalises missing fields with `initializeState` and recomputes derived caches in `rebuildDerived` instead of trusting stored derived values.
+- `listSaves` reports empty, corrupt and readable slots; loading a corrupt save returns `{ ok:false, reason }` and leaves the current game running. 2D and 3D share one `GrandStrategyGame` instance and the same slots; loading a save while in 3D re-enters 3D with the loaded state.
+
+### 2D interface
+
+- `ui_map2d.js` paints the province raster onto a canvas (scaled to `state.world` cells), supports 21 map modes with legends, hover tooltips, selection ring/highlight, capital and army/fleet markers, battle markers, border lines, occupation stripes, search, zoom, drag pan, arrow/WASD pan, minimap and colourblind palette.
+- `ui.js` runs the requestAnimationFrame loop, feeds the simulation clock, refreshes the live topbar in place (`updateTopbarLive`) so buttons are not replaced mid-click, handles click dispatch (`data-gs-act`, `data-gs-cmd`), modal event pauses/choices, autosave, settings and language switching.
+- `ui_panels.js` renders the 20 panels and province inspector. Every visible label is passed through `t()`; keyboard shortcuts include Space, 1–5, M, B, L, F, H, S, +/−, Esc and arrow/WASD panning.
+
+### 3D Beta renderer
+
+The 3D view (`src/renderer3d/`) is a real WebGL2 renderer over the same state, not an image:
+
+- `terrain3d.js` builds a triangulated terrain mesh from the 160×100 world grid (province colours from the 2D style function, smoothed height field with hills/mountains, computed normals, indices). `materials.js` holds GLSL ES 3.00 shaders for terrain lighting/highlight, animated water with edge fade, borders/routes/highlight lines and markers. `province3d.js` builds border lines, selection highlight, capital/army/fleet/battle markers, trade/army routes and projected country/province labels. `camera.js` is an orbit camera with pan, zoom, focus, clamp and keyboard movement. `picking.js` ray-picks provinces through their terrain height; `effects.js` has quality presets and an FPS/frame counter.
+- `renderer3d.js` owns the GL context, VAOs/buffers, resize/dpr/resolution scale, terrain signature checks (rebuild on map mode, colourblind, selection or ownership changes), periodic marker rebuilds, debug stats (FPS, frame ms, triangles, draw calls, labels, resolution, quality, camera, selection), and pointer/wheel/keyboard input (orbit, pan, pinch zoom, click select). The label overlay is drawn on a 2D canvas above the WebGL canvas using projected positions.
+- The renderer reads `game.state`; it never dispatches commands or mutates country/province state. Selection clicks go back through the UI to the normal select action. `ui.js` starts/stops the renderer on 2D/3D toggle, pauses its animation when hidden, and restores the 2D map on failure.
+- If `webgl2Supported()` is false or `Renderer3D.init()` fails, `ui.js` sets `ui.fallback3d`, shows the `#gs3dFallback` panel with the reason and a **Return to 2D** button, keeps the simulation running and leaves saves untouched. `?mode=3d` starts in 3D when WebGL2 works and falls back to 2D otherwise.
+- Status, verified browser observations and limits: [3D_BETA_STATUS.md](3D_BETA_STATUS.md).
+
+### Tests
+
+- `tools/gstest.mjs` uses Node only (no browser) and runs 152 checks: world map and province geometry, economy, politics, diplomacy, military, long AI simulations (25-year two-country, 12-year observer, 15-year eight-country), save/load/migration/shared 2D–3D state, 3D mesh/label/camera/picking helpers, and all 20 panels plus province panel and map legends/modes.
+- `tools/langcheck.mjs` scans both modes recursively (data registries, command error reasons and UI strings) and verifies DE/PL dictionaries and placeholders. Current total: 2,100 keys.
+- Classic RTS checks remain separate: `tools/simtest.mjs` (245 checks) and `tools/balance.mjs` (57-match study, writes `BALANCE_REPORT.md`).
+
 ## Website and publishing
 
-- The repository is <https://github.com/Lennart1156/ember-crown>. The site is published with GitHub Pages from the root of the `main` branch at <https://lennart1156.github.io/ember-crown/>; the empty `.nojekyll` file stops Pages from running Jekyll, so files are served exactly as they are in the repository.
+- The repository is <https://github.com/Lennart1156/caldrith>. The site is published with GitHub Pages from the root of the `main` branch at <https://lennart1156.github.io/caldrith/>; the empty `.nojekyll` file stops Pages from running Jekyll, so files are served exactly as they are in the repository.
 - `index.html`, `landing.css` and `assets/site/` form the landing page. It has no JavaScript: navigation uses anchors, the Play buttons link to `game.html`, and the README, architecture, checklist and credits links point to GitHub. It uses the same system serif fonts, the Caldrith emblem (`assets/brand/`) and the same SVG icons (`assets/icons/`) as the game, drawn as CSS masks so they take the text colour.
 - `game.html` is the old game `index.html`, unchanged except for its name. It still loads `style.css`, `src/main.js` and `assets/` with relative paths from the repository root, so the local server and GitHub Pages serve it without changes.
 - Online multiplayer rooms need `tools/server.mjs` (WebSocket relay at `/ws`). The static Pages site plays single player, campaign, scenario editor and local two-tab matches; the landing page says so.

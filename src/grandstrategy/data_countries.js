@@ -1,0 +1,158 @@
+// Grand Strategy starting world: eight historical-fantasy realms and their province seeds.
+// Names and descriptions are English source text; the interface translates them with t().
+export const GS_COUNTRIES = [
+  {
+    id: 'iberia', name: 'Iberia', short: 'Iberia', color: '#b95b45', color2: '#7a2f22', capital: 'iberia_toledo',
+    government: 'feudal_monarchy', culture: 'Iberian', religion: 'Catholic', personality: 'expansionist',
+    traits: ['maritime_tradition', 'frontier_kingdom'],
+    ruler: { name: 'Alfonso VI', age: 38, adm: 5, dip: 4, mil: 6, traits: ['Pious', 'Cautious'], dynasty: 'Jimena' },
+    heir: { name: 'Urraca', age: 16, adm: 5, dip: 5, mil: 4, traits: ['Ambitious'], dynasty: 'Jimena' },
+    desc: 'A land of reconquest and Atlantic harbours, divided between old Christian kingdoms.',
+  },
+  {
+    id: 'francia', name: 'Francia', short: 'Francia', color: '#4f78b8', color2: '#29446e', capital: 'francia_paris',
+    government: 'feudal_monarchy', culture: 'Frankish', religion: 'Catholic', personality: 'balanced',
+    traits: ['royal_administration', 'agricultural_heartland'],
+    ruler: { name: 'Philip I', age: 34, adm: 5, dip: 5, mil: 5, traits: ['Diplomatic', 'Stubborn'], dynasty: 'Capet' },
+    heir: { name: 'Louis', age: 12, adm: 5, dip: 4, mil: 5, traits: ['Pious'], dynasty: 'Capet' },
+    desc: 'The heartland of chivalry and royal administration, rich in farms and river trade.',
+  },
+  {
+    id: 'britannia', name: 'Britannia', short: 'Britannia', color: '#b18a3e', color2: '#6d5320', capital: 'britannia_london',
+    government: 'feudal_monarchy', culture: 'Britannic', religion: 'Catholic', personality: 'naval',
+    traits: ['maritime_tradition', 'skilled_merchants'],
+    ruler: { name: 'William II', age: 31, adm: 4, dip: 4, mil: 6, traits: ['Ruthless', 'Bold'], dynasty: 'Normandy' },
+    heir: { name: 'Henry', age: 14, adm: 5, dip: 4, mil: 4, traits: ['Patient'], dynasty: 'Normandy' },
+    desc: 'An island crown with a strong fleet, wool trade and restless barons across the sea.',
+  },
+  {
+    id: 'germania', name: 'Germania', short: 'Germania', color: '#78885b', color2: '#465136', capital: 'germania_mainz',
+    government: 'feudal_monarchy', culture: 'Germanic', religion: 'Catholic', personality: 'defensive',
+    traits: ['military_aristocracy', 'royal_administration'],
+    ruler: { name: 'Henry IV', age: 36, adm: 5, dip: 3, mil: 6, traits: ['Determined', 'Proud'], dynasty: 'Salian' },
+    heir: { name: 'Conrad', age: 15, adm: 4, dip: 4, mil: 5, traits: ['Loyal'], dynasty: 'Salian' },
+    desc: 'A patchwork of powerful duchies and imperial cities in the middle of the continent.',
+  },
+  {
+    id: 'italia', name: 'Italia', short: 'Italia', color: '#9a5d9e', color2: '#5c3460', capital: 'italia_rome',
+    government: 'feudal_monarchy', culture: 'Italian', religion: 'Catholic', personality: 'economic',
+    traits: ['skilled_merchants', 'cultural_centre'],
+    ruler: { name: 'Matilda', age: 30, adm: 6, dip: 6, mil: 4, traits: ['Diplomatic', 'Pious'], dynasty: 'Canossa' },
+    heir: { name: 'Frederick', age: 11, adm: 5, dip: 4, mil: 4, traits: ['Curious'], dynasty: 'Canossa' },
+    desc: 'Maritime republics and old cities, wealthy from Mediterranean trade and banking.',
+  },
+  {
+    id: 'byzantium', name: 'Byzantium', short: 'Byzantium', color: '#a34a64', color2: '#65283c', capital: 'byzantium_constantinople',
+    government: 'absolute_monarchy', culture: 'Greek', religion: 'Orthodox', personality: 'traditionalist',
+    traits: ['ancient_dynasty', 'royal_administration'],
+    ruler: { name: 'Alexios I', age: 40, adm: 6, dip: 6, mil: 6, traits: ['Shrewd', 'Brave'], dynasty: 'Komnenos' },
+    heir: { name: 'John', age: 17, adm: 5, dip: 5, mil: 5, traits: ['Steady'], dynasty: 'Komnenos' },
+    desc: 'The heir of the old empire, guarding the straits with gold, walls and trained soldiers.',
+  },
+  {
+    id: 'scandinavia', name: 'Scandinavia', short: 'Scandinavia', color: '#4c9a96', color2: '#285c59', capital: 'scandinavia_oslo',
+    government: 'tribal_confederation', culture: 'Norse', religion: 'Old Faith', personality: 'naval',
+    traits: ['maritime_tradition', 'mountain_defenders'],
+    ruler: { name: 'Olaf III', age: 33, adm: 4, dip: 4, mil: 6, traits: ['Bold', 'Seafarer'], dynasty: 'Hardrada' },
+    heir: { name: 'Magnus', age: 13, adm: 4, dip: 4, mil: 5, traits: ['Restless'], dynasty: 'Hardrada' },
+    desc: 'Fjord kingdoms of sailors and mountain clans, looking to the western and eastern seas.',
+  },
+  {
+    id: 'rus', name: 'Rus', short: 'Rus', color: '#c17c42', color2: '#7a4a22', capital: 'rus_kiev',
+    government: 'feudal_monarchy', culture: 'Slavic', religion: 'Orthodox', personality: 'opportunistic',
+    traits: ['frontier_kingdom', 'religious_authority'],
+    ruler: { name: 'Vsevolod I', age: 37, adm: 5, dip: 4, mil: 5, traits: ['Patient', 'Pious'], dynasty: 'Rurik' },
+    heir: { name: 'Vladimir', age: 14, adm: 5, dip: 5, mil: 5, traits: ['Ambitious'], dynasty: 'Rurik' },
+    desc: 'Vast river lands and forest principalities, rich in timber, furs and old trade routes.',
+  },
+];
+
+// Eight provinces per realm (capital first). Coordinates are longitude / latitude seeds.
+export const GS_PROVINCE_SEEDS = [
+  // Iberia
+  { id: 'iberia_toledo', country: 'iberia', name: 'Toledo', lon: -4.0, lat: 39.9, terrain: 'hills', resource: 'grain', capital: true },
+  { id: 'iberia_lisboa', country: 'iberia', name: 'Lisboa', lon: -9.1, lat: 38.7, terrain: 'coast', resource: 'fish' },
+  { id: 'iberia_porto', country: 'iberia', name: 'Porto', lon: -8.4, lat: 41.2, terrain: 'coast', resource: 'salt' },
+  { id: 'iberia_leon', country: 'iberia', name: 'Leon', lon: -6.0, lat: 42.6, terrain: 'plains', resource: 'grain' },
+  { id: 'iberia_sevilla', country: 'iberia', name: 'Sevilla', lon: -5.9, lat: 37.4, terrain: 'plains', resource: 'grain' },
+  { id: 'iberia_granada', country: 'iberia', name: 'Granada', lon: -3.6, lat: 37.2, terrain: 'mountains', resource: 'stone' },
+  { id: 'iberia_zaragoza', country: 'iberia', name: 'Zaragoza', lon: -0.9, lat: 41.6, terrain: 'hills', resource: 'horses' },
+  { id: 'iberia_barcelona', country: 'iberia', name: 'Barcelona', lon: 2.1, lat: 41.4, terrain: 'coast', resource: 'cloth' },
+  // Francia
+  { id: 'francia_paris', country: 'francia', name: 'Paris', lon: 2.3, lat: 48.9, terrain: 'plains', resource: 'grain', capital: true },
+  { id: 'francia_rouen', country: 'francia', name: 'Rouen', lon: 1.1, lat: 49.4, terrain: 'coast', resource: 'cloth' },
+  { id: 'francia_rennes', country: 'francia', name: 'Rennes', lon: -1.7, lat: 48.1, terrain: 'coast', resource: 'fish' },
+  { id: 'francia_bordeaux', country: 'francia', name: 'Bordeaux', lon: -0.6, lat: 44.8, terrain: 'coast', resource: 'luxury' },
+  { id: 'francia_lyon', country: 'francia', name: 'Lyon', lon: 4.8, lat: 45.8, terrain: 'hills', resource: 'cloth' },
+  { id: 'francia_toulouse', country: 'francia', name: 'Toulouse', lon: 1.4, lat: 43.6, terrain: 'plains', resource: 'grain' },
+  { id: 'francia_marseille', country: 'francia', name: 'Marseille', lon: 5.4, lat: 43.3, terrain: 'coast', resource: 'salt' },
+  { id: 'francia_tours', country: 'francia', name: 'Tours', lon: 0.7, lat: 47.4, terrain: 'forest', resource: 'timber' },
+  // Britannia
+  { id: 'britannia_london', country: 'britannia', name: 'London', lon: -0.1, lat: 51.5, terrain: 'plains', resource: 'cloth', capital: true },
+  { id: 'britannia_canterbury', country: 'britannia', name: 'Canterbury', lon: 1.1, lat: 51.3, terrain: 'coast', resource: 'grain' },
+  { id: 'britannia_york', country: 'britannia', name: 'York', lon: -1.1, lat: 53.95, terrain: 'hills', resource: 'iron' },
+  { id: 'britannia_winchester', country: 'britannia', name: 'Winchester', lon: -1.3, lat: 51.06, terrain: 'forest', resource: 'timber' },
+  { id: 'britannia_cardiff', country: 'britannia', name: 'Cardiff', lon: -3.2, lat: 51.5, terrain: 'mountains', resource: 'stone' },
+  { id: 'britannia_edinburgh', country: 'britannia', name: 'Edinburgh', lon: -3.2, lat: 55.95, terrain: 'hills', resource: 'horses' },
+  { id: 'britannia_dublin', country: 'britannia', name: 'Dublin', lon: -6.26, lat: 53.35, terrain: 'coast', resource: 'fish' },
+  { id: 'britannia_galway', country: 'britannia', name: 'Galway', lon: -9.05, lat: 53.27, terrain: 'plains', resource: 'grain' },
+  // Germania
+  { id: 'germania_mainz', country: 'germania', name: 'Mainz', lon: 8.27, lat: 50.0, terrain: 'plains', resource: 'grain', capital: true },
+  { id: 'germania_koln', country: 'germania', name: 'Koln', lon: 6.95, lat: 50.94, terrain: 'hills', resource: 'iron' },
+  { id: 'germania_aachen', country: 'germania', name: 'Aachen', lon: 6.08, lat: 50.78, terrain: 'forest', resource: 'timber' },
+  { id: 'germania_hamburg', country: 'germania', name: 'Hamburg', lon: 10.0, lat: 53.55, terrain: 'coast', resource: 'salt' },
+  { id: 'germania_bremen', country: 'germania', name: 'Bremen', lon: 8.8, lat: 53.07, terrain: 'coast', resource: 'fish' },
+  { id: 'germania_berlin', country: 'germania', name: 'Berlin', lon: 13.4, lat: 52.52, terrain: 'forest', resource: 'timber' },
+  { id: 'germania_munich', country: 'germania', name: 'Munich', lon: 11.58, lat: 48.14, terrain: 'hills', resource: 'grain' },
+  { id: 'germania_prague', country: 'germania', name: 'Prague', lon: 14.42, lat: 50.08, terrain: 'mountains', resource: 'stone' },
+  // Italia
+  { id: 'italia_rome', country: 'italia', name: 'Rome', lon: 12.5, lat: 41.9, terrain: 'hills', resource: 'grain', capital: true },
+  { id: 'italia_milan', country: 'italia', name: 'Milan', lon: 9.19, lat: 45.46, terrain: 'plains', resource: 'cloth' },
+  { id: 'italia_venice', country: 'italia', name: 'Venice', lon: 12.33, lat: 45.44, terrain: 'coast', resource: 'salt' },
+  { id: 'italia_florence', country: 'italia', name: 'Florence', lon: 11.25, lat: 43.77, terrain: 'hills', resource: 'luxury' },
+  { id: 'italia_naples', country: 'italia', name: 'Naples', lon: 14.27, lat: 40.85, terrain: 'coast', resource: 'grain' },
+  { id: 'italia_palermo', country: 'italia', name: 'Palermo', lon: 13.36, lat: 38.12, terrain: 'coast', resource: 'grain' },
+  { id: 'italia_genoa', country: 'italia', name: 'Genoa', lon: 8.93, lat: 44.41, terrain: 'coast', resource: 'fish' },
+  { id: 'italia_bologna', country: 'italia', name: 'Bologna', lon: 11.34, lat: 44.49, terrain: 'plains', resource: 'tools' },
+  // Byzantium
+  { id: 'byzantium_constantinople', country: 'byzantium', name: 'Constantinople', lon: 28.98, lat: 41.01, terrain: 'coast', resource: 'luxury', capital: true },
+  { id: 'byzantium_adrianople', country: 'byzantium', name: 'Adrianople', lon: 26.56, lat: 41.68, terrain: 'plains', resource: 'grain' },
+  { id: 'byzantium_thessaloniki', country: 'byzantium', name: 'Thessaloniki', lon: 22.94, lat: 40.64, terrain: 'coast', resource: 'cloth' },
+  { id: 'byzantium_athens', country: 'byzantium', name: 'Athens', lon: 23.73, lat: 37.98, terrain: 'coast', resource: 'salt' },
+  { id: 'byzantium_nicaea', country: 'byzantium', name: 'Nicaea', lon: 29.72, lat: 40.43, terrain: 'hills', resource: 'iron' },
+  { id: 'byzantium_smyrna', country: 'byzantium', name: 'Smyrna', lon: 27.14, lat: 38.42, terrain: 'coast', resource: 'grain' },
+  { id: 'byzantium_trebizond', country: 'byzantium', name: 'Trebizond', lon: 39.72, lat: 41.0, terrain: 'mountains', resource: 'luxury' },
+  { id: 'byzantium_antioch', country: 'byzantium', name: 'Antioch', lon: 36.16, lat: 36.2, terrain: 'coast', resource: 'grain' },
+  // Scandinavia
+  { id: 'scandinavia_oslo', country: 'scandinavia', name: 'Oslo', lon: 10.75, lat: 59.91, terrain: 'forest', resource: 'timber', capital: true },
+  { id: 'scandinavia_bergen', country: 'scandinavia', name: 'Bergen', lon: 5.32, lat: 60.39, terrain: 'coast', resource: 'fish' },
+  { id: 'scandinavia_stockholm', country: 'scandinavia', name: 'Stockholm', lon: 18.07, lat: 59.33, terrain: 'coast', resource: 'iron' },
+  { id: 'scandinavia_uppsala', country: 'scandinavia', name: 'Uppsala', lon: 17.64, lat: 59.86, terrain: 'forest', resource: 'timber' },
+  { id: 'scandinavia_copenhagen', country: 'scandinavia', name: 'Copenhagen', lon: 12.57, lat: 55.68, terrain: 'coast', resource: 'fish' },
+  { id: 'scandinavia_aarhus', country: 'scandinavia', name: 'Aarhus', lon: 10.2, lat: 56.15, terrain: 'plains', resource: 'grain' },
+  { id: 'scandinavia_trondheim', country: 'scandinavia', name: 'Trondheim', lon: 10.4, lat: 63.43, terrain: 'mountains', resource: 'stone' },
+  { id: 'scandinavia_gothenburg', country: 'scandinavia', name: 'Gothenburg', lon: 11.97, lat: 57.71, terrain: 'hills', resource: 'horses' },
+  // Rus
+  { id: 'rus_kiev', country: 'rus', name: 'Kiev', lon: 30.52, lat: 50.45, terrain: 'plains', resource: 'grain', capital: true },
+  { id: 'rus_novgorod', country: 'rus', name: 'Novgorod', lon: 31.27, lat: 58.52, terrain: 'forest', resource: 'timber' },
+  { id: 'rus_pskov', country: 'rus', name: 'Pskov', lon: 28.33, lat: 57.82, terrain: 'forest', resource: 'timber' },
+  { id: 'rus_smolensk', country: 'rus', name: 'Smolensk', lon: 32.05, lat: 54.78, terrain: 'forest', resource: 'timber' },
+  { id: 'rus_moscow', country: 'rus', name: 'Moscow', lon: 37.62, lat: 55.75, terrain: 'plains', resource: 'grain' },
+  { id: 'rus_tver', country: 'rus', name: 'Tver', lon: 35.9, lat: 56.86, terrain: 'forest', resource: 'horses' },
+  { id: 'rus_vladimir', country: 'rus', name: 'Vladimir', lon: 40.4, lat: 56.13, terrain: 'plains', resource: 'iron' },
+  { id: 'rus_ryazan', country: 'rus', name: 'Ryazan', lon: 39.74, lat: 54.63, terrain: 'forest', resource: 'luxury' },
+];
+export const GS_COUNTRY_BY_ID = Object.fromEntries(GS_COUNTRIES.map(c => [c.id, c]));
+export const GS_PROVINCE_BY_ID = Object.fromEntries(GS_PROVINCE_SEEDS.map(p => [p.id, p]));
+
+// Province seed name pools used to generate rulers, heirs, generals and advisors deterministically.
+export const GS_NAMES = {
+  iberia: { male: ['Sancho', 'Garcia', 'Fernando', 'Ramiro', 'Pedro', 'Diego'], female: ['Elvira', 'Sancha', 'Teresa', 'Jimena'], dynasties: ['Jimena', 'Navarra', 'Burgos'] },
+  francia: { male: ['Hugh', 'Robert', 'Henry', 'Charles', 'Louis', 'Philip'], female: ['Adela', 'Constance', 'Isabella', 'Matilda'], dynasties: ['Capet', 'Valois', 'Artois'] },
+  britannia: { male: ['Richard', 'Robert', 'William', 'Edmund', 'Harold', 'Edward'], female: ['Eleanor', 'Adeliza', 'Maud', 'Alice'], dynasties: ['Normandy', 'Plantagenet', 'Wessex'] },
+  germania: { male: ['Otto', 'Conrad', 'Frederick', 'Henry', 'Rudolf', 'Lothair'], female: ['Agnes', 'Bertha', 'Gisela', 'Judith'], dynasties: ['Salian', 'Hohenstaufen', 'Welf'] },
+  italia: { male: ['Enrico', 'Lothair', 'Berengar', 'Adalbert', 'Roger', 'Boniface'], female: ['Beatrice', 'Adelaide', 'Constance', 'Alberada'], dynasties: ['Canossa', 'Hauteville', 'Este'] },
+  byzantium: { male: ['John', 'Manuel', 'Isaac', 'Andronikos', 'Constantine', 'Theodore'], female: ['Anna', 'Eudokia', 'Zoe', 'Irene'], dynasties: ['Komnenos', 'Doukas', 'Palaiologos'] },
+  scandinavia: { male: ['Sverre', 'Erik', 'Hakon', 'Sigurd', 'Harald', 'Knut'], female: ['Ingrid', 'Astrid', 'Sigrid', 'Ragnhild'], dynasties: ['Hardrada', 'Yngling', 'Estridsen'] },
+  rus: { male: ['Igor', 'Sviatoslav', 'Yaroslav', 'Mstislav', 'Oleg', 'Boris'], female: ['Olga', 'Maria', 'Eupraxia', 'Anna'], dynasties: ['Rurik', 'Olgovich', 'Monomakh'] },
+};

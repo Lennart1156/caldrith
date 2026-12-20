@@ -201,6 +201,11 @@ for (const c of EUROPE_COUNTRIES) {
   for (const p of c.poly) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
   c.bbox = [x0, y0, x1, y1];
 }
+// Land mask of the hand-drawn Europe map (mainland, islands and North Africa), used by the Grand Strategy map.
+export function europeLandAt(lon, lat) {
+  for (const poly of EUROPE_POLYGONS) if (pointInPoly(lon, lat, poly)) return true;
+  return false;
+}
 // Country index at a longitude / latitude, or -1 for neutral land.
 export function europeCountryAt(lon, lat) {
   for (let i = 0; i < EUROPE_COUNTRIES.length; i++) {

@@ -1,25 +1,30 @@
 {
   "name": "caldrith",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
-  "description": "Caldrith: The Ages of Civilization — an original browser real-time strategy game",
+  "description": "Caldrith: The Ages of Civilization — a browser real-time strategy game with a Grand Strategy mode (2D and 3D Beta)",
   "license": "MIT",
-  "homepage": "https://lennart1156.github.io/ember-crown/",
+  "homepage": "https://lennart1156.github.io/caldrith/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Lennart1156/ember-crown.git"
+    "url": "https://github.com/Lennart1156/caldrith.git"
   },
   "keywords": [
     "rts",
+    "grand-strategy",
     "strategy-game",
     "browser-game",
     "canvas",
+    "webgl2",
     "vanilla-javascript"
   ],
   "scripts": {
     "start": "node tools/server.mjs",
     "test": "node tools/simtest.mjs",
+    "test:gs": "node tools/gstest.mjs",
+    "gstest": "node tools/gstest.mjs",
+    "balance": "node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify",
     "langcheck": "node tools/langcheck.mjs"
   }
 }

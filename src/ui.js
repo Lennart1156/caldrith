@@ -111,6 +111,11 @@ export class UI {
         <div class="tag">${BRAND_SUBTITLE}</div>
         <div class="genre">${t('Real-Time Strategy')}</div>
       </div>
+      <div class="gs-entry-row">
+        <button class="gs-entry-btn active" data-act="classic-rts"><span class="ge-badge">RTS</span><span><b>${t('Classic RTS')}</b><small>${t('The original real-time strategy game')}</small></span></button>
+        <button class="gs-entry-btn" data-act="gs-2d"><span class="ge-badge">2D</span><span><b>${t('Grand Strategy – 2D')}</b><small>${t('Govern a kingdom on a living political map')}</small></span></button>
+        <button class="gs-entry-btn beta" data-act="gs-3d"><span class="ge-badge">3D</span><span><b>${t('Grand Strategy – 3D BETA')}</b><small>${t('The same world in a WebGL2 presentation')}</small></span></button>
+      </div>
       <div class="menu-grid">
         <button class="menu-btn primary" data-act="menu-single"><span class="mi">${ic('menu_single')}</span><span>${t('Single Player')}<span class="ms">${t('Play against computer opponents')}</span></span></button>
         <button class="menu-btn" data-act="menu-multi"><span class="mi">${ic('menu_multi')}</span><span>${t('Multiplayer')}<span class="ms">${t('Host or join a match')}</span></span></button>
@@ -992,6 +997,9 @@ export class UI {
     const a = this.app, m = a.main;
     switch (act) {
       // ---- main menu
+      case 'classic-rts': this.toast(t('Classic RTS is active.')); break;
+      case 'gs-2d': window.location.href = 'strategy.html'; break;
+      case 'gs-3d': window.location.href = 'strategy.html?mode=3d'; break;
       case 'menu-single': case 'menu-skirmish': this.showSetup(act === 'menu-skirmish' ? 'skirmish' : 'single'); break;
       case 'menu-multi': this.showMultiplayer(); break;
       case 'menu-campaign': this.showCampaign(); break;

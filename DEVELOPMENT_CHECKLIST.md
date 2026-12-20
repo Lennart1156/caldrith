@@ -35,9 +35,9 @@ node --check src/*.js        # syntax check
 - Advanced rally points (Test 10) and multiplayer rally/army sync (Test 11): set/change/remove, ownership and validation, Town Center villagers auto-gathering, infantry with move/guard/defend/army rallies, independent rallies on several buildings producing at once, save/load persistence and production after load, dock warships sailing to a naval rally, unreachable deep-sea destinations warning and staying on land, and guest commands through the host `g.act` path plus host snapshots.
 - Road-aware pathfinding (Test 12): weighted A* cost grid with terrain, unit-class modifiers, own-road bonus, blocked terrain and water grids, cached grids and real road rebuilds, direct vs longer road routes in simulated travel time, absurd detours and foreign roads, mixed-terrain routes, closed/open diplomatic borders, new/destroyed roads, hysteresis and repeated world updates, large-map routes and determinism, formations, villager gathering trips and AI attack-moves.
 
-`tools/langcheck.mjs` verifies that every English text used with `t()` (and every name, description, tech, campaign text and personality in the data files) has a non-empty German and Polish translation with the same `{placeholders}`. Last run: 939 keys, 0 missing in both languages.
+`tools/langcheck.mjs` verifies that every English text used with `t()` (and every name, description, tech, campaign text, Grand Strategy data string, command error reason and personality in the code and data files) has a non-empty German and Polish translation with the same `{placeholders}`. Current run: **2,100 keys** total (Classic RTS + Grand Strategy), 0 missing in both languages, 0 placeholder mismatches; 3 optional unused fallback keys are reported but allowed.
 
-Last full run: 2026-12-20, **all checks passed** (`simtest`: 245 checks; `langcheck`: 939 keys in German and Polish; `balance`: 57 matches, determinism PASS, report in `BALANCE_REPORT.md`).
+Last full run: 2026-12-20, **all checks passed** (`simtest`: 245 checks, exit 0; `gstest`: 152 checks passed / 0 failed, exit 0; `langcheck`: 2,100 keys, PASS; `balance`: 57 matches, determinism PASS, 273.0 s, exit 0, report in `BALANCE_REPORT.md`; `node --check` on all source and tool modules: clean).
 
 ---
 
@@ -260,4 +260,80 @@ AI matrix results (last run, 8 matches, 64-tile maps, 42-minute cap, all ended b
 - Every phase must leave the game playable and `node tools/simtest.mjs` passing.
 - New player-visible text goes through `t('...')` in the source files (or into `src/config.js` / `src/campaign.js` data). Add the German and Polish text to `src/lang/de.js` and `src/lang/pl.js`, then run `node tools/langcheck.mjs --emit` and `node tools/langcheck.mjs`.
 - Only report behaviour that was seen in a test or in the browser.
-- Publishing: the repo is <https://github.com/Lennart1156/ember-crown> and GitHub Pages serves the root of `main` at <https://lennart1156.github.io/ember-crown/>. `index.html` + `landing.css` = landing page, `game.html` = game, curated images in `assets/site/` (raw `shots/` stays local). After every prompt that changes the project, commit and push to `main` so the repository and the live page stay current.
+- Publishing: the repo is <https://github.com/Lennart1156/caldrith> and GitHub Pages serves the root of `main` at <https://lennart1156.github.io/caldrith/>. `index.html` + `landing.css` = landing page, `game.html` = Classic RTS, `strategy.html` = Grand Strategy (2D and 3D Beta), curated images in `assets/site/` (raw `shots/` stays local). After every prompt that changes the project, commit and push to `main` so the repository and the live page stay current.
+- Grand Strategy rules: keep the simulation in `src/grandstrategy/*` free of DOM access; route player and AI actions through validated commands/helpers; never read or write Classic RTS save keys (`ec_*`) from Grand Strategy; keep 2D and 3D on the same state and saves; after changing visible GS text run `node tools/langcheck.mjs --emit` and `node tools/langcheck.mjs`; run `node tools/gstest.mjs` as well as the Classic RTS checks.
+
+---
+
+## 16. Grand Strategy (v1.3.0)
+
+Menu entries: **Classic RTS** (unchanged `game.html`), **Grand Strategy – 2D** and **Grand Strategy – 3D BETA** (`strategy.html`, `?mode=3d`).
+
+### 16.1 World, data and simulation
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| 8 realms (Iberia, Francia, Britannia, Germania, Italia, Byzantium, Scandinavia, Rus) with rulers, heirs, dynasties, cultures, religions, governments, traits | Done | Verified (`gstest`; browser start screen and 2D map labels) |
+| 64 provinces (8 per realm) grown over a 160×100 raster of the Classic RTS Europe land function, with polygons, adjacency, coasts, islands and sea crossings | Done | Verified (`gstest` world map checks, `validateWorld`; browser map and 3D mesh) |
+| Target 80–120 provinces | Partial | 64 implemented; 80–120 open (see §16.5) |
+| 11 scenarios, world seed, Observer Mode, start screen with 8 country cards and URL auto-start | Done | Verified (`gstest` world/AI runs; browser start screen, load modal and auto-start) |
+| Authoritative `dispatchCommand(playerId, command)` validating ownership, permissions, costs, queues, targets, treaties and peace terms | Done | Verified (`gstest`: invalid commands rejected without changing state; commands used through the suite) |
+| Daily/monthly/yearly scheduler: construction, research/focus, military, collapse, AI, budget, politics, ruler lifecycle, war scores, yearly stats and victory | Done | Verified (`gstest` economy/politics/military/long simulations; browser live date, budget and events) |
+| Deterministic seeded RNG/hash world and AI | Done | Verified (`gstest` deterministic repeats; long simulations) |
+| Collapse: fully occupied realm with no army for 365 days collapses; cleanup of defeated realms | Done | Verified (`gstest` collapse/peace checks and long AI runs) |
+| Victory achievements and `checkVictory` | Partial | Runs in long simulations; thresholds in `simulation.js` are not fully aligned with the descriptive text in `GS_VICTORIES`; no dedicated per-condition victory test |
+| 9 resources, dynamic market, 12 province buildings, construction queue/cancel/priority, direct development | Done | Verified (`gstest` economy and construction checks; browser farm build completed) |
+| 6 estates, 8 governments, 12 law categories × 3 options, cultural/religious policies, 10 traits, 8 advisor roles, 24 technologies, 25 national focuses, 10 decisions, 12 events, rulers/heirs/succession | Done | Verified (`gstest` politics checks; browser law change and event modal choices) |
+| Diplomacy: relations, trust, non-aggression pacts, trade agreements, alliances, military access, royal marriages, guarantees, vassals, war declarations, peace conferences, truces, war exhaustion | Done | Verified (`gstest` diplomacy checks including invalid peace terms rejected; browser war declaration and save metadata with active wars) |
+| Military: 7 army templates, recruitment/disband, generals, movement, battles, occupation (separate from ownership), frontlines, attrition/supply; fleets, admirals, sea crossings | Done | Verified (`gstest` military checks, long wars and peace transfers); some mechanics only headless, not all clicked through in browser |
+| Intelligence (network/counter, invest), notifications, history log, yearly statistics, rankings | Done | Verified (`gstest` panels/commands; browser intelligence panel button exists) |
+
+### 16.2 Interface and localisation
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| 2D political map canvas with province fills, borders, occupation stripes, markers, labels, selection/hover, search, minimap, pan/zoom and 21 map modes with legends | Done | Verified (`gstest` map modes/legends/build styles; browser desktop 1400×900 and mobile 384 px screenshots, province click, pan/WASD bindings) |
+| 20 realm panels + province inspector (terrain, weather, population, culture, religion, development, income, supply, neighbours, forces, buildings, develop, inspect realm) | Done | Verified (`gstest` all panels + province panel; browser province inspector, construction, research, diplomacy) |
+| Topbar live values, pause/speed 1–5, event modal auto-pause and choices, saves modal, settings, help, notifications, toasts | Done | Verified (browser: pause/speed, event choices, save slot 1, load from start screen, Escape close, language switch) |
+| Separate saves `gs_save_1..6`, `gs_save_auto`, `gs_save_quick`, settings `gs_settings`; schema migration, corrupt-save reporting, 2D/3D shared saves; Classic RTS `ec_*` untouched | Done | Verified (`gstest` save/load/migration/shared state; browser save wrote `gs_save_1`, autosave existed, 2D save loaded in 3D, no `ec_*` overwrite observed) |
+| Classic RTS menu mode row and untouched Classic RTS | Done | Verified (browser `game.html` shows three mode entries and original menu; Classic RTS `simtest` 245 checks PASS, `balance` 57 matches PASS; `game.html` canvas loads) |
+| Every new visible string uses `t()`; English, Deutsch, Polski with matching placeholders | Done | Verified (`langcheck`: 2,100 keys, 0 missing, 0 placeholder mismatches; browser live DE/PL switch updates topbar, settings and html lang) |
+| DE/PL proofreading by a native speaker | Partial | Machine coverage verified; professional proofreading not done |
+| Responsive/mobile layout, UI scale, text size, colourblind palette | Done | Partial verification: 384 px mobile layout screenshot inspected; colourblind palette and scale sliders exist and are unit-tested via styles; not all mobile interactions clicked through |
+
+### 16.3 3D Beta
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| Real WebGL2 renderer over shared state: terrain mesh, animated water, borders, highlight, markers, routes, label overlay, orbit/pan/zoom camera, debug stats | Done | Verified (`gstest` 3D helpers; browser WebGL2 context, 15,040 triangles, 6 draw calls, 76 labels, ~30 FPS in headless Chromium at 1400×900, screenshot reviewed) |
+| GPU province picking and read-only behaviour towards state | Done | Verified (browser click selected Sevilla in 3D; `gstest` picking round-trip; renderer has no command path) |
+| 2D ↔ 3D toggle keeps state, date, treasury and selection; loading a 2D save in 3D stays in 3D | Done | Verified (browser: date unchanged after toggle; 3D loaded slot 1 and stayed `gs-mode-3d` at 17 May 1067, no errors) |
+| WebGL2 missing or init failure → clear fallback, simulation continues in 2D, Return to 2D works, saves unaffected | Done | Verified (browser with `getContext('webgl*')` returning null: fallback shown, Return to 2D hid it, 2D map drawn, date advanced, no errors) |
+| Quality presets Low/Medium/High, water quality, effects, render distance, label density, resolution scale, route toggle | Done | Medium verified in browser; Low/High and sliders not individually exercised |
+| Shadow maps | Open | HUD "Shadows" checkbox disabled and marked as planned |
+| Terrain visual polish (coast transitions, richer relief, label decluttering, collapsible HUD) | Partial | Coloured relief verified after colour parser and smoothing fixes; HUD overlap and label clutter are known issues |
+| Touch gestures in 3D and real-device performance | Partial | Code exists; not tested in browser/device |
+
+### 16.4 Tests run (final pass, 2026-12-20)
+
+- `node --check` on all `src/*.js`, `src/grandstrategy/*.js`, `src/renderer3d/*.js`, `tools/*.mjs`: no syntax failures.
+- `node tools/gstest.mjs`: **152 passed, 0 failed**, exit 0. Long simulations: 25-year two-country 25,155 ms; 12-year observer 10,551 ms; 15-year eight-country observer 13,015 ms.
+- `node tools/langcheck.mjs`: 2,100 keys, both languages 0 missing, 0 placeholder mismatches, PASS.
+- `node tools/simtest.mjs`: 245 PASS lines, ALL CHECKS PASSED, exit 0.
+- `node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify`: 57 matches, determinism PASS, 273.0 s, exit 0, report rewritten.
+- Browser (Cloud preview Chromium, 1400×900, plus 384 px 2D mobile screenshot): 2D start, pause/speed, province click, farm build, research, 3 event modals, law change, war declaration, save slot 1, Escape close, start screen, save modal and loading slot 1, language switch DE/PL, Classic menu with 3 mode entries, 3D Beta startup through `?mode=3d`, WebGL2 rendering, province picking, orbit/zoom/reset, 2D ↔ 3D toggle, 2D save loaded in 3D, WebGL2-disabled fallback and return to 2D. No page errors were captured in those runs.
+- Not run: dedicated mobile 3D/touch tests, all 21 map modes clicked in browser, every panel button clicked in browser, native-speaker proofreading, multi-seed Grand Strategy balance matrix, save export/import UI, and 3D low/high preset visual checks.
+
+### 16.5 Open items and next steps
+
+1. Grow the world from 64 toward the 80–120 province target while keeping adjacency, sea crossings, AI travel times, saves and 3D mesh in step.
+2. Align every victory condition's descriptive text (`GS_VICTORIES`) with the exact thresholds in `simulation.js` and add dedicated tests for each condition.
+3. Add late-game gold sinks / diminishing returns for rich AI economies (Italia reached 5,941 gold after 15 years in the seed 2004 observer run) and review Germania's tight opening balance.
+4. Run a proper Grand Strategy multi-seed, all-country balance matrix and write the results alongside `GRAND_STRATEGY_BALANCE.md`.
+5. 3D Beta polish: optional shadow maps, label collision/decluttering, collapsible HUD, fit-Europe camera preset, touch gesture and real-device performance checks.
+6. Proofread German and Polish Grand Strategy text, especially generated event/advisor/tooltip text.
+7. Optional save export/import UI using existing `exportSave`/`importSave` helpers; multiplayer and cloud saves for Grand Strategy remain out of scope for 1.3.0.
+
+### 16.6 Document map
+
+[GRAND_STRATEGY_DESIGN.md](GRAND_STRATEGY_DESIGN.md) · [GRAND_STRATEGY_ARCHITECTURE.md](GRAND_STRATEGY_ARCHITECTURE.md) · [GRAND_STRATEGY_BALANCE.md](GRAND_STRATEGY_BALANCE.md) · [AI_DESIGN.md](AI_DESIGN.md) · [3D_BETA_STATUS.md](3D_BETA_STATUS.md)

@@ -54,17 +54,29 @@ function jsUnescape(s) {
   return s.replace(/\\(['"\\`])/g, '$1').replace(/\\n/g, '\n').replace(/\\t/g, '\t');
 }
 
+function jsFiles(dir, rel = '') {
+  const out = [];
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const full = path.join(dir, ent.name); const r = rel ? rel + '/' + ent.name : ent.name;
+    if (ent.isDirectory()) {
+      if (r === 'lang') continue; // translation dictionaries themselves are not scanned for keys
+      out.push(...jsFiles(full, r));
+    } else if (ent.name.endsWith('.js') && !/_test\.js$/.test(ent.name)) out.push({ full, rel: r });
+  }
+  return out;
+}
+
 export function extractKeys() {
   const keys = new Map(); // key -> first file
-  for (const f of fs.readdirSync(SRC).filter(x => x.endsWith('.js')).sort()) {
-    const text = fs.readFileSync(path.join(SRC, f), 'utf8');
-    const re = /(?:^|[^A-Za-z0-9_$.])(?:t|tr)\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g;
+  for (const { full, rel } of jsFiles(SRC)) {
+    const text = fs.readFileSync(full, 'utf8');
+    const re = /(?:^|[^A-Za-z0-9_$.])(?:t|tr)\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/g;
     let m;
     while ((m = re.exec(text))) {
-      const raw = m[1] != null ? m[1] : m[2];
-      const key = jsUnescape(raw);
+      const raw = m[1] != null ? m[1] : m[2] != null ? m[2] : m[3];
+      const key = jsUnescape(raw || '');
       if (!key || key.includes('${')) continue;
-      if (!keys.has(key)) keys.set(key, f);
+      if (!keys.has(key)) keys.set(key, rel);
     }
   }
   for (const k of DYNAMIC_KEYS) if (!keys.has(k)) keys.set(k, 'dynamic');
@@ -96,6 +108,55 @@ async function registryKeys() {
     fields(c, ['chapter', 'title', 'desc', 'intro', 'hint'], 'campaign');
     for (const o of c.objectives) add(o.text, 'campaign');
     for (const p of c.cfg.players) add(p.name, 'campaign');
+  }
+  // ---- Grand Strategy data dictionaries (names, descriptions, effects, help and UI labels)
+  try {
+    const gsC = await import('../src/grandstrategy/data_countries.js');
+    const gsP = await import('../src/grandstrategy/data_politics.js');
+    const gsW = await import('../src/grandstrategy/data_world.js');
+    const gsUI = await import('../src/grandstrategy/ui_panels.js');
+    const list = (arr, fs2, where) => { for (const x of arr || []) fields(x, fs2, where); };
+    const dict = (obj, fs2, where) => { for (const x of Object.values(obj || {})) if (x && typeof x === 'object') fields(x, fs2, where); };
+    list(gsC.GS_COUNTRIES, ['name', 'short', 'desc'], 'gs-countries');
+    for (const p of Object.values(gsW.GS_POLICIES || {})) list(p, ['name', 'desc'], 'gs-world');
+    list(gsC.GS_PROVINCE_SEEDS, ['name'], 'gs-countries');
+    for (const k of ['expansionist', 'diplomatic', 'defensive', 'economic', 'industrial', 'naval', 'isolationist', 'opportunistic', 'traditionalist', 'ambitious', 'balanced']) add(k, 'gs-ai');
+    list(gsP.GS_TECHS, ['name', 'branch', 'desc'], 'gs-politics');
+    dict(gsP.GS_GOVERNMENTS, ['name', 'desc'], 'gs-politics');
+    dict(gsP.GS_ESTATES, ['name', 'desc'], 'gs-politics');
+    for (const law of gsP.GS_LAWS || []) { fields(law, ['name', 'desc'], 'gs-politics'); list(law.options, ['name', 'desc'], 'gs-politics'); }
+    dict(gsP.GS_TRAITS, ['name', 'desc'], 'gs-politics');
+    list(gsP.GS_ADVISOR_ROLES, ['name', 'desc'], 'gs-politics');
+    for (const s of gsP.GS_ADVISOR_TRAITS || []) add(s, 'gs-politics');
+    list(gsP.GS_FOCUSES, ['name', 'category', 'desc'], 'gs-politics');
+    list(gsP.GS_DECISIONS, ['name', 'desc'], 'gs-politics');
+    for (const ev of gsP.GS_EVENTS || []) { fields(ev, ['category', 'title', 'desc'], 'gs-politics'); list(ev.choices, ['text'], 'gs-politics'); }
+    list(gsW.GS_RESOURCES, ['name'], 'gs-world');
+    dict(gsW.GS_TERRAINS, ['name'], 'gs-world');
+    list(gsW.GS_BUILDINGS, ['name', 'desc'], 'gs-world');
+    list(gsW.GS_TEMPLATES, ['name', 'desc'], 'gs-world');
+    dict(gsW.GS_CULTURES, ['name'], 'gs-world');
+    dict(gsW.GS_RELIGIONS, ['name'], 'gs-world');
+    list(gsW.GS_SCENARIOS, ['name', 'desc', 'objective'], 'gs-world');
+    list(gsW.GS_MAP_MODES, ['name', 'desc'], 'gs-world');
+    list(gsW.GS_VICTORIES, ['name', 'desc'], 'gs-world');
+    list(gsW.GS_HELP_TOPICS, ['title', 'text', 'body'], 'gs-world');
+    for (const s of [...(gsW.GS_GENERAL_TRAITS || []), ...(gsW.GS_ADMIRAL_TRAITS || [])]) add(s, 'gs-world');
+    for (const s of ['Snow', 'Cold', 'Fog', 'Rain', 'Clear', 'Drought', 'Heat', 'Storms', 'Winter', 'Spring', 'Summer', 'Autumn']) add(s, 'gs-weather');
+    list(gsUI.PANELS, ['name'], 'gs-ui');
+    for (const v of Object.values(gsUI.UI_KEYS?.statusLabels || {})) add(v, 'gs-ui');
+    for (const v of Object.values(gsUI.UI_KEYS?.effectLabels || {})) add(v, 'gs-ui');
+    for (const v of Object.values(gsUI.UI_KEYS?.costLabels || {})) add(v, 'gs-ui');
+    for (const v of gsUI.UI_KEYS?.extra || []) add(v, 'gs-ui');
+  } catch (e) { console.error('GS registry error: ' + e.message); }
+  // ---- Error / reason messages shown in toasts and panels (validated commands and rules)
+  const gsDir = path.join(SRC, 'grandstrategy');
+  for (const f of fs.readdirSync(gsDir).filter(x => x.endsWith('.js'))) {
+    const text = fs.readFileSync(path.join(gsDir, f), 'utf8');
+    const patterns = [/fail\(\s*'((?:[^'\\]|\\.)*)'/g, /fail\(\s*"((?:[^"\\]|\\.)*)"/g, /reason:\s*'((?:[^'\\]|\\.)*)'/g, /reason = '((?:[^'\\]|\\.)*)'/g];
+    for (const re of patterns) {
+      let m; while ((m = re.exec(text))) { const k = jsUnescape(m[1]); if (k && !k.includes('${')) add(k, 'gs-reasons'); }
+    }
   }
   return out;
 }

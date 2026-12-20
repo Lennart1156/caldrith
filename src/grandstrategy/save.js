@@ -1,0 +1,128 @@
+// Grand Strategy save system. Uses separate localStorage keys (gs_save_*) and never changes Classic RTS saves (ec_save_*).
+import { GS_SCHEMA, GS_GAME_VERSION, formatDate, dateKey, countryProvinces, clampNum, hashStr } from './state.js';
+import { GS_SCENARIO_BY_ID, GS_SCENARIOS } from './data_world.js';
+import { initializeState, rebuildDerived } from './simulation.js';
+
+export const GS_SAVE_PREFIX = 'gs_save_';
+export const GS_AUTOSAVE_SLOT = 'auto';
+export const GS_SAVE_SLOTS = [1, 2, 3, 4, 5, 6, 'auto', 'quick'];
+export const GS_SAVE_FORMAT = 'caldrith-grand-strategy';
+
+export function saveMeta(state) {
+  const player = state.playerId ? state.countries[state.playerId] : null;
+  const provs = player ? countryProvinces(state, player.id) : Object.values(state.provinces);
+  return {
+    format: GS_SAVE_FORMAT, schema: GS_SCHEMA, gameVersion: GS_GAME_VERSION, scenarioId: state.scenarioId,
+    scenarioName: GS_SCENARIO_BY_ID[state.scenarioId]?.name || state.scenarioId,
+    playerId: state.playerId, observer: !!state.observer, country: player ? player.name : 'Observer',
+    date: formatDate(state.date), dateKey: dateKey(state.date), year: state.date.year, dayCount: state.dayCount,
+    seed: state.seed, savedAt: new Date().toISOString(), provinces: provs.length, treasury: player ? Math.round(player.treasury) : 0,
+    difficulty: 'Standard',
+  };
+}
+
+export function serializeState(state) {
+  const meta = saveMeta(state);
+  return JSON.stringify({ meta, state });
+}
+
+export function migrateSave(raw) {
+  let data = raw;
+  if (typeof raw === 'string') data = JSON.parse(raw);
+  if (!data || typeof data !== 'object') throw new Error('Save data is not an object.');
+  if (!data.state) throw new Error('Save file does not contain Grand Strategy state.');
+  const state = data.state;
+  // Version migrations: schema 0 / unversioned early prototypes are upgraded field by field.
+  let schema = Number(data.meta?.schema ?? state.schema ?? 0);
+  if (schema > GS_SCHEMA) throw new Error('This save was made by a newer version of the game.');
+  if (schema < 1) {
+    state.construction = state.construction || [];
+    state.frontlines = state.frontlines || [];
+    state.battleReports = state.battleReports || [];
+    state.victory = state.victory || { achieved: false, winner: null, condition: null, continued: false };
+    for (const c of Object.values(state.countries || {})) {
+      c.construction = c.construction || [];
+      c.modifiers = c.modifiers || [];
+      c.focusDone = c.focusDone || [];
+      c.achievements = c.achievements || [];
+    }
+    schema = 1;
+  }
+  if (schema === 1) {
+    for (const p of Object.values(state.provinces || {})) {
+      if (p.port === undefined) p.port = (p.buildings?.port || 0) > 0;
+    }
+  }
+  state.schema = GS_SCHEMA;
+  state.gameVersion = GS_GAME_VERSION;
+  return { meta: { ...(data.meta || {}), schema: GS_SCHEMA }, state, fromSchema: Number(data.meta?.schema ?? 0) };
+}
+
+export function deserializeState(rawOrString) {
+  const migrated = migrateSave(rawOrString);
+  const state = initializeState(migrated.state);
+  // Recompute derived caches without trusting stored derived values.
+  state.schema = GS_SCHEMA;
+  rebuildDerived(state);
+  return state;
+}
+
+function storageOr(storage) {
+  if (storage) return storage;
+  if (typeof localStorage !== 'undefined') return localStorage;
+  return null;
+}
+export function saveToSlot(storage, slot, state) {
+  const st = storageOr(storage);
+  if (!st) return { ok: false, reason: 'No storage available.' };
+  try {
+    const key = GS_SAVE_PREFIX + slot;
+    const text = serializeState(initializeState(state));
+    st.setItem(key, text);
+    return { ok: true, slot, key, meta: saveMeta(state), bytes: text.length };
+  } catch (err) {
+    return { ok: false, reason: 'Could not save: ' + (err?.message || 'storage error') };
+  }
+}
+export function loadFromSlot(storage, slot) {
+  const st = storageOr(storage);
+  if (!st) return { ok: false, reason: 'No storage available.' };
+  try {
+    const text = st.getItem(GS_SAVE_PREFIX + slot);
+    if (!text) return { ok: false, reason: 'Save slot is empty.' };
+    const state = deserializeState(text);
+    return { ok: true, state, meta: saveMeta(state) };
+  } catch (err) {
+    return { ok: false, reason: 'Could not load save: ' + (err?.message || 'invalid data') };
+  }
+}
+export function deleteSlot(storage, slot) {
+  const st = storageOr(storage);
+  if (!st) return { ok: false, reason: 'No storage available.' };
+  st.removeItem(GS_SAVE_PREFIX + slot);
+  return { ok: true };
+}
+export function hasSave(storage, slot) {
+  const st = storageOr(storage);
+  return !!(st && st.getItem(GS_SAVE_PREFIX + slot));
+}
+export function listSaves(storage) {
+  const st = storageOr(storage);
+  const out = [];
+  if (!st) return out;
+  for (const slot of GS_SAVE_SLOTS) {
+    const text = st.getItem(GS_SAVE_PREFIX + slot);
+    if (!text) { out.push({ slot, empty: true }); continue; }
+    try {
+      const data = JSON.parse(text);
+      const meta = data.meta || {};
+      out.push({ slot, empty: false, ...meta, bytes: text.length });
+    } catch {
+      out.push({ slot, empty: false, corrupt: true });
+    }
+  }
+  return out;
+}
+export function exportSave(state) { return serializeState(initializeState(state)); }
+export function importSave(text) { return { ok: true, state: deserializeState(text) }; }
+export function rebuildWorldCache(state) { return initializeState(state); }

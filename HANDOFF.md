@@ -1,29 +1,34 @@
 # Caldrith: The Ages of Civilization — developer handoff
 
-Caldrith: The Ages of Civilization is a browser real-time strategy game written in
-plain JavaScript modules (Canvas 2D, Web Audio). No packages, no build step.
+Caldrith: The Ages of Civilization is a browser strategy game written in
+plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step.
 Made by Lennart1156 and Freebuff 🤞.
 
-- Repository: <https://github.com/Lennart1156/ember-crown>
-- Project page: <https://lennart1156.github.io/ember-crown/>
-- Play: <https://lennart1156.github.io/ember-crown/game.html>
+- Repository: <https://github.com/Lennart1156/caldrith>
+- Project page: <https://lennart1156.github.io/caldrith/>
+- Classic RTS: <https://lennart1156.github.io/caldrith/game.html>
+- Grand Strategy: `strategy.html` (`?mode=3d` for the 3D Beta)
 
 ## Run it
 
 ```
-node tools/server.mjs 3000      # http://localhost:3000  (landing page; press Play or open /game.html)
-node tools/simtest.mjs          # headless checks, about two to three minutes, 245 checks
-node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # full civilization balance study
-node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuilds tools/langkeys.json)
+node tools/server.mjs 3000      # http://localhost:3000  (landing page; /game.html or /strategy.html)
+node tools/simtest.mjs          # Classic RTS headless checks, 245 checks
+node tools/gstest.mjs           # Grand Strategy headless checks, 152 checks (~60–75 s)
+node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # Classic RTS civilization balance study
+node tools/langcheck.mjs        # German and Polish dictionaries, both modes (--emit rebuilds tools/langkeys.json)
 ```
 
 ## Repository layout
 
 - `index.html`, `landing.css`, `assets/site/` — project landing page (GitHub Pages home).
 - `assets/brand/` — Caldrith emblem (`caldrith-mark.svg`) and favicon (`favicon.svg`).
-- `game.html` — the game shell. It uses `style.css`, `src/` and `assets/` relative to the root.
-- `src/` — simulation, AI, renderer, terrain, UI, input, audio, language, network.
-- `tools/` — static server + WebSocket relay, simulation tests, balance study (`balance.mjs`), language check, icon generator.
+- `game.html` — the Classic RTS shell (unchanged rules and saves).
+- `strategy.html`, `strategy.css` — the Grand Strategy shell: 2D political map and 3D Beta stage.
+- `src/` — Classic RTS simulation, AI, renderer, terrain, UI, input, audio, language, network.
+- `src/grandstrategy/` — Grand Strategy data, world map, state, economy, politics, diplomacy, military, AI, commands, simulation, saves and 2D UI.
+- `src/renderer3d/` — WebGL2 3D Beta renderer: camera, shaders, terrain mesh, province layers, picking.
+- `tools/` — static server + WebSocket relay, simulation tests (`simtest.mjs`, `gstest.mjs`), balance study (`balance.mjs`), language check, icon generator.
 - `BALANCE_REPORT.md` — latest 57-match civilization balance report (win rates, unique units, economy, technologies, ages, adjustments).
 - `shots/` — local screenshots and test captures. **Not in git** (see `.gitignore`).
 
@@ -50,14 +55,22 @@ node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuild
 - Rally points on all six production buildings (Town Center, Barracks, Archery Range, Stable, Siege Workshop, Dock): move, gather, guard a building, defend a location or join an army; new units follow the rally order, unreachable destinations warn and fall back to the nearest reachable spot, markers and a rally panel show the state. Armies (`Form Army`, Armies column) gather soldiers; rally points and armies sync in multiplayer snapshots and save files.
 - Civilization balance system: per-player statistics for all eight civilizations, bonuses and starting resources active from match start, fixed trade route gold income, a deterministic 57-match study (`tools/balance.mjs`) and `BALANCE_REPORT.md`.
 - Multiplayer over BroadcastChannel (tabs) or WebSocket rooms in `tools/server.mjs`.
-- English, Deutsch, Polski (939 keys each, `langcheck` passes).
+- **Grand Strategy** (version 1.3.0): menu entries Classic RTS / Grand Strategy – 2D / Grand Strategy – 3D BETA; 64 provinces in 8 realms; 9 resources, 12 buildings, 24 technologies, 8 governments, 6 estates, 12 laws, 25 focuses, 10 decisions, 12 events; 20 realm panels; 21 map modes; diplomacy, peace conferences, armies, navies, sea crossings and occupation; AI for all 8 realms; separate `gs_save_*` saves shared between 2D and 3D; 11 scenarios; Observer Mode.
+- **3D Beta** (`src/renderer3d/`): real WebGL2 terrain mesh, animated water shader, borders, markers, routes, label overlay, orbit/pan/zoom camera and GPU picking over the same state, with a safe 2D fallback when WebGL2 is missing.
+- English, Deutsch, Polski (2,100 keys each, `langcheck` passes).
 - Landing page, README, MIT licence, credits.
+
+## Grand Strategy documents
+
+- `GRAND_STRATEGY_DESIGN.md`, `GRAND_STRATEGY_ARCHITECTURE.md`, `GRAND_STRATEGY_BALANCE.md`, `AI_DESIGN.md`, `3D_BETA_STATUS.md`.
+- `DEVELOPMENT_CHECKLIST.md` section 16 lists Grand Strategy status and open items.
 
 ## Open items
 
-See `DEVELOPMENT_CHECKLIST.md` section 14 (balance follow-up, campaign re-check,
-online match end-to-end, phone check, proofreading, army follow-up ideas,
-and the ranked ideas list). Current version: 1.2.0.
+See `DEVELOPMENT_CHECKLIST.md` section 14 (Classic RTS follow-ups) and section 16
+(Grand Strategy: grow the world from 64 toward 120 provinces, optional 3D shadows and
+richer terrain art, more balancing seeds, further UI polish, additional localisation
+proofreading). Current version: 1.3.0.
 
 ## Publishing rule
 

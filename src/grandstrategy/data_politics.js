@@ -1,0 +1,228 @@
+// Grand Strategy technologies, governments, laws, estates, focuses, decisions, traits and events.
+export const GS_TECHS = [
+  { id: 'three_field', name: 'Three-Field Rotation', branch: 'Agriculture', era: 1, cost: 120, days: 320, prereq: [], effects: { foodMult: 0.12 }, desc: 'Alternating crops restores the soil and raises harvests.' },
+  { id: 'heavy_plough', name: 'Heavy Plough', branch: 'Agriculture', era: 2, cost: 220, days: 540, prereq: ['three_field'], effects: { foodMult: 0.1, devDiscount: 0.1 }, desc: 'Iron ploughs open the heavy northern soils.' },
+  { id: 'stone_architecture', name: 'Stone Architecture', branch: 'Construction', era: 1, cost: 140, days: 320, prereq: [], effects: { buildSpeed: 0.12, fortMult: 0.1 }, desc: 'Masons raise stronger walls and quicker works.' },
+  { id: 'guild_masons', name: 'Guild of Masons', branch: 'Construction', era: 2, cost: 240, days: 540, prereq: ['stone_architecture'], effects: { buildSpeed: 0.15, supplyMult: 0.08 }, desc: 'Organised master builders shorten every project.' },
+  { id: 'chancery', name: 'Royal Chancery', branch: 'Administration', era: 1, cost: 130, days: 320, prereq: [], effects: { taxMult: 0.1, adminMult: 0.1 }, desc: 'Trained clerks keep royal records and collect dues.' },
+  { id: 'crown_audit', name: 'Crown Audit', branch: 'Administration', era: 2, cost: 260, days: 540, prereq: ['chancery'], effects: { taxMult: 0.12, corruptionDown: 0.08 }, desc: 'Regular audits reduce waste in the treasury.' },
+  { id: 'merchant_guilds', name: 'Merchant Guilds', branch: 'Trade', era: 1, cost: 130, days: 320, prereq: [], effects: { tradeMult: 0.12, taxMult: 0.05 }, desc: 'Chartered merchants open new markets.' },
+  { id: 'bill_of_exchange', name: 'Bills of Exchange', branch: 'Trade', era: 2, cost: 250, days: 540, prereq: ['merchant_guilds'], effects: { tradeMult: 0.15, goldUpkeepDown: 0.08 }, desc: 'Letters of credit move gold without carrying it.' },
+  { id: 'compass_and_charts', name: 'Compass and Sea Charts', branch: 'Navigation', era: 1, cost: 150, days: 320, prereq: [], effects: { navalCap: 0.15, tradeMult: 0.06 }, desc: 'Better charts make long voyages safer.' },
+  { id: 'carracks', name: 'Carracks', branch: 'Maritime', era: 2, cost: 270, days: 540, prereq: ['compass_and_charts'], effects: { navalCap: 0.25, armyDef: 0.05 }, desc: 'Deep-hulled ships carry troops and cargo across open sea.' },
+  { id: 'feudal_host', name: 'Feudal Host', branch: 'Military Organization', era: 1, cost: 130, days: 320, prereq: [], effects: { armyAtk: 0.08, orgMult: 0.06 }, desc: 'Clear obligations bring vassals to the banner faster.' },
+  { id: 'standing_companies', name: 'Standing Companies', branch: 'Military Organization', era: 2, cost: 260, days: 540, prereq: ['feudal_host'], effects: { armyAtk: 0.1, armyDef: 0.08, recruitment: 0.1 }, desc: 'Paid companies drill through every season.' },
+  { id: 'supply_trains', name: 'Supply Trains', branch: 'Logistics', era: 1, cost: 140, days: 320, prereq: [], effects: { supplyMult: 0.18, marchSpeed: 0.08 }, desc: 'Wagons and depots keep armies fed on the march.' },
+  { id: 'royal_roads', name: 'Royal Roads', branch: 'Logistics', era: 2, cost: 250, days: 540, prereq: ['supply_trains'], effects: { supplyMult: 0.12, tradeMult: 0.08, marchSpeed: 0.08 }, desc: 'Paved highways tie the realm together.' },
+  { id: 'monastic_schools', name: 'Monastic Schools', branch: 'Education', era: 1, cost: 120, days: 320, prereq: [], effects: { researchMult: 0.1, stabilityBonus: 1 }, desc: 'Monasteries copy books and teach Latin.' },
+  { id: 'first_universities', name: 'First Universities', branch: 'Science', era: 2, cost: 250, days: 540, prereq: ['monastic_schools'], effects: { researchMult: 0.16, devDiscount: 0.08 }, desc: 'Masters and students gather in chartered towns.' },
+  { id: 'blast_forges', name: 'Blast Forges', branch: 'Metallurgy', era: 2, cost: 230, days: 540, prereq: [], effects: { armyAtk: 0.06, buildSpeed: 0.08, ironUp: 0.12 }, desc: 'Water-driven bellows pour stronger iron.' },
+  { id: 'royal_embassies', name: 'Royal Embassies', branch: 'Diplomacy', era: 1, cost: 130, days: 320, prereq: [], effects: { diploMult: 0.15, prestige: 5 }, desc: 'Permanent envoys speak for the crown abroad.' },
+  { id: 'law_of_nations', name: 'Law of Nations', branch: 'Diplomacy', era: 2, cost: 240, days: 540, prereq: ['royal_embassies'], effects: { diploMult: 0.12, stabilityBonus: 1 }, desc: 'Courts and treaties settle disputes before war.' },
+  { id: 'herbals', name: 'Herbal Medicine', branch: 'Medicine', era: 1, cost: 120, days: 320, prereq: [], effects: { popGrowth: 0.001, stabilityBonus: 1 }, desc: 'Simple remedies slow the spread of fevers.' },
+  { id: 'city_hospitals', name: 'City Hospitals', branch: 'Medicine', era: 2, cost: 240, days: 540, prereq: ['herbals'], effects: { popGrowth: 0.002, stabilityBonus: 1 }, desc: 'Hospitals protect town populations from plague.' },
+  { id: 'cathedral_building', name: 'Cathedral Building', branch: 'Architecture', era: 2, cost: 230, days: 540, prereq: ['stone_architecture'], effects: { prestigePerTurn: 0.2, stabilityBonus: 1, fortMult: 0.06 }, desc: 'Great churches stand as symbols of the realm.' },
+  { id: 'council_of_state', name: 'Council of State', branch: 'Government', era: 2, cost: 250, days: 540, prereq: ['chancery'], effects: { adminMult: 0.12, legitimacyPerTurn: 0.05 }, desc: 'A formal council shapes royal policy.' },
+  { id: 'codified_law', name: 'Codified Law', branch: 'Government', era: 2, cost: 260, days: 540, prereq: ['council_of_state'], effects: { stabilityBonus: 2, taxMult: 0.06 }, desc: 'Written law replaces local custom.' },
+];
+export const GS_TECH_BY_ID = Object.fromEntries(GS_TECHS.map(x => [x.id, x]));
+
+export const GS_GOVERNMENTS = {
+  absolute_monarchy: { name: 'Absolute Monarchy', desc: 'The crown rules directly through appointed officials.', mods: { tax: 0.05, stability: 0, admin: 0.12, recruit: 0, research: 0, diplo: 0, legitimacy: 2 } },
+  feudal_monarchy: { name: 'Feudal Monarchy', desc: 'Lords hold land in return for counsel and soldiers.', mods: { tax: -0.04, stability: 2, admin: -0.05, recruit: 0.08, research: 0, diplo: 0, legitimacy: 1 } },
+  constitutional_monarchy: { name: 'Constitutional Monarchy', desc: 'A charter shares power between crown and assembly.', mods: { tax: 0.02, stability: 3, admin: 0.08, recruit: 0, research: 0.08, diplo: 0.08, legitimacy: 0 } },
+  republic: { name: 'Republic', desc: 'Merchant and noble councils elect the head of state.', mods: { tax: 0.04, stability: 1, admin: 0.05, recruit: -0.04, research: 0.08, diplo: 0.06, legitimacy: -2 } },
+  oligarchy: { name: 'Oligarchy', desc: 'A few wealthy families control the state.', mods: { tax: 0.08, stability: -1, admin: 0.04, recruit: 0, research: 0, diplo: -0.04, legitimacy: -1 } },
+  tribal_confederation: { name: 'Tribal Confederation', desc: 'Free clans join for war and law under a high king.', mods: { tax: -0.08, stability: 0, admin: -0.1, recruit: 0.14, research: -0.04, diplo: 0, legitimacy: 0 } },
+  theocracy: { name: 'Theocracy', desc: 'Religious authority guides the state and its law.', mods: { tax: 0.02, stability: 3, admin: 0, recruit: 0, research: 0.04, diplo: -0.04, legitimacy: 3 } },
+  military_government: { name: 'Military Government', desc: 'Commanders rule through martial law and garrison duty.', mods: { tax: 0.04, stability: -2, admin: 0.02, recruit: 0.16, research: -0.06, diplo: -0.08, legitimacy: 0 } },
+};
+
+export const GS_ESTATES = {
+  nobility: { name: 'Nobility', desc: 'Landholding lords and their retinues.', influence: 35, loyalty: 58, wealth: 60 },
+  clergy: { name: 'Clergy', desc: 'Bishops, monasteries and parish priests.', influence: 25, loyalty: 60, wealth: 40 },
+  merchants: { name: 'Merchants', desc: 'Traders, bankers and shipowners.', influence: 22, loyalty: 55, wealth: 55 },
+  guilds: { name: 'Guilds', desc: 'Masters of the town crafts.', influence: 18, loyalty: 55, wealth: 35 },
+  peasantry: { name: 'Peasantry', desc: 'Farmers, tenants and village communities.', influence: 30, loyalty: 52, wealth: 15 },
+  military: { name: 'Military Leadership', desc: 'Captains, generals and the officer corps.', influence: 22, loyalty: 56, wealth: 30 },
+};
+
+export const GS_LAWS = [
+  { id: 'taxation', name: 'Taxation', options: [
+    { id: 'low_tax', name: 'Low Taxation', desc: 'Light dues keep the peace but fill the treasury slowly.', effects: { taxRate: -0.25, stability: 2, legitimacy: 1 }, estates: { peasantry: 8, merchants: 4, nobility: 2 } },
+    { id: 'standard_tax', name: 'Traditional Dues', desc: 'Customary levies with few disputes.', effects: { taxRate: 0, stability: 0, legitimacy: 0 }, estates: {} },
+    { id: 'high_tax', name: 'Heavy Taxation', desc: 'High dues pay for war but anger the estates.', effects: { taxRate: 0.35, stability: -3, legitimacy: -1 }, estates: { peasantry: -12, merchants: -8, nobility: -4, clergy: -2, military: 4 } },
+  ] },
+  { id: 'military_obligations', name: 'Military Obligations', options: [
+    { id: 'feudal_levy', name: 'Feudal Levy', desc: 'Vassals serve for a fixed season.', effects: { recruit: 0.08, armyDef: 0.04 }, estates: { nobility: 6, peasantry: -2 } },
+    { id: 'militia_service', name: 'Militia Service', desc: 'Villages and towns train every free man.', effects: { recruit: 0.04, stability: 1 }, estates: { peasantry: 5, guilds: 4, nobility: -6 } },
+    { id: 'professional_army', name: 'Professional Army', desc: 'Long-service soldiers drill all year.', effects: { recruit: -0.04, armyAtk: 0.1, armyDef: 0.06 }, estates: { military: 10, nobility: -4, peasantry: -3 } },
+  ] },
+  { id: 'land_ownership', name: 'Land Ownership', options: [
+    { id: 'noble_estates', name: 'Noble Estates', desc: 'Lords own most farmland and collect local rents.', effects: { taxRate: -0.08, stability: 1 }, estates: { nobility: 12, peasantry: -8 } },
+    { id: 'crown_lands', name: 'Crown Lands', desc: 'The crown holds land and pays its own stewards.', effects: { taxRate: 0.12, admin: 0.04 }, estates: { nobility: -10, peasantry: -2 } },
+    { id: 'free_peasantry', name: 'Free Peasantry', desc: 'Freeholders pay tax directly to the crown.', effects: { taxRate: 0.04, popGrowth: 0.001, stability: 1 }, estates: { peasantry: 12, nobility: -8 } },
+  ] },
+  { id: 'trade_regulation', name: 'Trade Regulation', options: [
+    { id: 'free_trade', name: 'Free Trade', desc: 'Low tolls invite foreign merchants.', effects: { tradeMult: 0.15, taxRate: -0.04 }, estates: { merchants: 10, guilds: -6 } },
+    { id: 'guild_charters', name: 'Guild Charters', desc: 'Town guilds control quality and prices.', effects: { tradeMult: 0.04, stability: 1 }, estates: { guilds: 12, merchants: -4, peasantry: -2 } },
+    { id: 'royal_monopolies', name: 'Royal Monopolies', desc: 'The crown controls salt, mines and key trades.', effects: { taxRate: 0.1, tradeMult: -0.08 }, estates: { merchants: -10, guilds: -4, nobility: 3 } },
+  ] },
+  { id: 'religious_tolerance', name: 'Religious Tolerance', options: [
+    { id: 'strict_faith', name: 'Strict Faith', desc: 'One faith is protected and others are watched.', effects: { stability: 1, researchMult: -0.04 }, estates: { clergy: 12, peasantry: -3 } },
+    { id: 'pluralist', name: 'Pluralist Court', desc: 'Minority congregations keep their customs.', effects: { stability: -1, tradeMult: 0.08, popGrowth: 0.0005 }, estates: { clergy: -8, merchants: 8 } },
+    { id: 'secular_court', name: 'Secular Court', desc: 'The state keeps faith at home and law in court.', effects: { researchMult: 0.08, stability: -2 }, estates: { clergy: -14, guilds: 4, merchants: 4 } },
+  ] },
+  { id: 'education', name: 'Education', options: [
+    { id: 'church_schools', name: 'Church Schools', desc: 'Parish and monastic schools teach basic letters.', effects: { researchMult: 0.05, stability: 1 }, estates: { clergy: 8 } },
+    { id: 'royal_academy', name: 'Royal Academy', desc: 'The crown funds scholars and scribes.', effects: { researchMult: 0.12, goldUpkeep: 0.02 }, estates: { clergy: -2, merchants: 4 } },
+    { id: 'town_schools', name: 'Town Schools', desc: 'Towns fund grammar schools for craftsmen and clerks.', effects: { researchMult: 0.08, tradeMult: 0.05 }, estates: { guilds: 8, merchants: 4, peasantry: 2 } },
+  ] },
+  { id: 'administration', name: 'Administration', options: [
+    { id: 'local_lords', name: 'Local Lords', desc: 'Lords administer justice and taxes in their lands.', effects: { admin: -0.1, taxRate: -0.06, stability: 1 }, estates: { nobility: 10 } },
+    { id: 'royal_officials', name: 'Royal Officials', desc: 'Appointed stewards answer to the crown.', effects: { admin: 0.12, taxRate: 0.06 }, estates: { nobility: -8 } },
+    { id: 'central_chancery', name: 'Central Chancery', desc: 'A trained bureaucracy records and audits the realm.', effects: { admin: 0.18, taxRate: 0.08, goldUpkeep: 0.04 }, estates: { merchants: 4, nobility: -4 } },
+  ] },
+  { id: 'regional_autonomy', name: 'Regional Autonomy', options: [
+    { id: 'unitary', name: 'Unitary Rule', desc: 'One law and one governor for all provinces.', effects: { stability: -1, legitimacy: 1, admin: 0.06 }, estates: { nobility: -4 } },
+    { id: 'autonomous_duchies', name: 'Autonomous Duchies', desc: 'Regional lords keep local courts and customs.', effects: { stability: 2, taxRate: -0.06 }, estates: { nobility: 8, peasantry: 3 } },
+    { id: 'federal_compact', name: 'Federal Compact', desc: 'Provinces send representatives to a common assembly.', effects: { stability: 1, researchMult: 0.04, taxRate: -0.03 }, estates: { guilds: 6, merchants: 4, nobility: 2 } },
+  ] },
+  { id: 'succession_law', name: 'Succession Law', options: [
+    { id: 'primogeniture', name: 'Primogeniture', desc: 'The eldest child inherits the throne.', effects: { stability: 1, legitimacy: 1 }, estates: { nobility: 4 } },
+    { id: 'elective', name: 'Elective Monarchy', desc: 'Great lords and prelates elect the next ruler.', effects: { stability: -1, legitimacy: 2 }, estates: { nobility: 8, clergy: 4, peasantry: -3 } },
+    { id: 'seniority', name: 'Seniority', desc: 'The eldest member of the dynasty reigns.', effects: { stability: 0, legitimacy: 0 }, estates: { nobility: 2, military: 2 } },
+  ] },
+  { id: 'court_policy', name: 'Court Policy', options: [
+    { id: 'modest_court', name: 'Modest Court', desc: 'A small court keeps expenses low.', effects: { goldUpkeep: -0.04, prestigePerTurn: -0.1, stability: 0 }, estates: { peasantry: 3, nobility: -2 } },
+    { id: 'splendid_court', name: 'Splendid Court', desc: 'Ceremony and patronage raise the crown’s standing.', effects: { prestigePerTurn: 0.3, goldUpkeep: 0.08, legitimacy: 1 }, estates: { nobility: 6, clergy: 3, peasantry: -4 } },
+    { id: 'austere_court', name: 'Austere Court', desc: 'Plain living and strict accounts mark the palace.', effects: { goldUpkeep: -0.02, corruptionDown: 0.04, prestigePerTurn: -0.05 }, estates: { clergy: 4, guilds: 2, nobility: -4 } },
+  ] },
+  { id: 'infrastructure_investment', name: 'Infrastructure Investment', options: [
+    { id: 'traditional_works', name: 'Traditional Works', desc: 'Local communities maintain roads and bridges.', effects: { buildSpeed: 0.04 }, estates: { peasantry: 4 } },
+    { id: 'royal_works', name: 'Royal Works', desc: 'The crown funds roads, ports and storehouses.', effects: { buildSpeed: 0.12, goldUpkeep: 0.03, supplyMult: 0.06 }, estates: { merchants: 5, guilds: 3 } },
+    { id: 'grand_projects', name: 'Grand Projects', desc: 'Great public works cost much and serve for ages.', effects: { buildSpeed: 0.18, supplyMult: 0.1, goldUpkeep: 0.07, stability: -1 }, estates: { peasants: 0, guilds: 6, merchants: 4 } },
+  ] },
+];
+export const GS_LAW_BY_ID = Object.fromEntries(GS_LAWS.map(l => [l.id, l]));
+
+export const GS_TRAITS = {
+  maritime_tradition: { name: 'Maritime Tradition', desc: 'Shipbuilders and sailors are part of daily life.', mods: { navalCap: 0.2, tradeMult: 0.06 } },
+  mountain_defenders: { name: 'Mountain Defenders', desc: 'Highlanders defend narrow passes with ease.', mods: { armyDef: 0.12, supplyMult: 0.04 } },
+  skilled_merchants: { name: 'Skilled Merchants', desc: 'Counting houses and fairs enrich the realm.', mods: { tradeMult: 0.1, taxMult: 0.04 } },
+  agricultural_heartland: { name: 'Agricultural Heartland', desc: 'Broad fields feed the towns and armies.', mods: { foodMult: 0.1, popGrowth: 0.0006 } },
+  royal_administration: { name: 'Royal Administration', desc: 'Clerks and stewards serve the crown well.', mods: { taxMult: 0.06, adminMult: 0.08 } },
+  frontier_kingdom: { name: 'Frontier Kingdom', desc: 'Settlers and soldiers guard a restless border.', mods: { recruitment: 0.08, stability: -2 } },
+  cultural_centre: { name: 'Cultural Centre', desc: 'Schools, artists and scholars gather here.', mods: { researchMult: 0.08, prestigePerTurn: 0.15 } },
+  ancient_dynasty: { name: 'Ancient Dynasty', desc: 'An old line of rulers commands deep loyalty.', mods: { legitimacy: 4, stability: 1 } },
+  military_aristocracy: { name: 'Military Aristocracy', desc: 'Lords are first of all commanders.', mods: { armyAtk: 0.06, recruitment: 0.06, taxMult: -0.03 } },
+  religious_authority: { name: 'Religious Authority', desc: 'Faith supports the throne and the law.', mods: { stability: 2, legitimacyPerTurn: 0.04 } },
+};
+
+export const GS_ESTATE_KEYS = ['nobility', 'clergy', 'merchants', 'guilds', 'peasantry', 'military'];
+export const GS_ADVISOR_ROLES = [
+  { id: 'chancellor', name: 'Chancellor', effect: 'admin', desc: 'Raises administrative efficiency.' },
+  { id: 'treasurer', name: 'Treasurer', effect: 'tax', desc: 'Improves tax collection.' },
+  { id: 'trade_master', name: 'Master of Trade', effect: 'trade', desc: 'Improves trade income.' },
+  { id: 'diplomat', name: 'Chief Diplomat', effect: 'diplo', desc: 'Improves diplomacy and prestige.' },
+  { id: 'commander', name: 'Military Commander', effect: 'army', desc: 'Improves army strength in the field.' },
+  { id: 'administrator', name: 'Master of Administration', effect: 'build', desc: 'Speeds construction and lowers costs.' },
+  { id: 'scholar', name: 'Royal Scholar', effect: 'research', desc: 'Raises research speed.' },
+  { id: 'logistician', name: 'Logistics Advisor', effect: 'supply', desc: 'Improves supply limits.' },
+];
+export const GS_ADVISOR_TRAITS = ['Efficient', 'Honest', 'Ambitious', 'Cautious', 'Learned', 'Loyal', 'Shrewd', 'Practical', 'Proud', 'Patient'];
+
+export const GS_FOCUSES = [
+  { id: 'agrarian_reform', name: 'Agrarian Reform', category: 'Economy', days: 120, cost: { influence: 10 }, prereq: [], effects: { mods: { foodMult: 0.08 } }, desc: 'Survey fields, drain marshes and improve tenant rights.' },
+  { id: 'market_reform', name: 'Market Reform', category: 'Economy', days: 140, cost: { influence: 15, gold: 100 }, prereq: [], effects: { mods: { tradeMult: 0.1, taxMult: 0.04 } }, desc: 'Standard weights, fairs and tolls strengthen commerce.' },
+  { id: 'mining_development', name: 'Mining Development', category: 'Economy', days: 150, cost: { influence: 15, gold: 120 }, prereq: ['agrarian_reform'], effects: { mods: { buildSpeed: 0.06 }, one: { iron: 40, stone: 40 } }, desc: 'Royal mines and skilled smelters open new wealth.' },
+  { id: 'centralization', name: 'Centralization', category: 'Politics', days: 150, cost: { influence: 20 }, prereq: [], exclusive: ['regional_privileges'], effects: { mods: { adminMult: 0.1, taxMult: 0.06, stability: -2 } }, desc: 'Appoint governors and reduce the power of local lords.' },
+  { id: 'regional_privileges', name: 'Regional Privileges', category: 'Politics', days: 150, cost: { influence: 15 }, prereq: [], exclusive: ['centralization'], effects: { mods: { stability: 4, adminMult: -0.04 } }, desc: 'Confirm local charters and win the loyalty of the provinces.' },
+  { id: 'constitutional_development', name: 'Constitutional Development', category: 'Politics', days: 180, cost: { influence: 25, gold: 150 }, prereq: ['regional_privileges'], effects: { mods: { stability: 3, legitimacyPerTurn: 0.05 } }, desc: 'A written charter defines the rights of crown and estates.' },
+  { id: 'army_reform', name: 'Army Reform', category: 'Military', days: 140, cost: { influence: 15, gold: 100 }, prereq: [], effects: { mods: { armyAtk: 0.08, orgMult: 0.06 } }, desc: 'Standard drill, pay and weapons for the field army.' },
+  { id: 'defensive_development', name: 'Defensive Development', category: 'Military', days: 140, cost: { influence: 10, gold: 80 }, prereq: [], effects: { mods: { armyDef: 0.12, fortMult: 0.15 } }, desc: 'Repair border castles and supply the garrisons.' },
+  { id: 'naval_expansion', name: 'Naval Expansion', category: 'Military', days: 160, cost: { influence: 15, gold: 120 }, prereq: [], effects: { mods: { navalCap: 0.3, tradeMult: 0.06 } }, desc: 'New slips, docks and crews extend control of the sea.' },
+  { id: 'trade_agreements', name: 'Trade Agreements', category: 'Diplomacy', days: 120, cost: { influence: 15 }, prereq: [], effects: { mods: { tradeMult: 0.08, diploMult: 0.08 } }, desc: 'Send envoys to negotiate better terms with neighbours.' },
+  { id: 'foreign_influence', name: 'Foreign Influence', category: 'Diplomacy', days: 160, cost: { influence: 20, gold: 100 }, prereq: ['trade_agreements'], effects: { mods: { diploMult: 0.15, prestigePerTurn: 0.2 } }, desc: 'Marriages, subsidies and envoys win friends abroad.' },
+  { id: 'cultural_institutions', name: 'Cultural Institutions', category: 'Culture', days: 140, cost: { influence: 15, gold: 80 }, prereq: [], effects: { mods: { prestigePerTurn: 0.25, stability: 1 } }, desc: 'Patronage of chroniclers, poets and craftsmen.' },
+  { id: 'religious_institutions', name: 'Religious Institutions', category: 'Culture', days: 130, cost: { influence: 10 }, prereq: [], effects: { mods: { stability: 2, legitimacyPerTurn: 0.04 } }, desc: 'Endow bishoprics and monasteries to support the realm.' },
+  { id: 'scientific_advancement', name: 'Scientific Advancement', category: 'Culture', days: 170, cost: { influence: 20, gold: 120 }, prereq: ['cultural_institutions'], effects: { mods: { researchMult: 0.15 } }, desc: 'Fund translation of ancient learning and new experiments.' },
+  { id: 'provincial_government', name: 'Provincial Government', category: 'Administration', days: 130, cost: { influence: 15 }, prereq: [], effects: { mods: { adminMult: 0.08, buildSpeed: 0.08 } }, desc: 'Clear duties for provincial courts and stewards.' },
+  { id: 'tax_reform', name: 'Tax Reform', category: 'Administration', days: 160, cost: { influence: 20, gold: 100 }, prereq: ['provincial_government'], effects: { mods: { taxMult: 0.12 } }, desc: 'Assess land and trade fairly and collect more with less waste.' },
+  { id: 'legal_standardization', name: 'Legal Standardization', category: 'Administration', days: 170, cost: { influence: 20, gold: 80 }, prereq: ['provincial_government'], effects: { mods: { stability: 2, corruptionDown: 0.06 } }, desc: 'One written law for the whole realm.' },
+  { id: 'focus_iberia', name: 'Reconquista Charters', category: 'Military', country: 'iberia', days: 140, cost: { influence: 15 }, prereq: [], effects: { mods: { armyAtk: 0.08, recruitment: 0.08 } }, desc: 'Frontier charters grant privileges to soldier-settlers.' },
+  { id: 'focus_francia', name: 'Royal Domain', category: 'Administration', country: 'francia', days: 140, cost: { influence: 15 }, prereq: [], effects: { mods: { adminMult: 0.1, taxMult: 0.08 } }, desc: 'Expand the crown lands and their courts.' },
+  { id: 'focus_britannia', name: 'Channel Fleet', category: 'Military', country: 'britannia', days: 140, cost: { influence: 15 }, prereq: [], effects: { mods: { navalCap: 0.3, tradeMult: 0.08 } }, desc: 'A permanent fleet guards the Channel and the wool trade.' },
+  { id: 'focus_germania', name: 'Imperial Reforms', category: 'Politics', country: 'germania', days: 150, cost: { influence: 20 }, prereq: [], effects: { mods: { armyAtk: 0.06, legitimacyPerTurn: 0.06 } }, desc: 'Reform the empire to bind the great duchies to the crown.' },
+  { id: 'focus_italia', name: 'Maritime Republics', category: 'Economy', country: 'italia', days: 130, cost: { influence: 15 }, prereq: [], effects: { mods: { tradeMult: 0.14, navalCap: 0.15 } }, desc: 'Charter the port cities and their merchant fleets.' },
+  { id: 'focus_byzantium', name: 'Imperial Restoration', category: 'Administration', country: 'byzantium', days: 160, cost: { influence: 20, gold: 100 }, prereq: [], effects: { mods: { taxMult: 0.1, stability: 2, legitimacy: 3 } }, desc: 'Restore the old offices and the authority of the emperor.' },
+  { id: 'focus_scandinavia', name: 'Northern Fleets', category: 'Military', country: 'scandinavia', days: 140, cost: { influence: 15, gold: 80 }, prereq: [], effects: { mods: { navalCap: 0.25, armyAtk: 0.06 } }, desc: 'Levy ships and warriors from the fjords.' },
+  { id: 'focus_rus', name: 'River Principalities', category: 'Economy', country: 'rus', days: 140, cost: { influence: 15 }, prereq: [], effects: { mods: { tradeMult: 0.1, supplyMult: 0.08 } }, desc: 'Bind the river towns with common tolls and warehouses.' },
+];
+export const GS_FOCUS_BY_ID = Object.fromEntries(GS_FOCUSES.map(f => [f.id, f]));
+
+export const GS_DECISIONS = [
+  { id: 'royal_council', name: 'Establish a Royal Council', desc: 'Gather the great officers to advise the crown.', cost: { gold: 120, influence: 10 }, req: {}, effects: { mods: { adminMult: 0.08 }, stability: 2 }, cooldownDays: 365 },
+  { id: 'reform_taxation', name: 'Reform Taxation', desc: 'Send assessors to record land and trade.', cost: { gold: 150, influence: 15 }, req: { admin: 50 }, effects: { mods: { taxMult: 0.08 }, legitimacy: -2 }, cooldownDays: 365 },
+  { id: 'grant_privileges', name: 'Grant Regional Privileges', desc: 'Confirm local courts and customs.', cost: { influence: 15 }, req: {}, effects: { stability: 4, legitimacy: 1 }, cooldownDays: 300 },
+  { id: 'royal_marriage_festival', name: 'Hold a Royal Wedding', desc: 'A grand celebration binds the dynasty to its people.', cost: { gold: 200 }, req: { prestige: 10 }, effects: { stability: 3, legitimacy: 4, prestige: 4 }, cooldownDays: 400 },
+  { id: 'protect_guilds', name: 'Protect the Guilds', desc: 'Confirm guild privileges and settle disputes.', cost: { gold: 60, influence: 10 }, req: {}, effects: { stability: 2, estate: { guilds: 10, merchants: -3 } }, cooldownDays: 300 },
+  { id: 'expand_education', name: 'Expand Education', desc: 'Endow schools and pay their masters.', cost: { gold: 150, influence: 10 }, req: { stability: 40 }, effects: { mods: { researchMult: 0.06 }, estate: { clergy: 4, guilds: 4 } }, cooldownDays: 365 },
+  { id: 'settle_frontier', name: 'Settle the Frontier', desc: 'Offer land and tax relief to new settlers.', cost: { gold: 150, timber: 60 }, req: {}, effects: { mods: { foodMult: 0.04 }, population: 6000 }, cooldownDays: 400 },
+  { id: 'mint_debased_coin', name: 'Mint Debased Coin', desc: 'Fill the treasury today; merchants will remember tomorrow.', cost: { influence: 10 }, req: { goldLt: 100 }, effects: { gold: 250, stability: -3, legitimacy: -2, estate: { merchants: -8 } }, cooldownDays: 240 },
+  { id: 'amnesty', name: 'Proclaim Amnesty', desc: 'Release prisoners and calm unrest.', cost: { gold: 80 }, req: { stabilityLt: 55 }, effects: { stability: 5, legitimacy: 1, estate: { peasantry: 6 } }, cooldownDays: 240 },
+  { id: 'patronize_chroniclers', name: 'Patronize Chroniclers', desc: 'Record the deeds of the dynasty for posterity.', cost: { gold: 100 }, req: {}, effects: { prestige: 6, legitimacy: 2, stability: 1 }, cooldownDays: 365 },
+];
+export const GS_DECISION_BY_ID = Object.fromEntries(GS_DECISIONS.map(d => [d.id, d]));
+
+export const GS_EVENTS = [
+  { id: 'good_harvest', category: 'Agricultural', title: 'A Bountiful Harvest', desc: 'Warm rain and long sun have filled the barns across the realm.', trigger: 'food_surplus', weight: 10, cooldownDays: 180, choices: [
+    { text: 'Store the surplus against hard years.', effects: { food: 140, stability: 1 } },
+    { text: 'Sell the surplus at the fairs.', effects: { gold: 110, estate: { merchants: 5, peasantry: 2 } } },
+  ] },
+  { id: 'failed_harvest', category: 'Agricultural', title: 'Harvest Failure', desc: 'Cold rains have ruined the grain before it ripened.', trigger: 'food_low', weight: 14, cooldownDays: 200, choices: [
+    { text: 'Open the royal granaries.', effects: { food: 60, gold: -80, stability: 2, estate: { peasantry: 8 } } },
+    { text: 'Let the estates carry the loss.', effects: { stability: -4, legitimacy: -2, estate: { peasantry: -10, nobility: 2 } } },
+  ] },
+  { id: 'noble_demand', category: 'Political', title: 'A Powerful Noble Demands Autonomy', desc: 'A great lord claims ancient rights over his lands and courts.', trigger: 'stability_mid', weight: 9, cooldownDays: 240, choices: [
+    { text: 'Confirm his privileges.', effects: { stability: 2, legitimacy: -2, estate: { nobility: 10 } } },
+    { text: 'Refuse and summon him to court.', effects: { stability: -2, legitimacy: 3, estate: { nobility: -12, peasantry: 3 } } },
+  ] },
+  { id: 'new_guild', category: 'Economic', title: 'A New Merchant Guild', desc: 'Leading traders ask for a charter and a hall in the capital.', trigger: 'none', weight: 8, cooldownDays: 240, choices: [
+    { text: 'Grant the charter.', effects: { gold: 40, estate: { merchants: 8, guilds: -4 }, mods: { tradeMult: 0.04 } } },
+    { text: 'Keep trade under crown control.', effects: { gold: 90, estate: { merchants: -8, guilds: 4 } } },
+  ] },
+  { id: 'provincial_rebellion', category: 'Political', title: 'Provincial Unrest', desc: 'Hard taxes and distant officials have provoked angry crowds in the provinces.', trigger: 'stability_low', weight: 12, cooldownDays: 200, choices: [
+    { text: 'Send troops and restore order.', effects: { gold: -80, stability: 3, legitimacy: -1, estate: { peasantry: -6 } } },
+    { text: 'Negotiate and lower the demands.', effects: { gold: -40, stability: 4, estate: { peasantry: 8, nobility: -3 } } },
+  ] },
+  { id: 'trade_crisis', category: 'Economic', title: 'A Trade Crisis', desc: 'A foreign war and storms at sea have disrupted the merchant routes.', trigger: 'trade_boom', weight: 7, cooldownDays: 220, choices: [
+    { text: 'Subsidise the merchant houses.', effects: { gold: -100, estate: { merchants: 8 }, stability: 1 } },
+    { text: 'Let the market find its own balance.', effects: { gold: 40, stability: -2, estate: { merchants: -8, guilds: 3 } } },
+  ] },
+  { id: 'diplomatic_incident', category: 'Diplomatic', title: 'A Diplomatic Incident', desc: 'A border dispute with a neighbouring realm has turned violent.', trigger: 'none', weight: 8, cooldownDays: 260, choices: [
+    { text: 'Offer compensation and apologies.', effects: { gold: -70, prestige: -2, relationAll: 5 } },
+    { text: 'Stand firm and demand satisfaction.', effects: { prestige: 4, legitimacy: 2, relationAll: -6 } },
+  ] },
+  { id: 'cultural_renaissance', category: 'Cultural', title: 'A Cultural Renaissance', desc: 'Scholars, painters and builders bring new fame to the court.', trigger: 'prestige_high', weight: 7, cooldownDays: 300, choices: [
+    { text: 'Found a royal library.', effects: { gold: -100, prestige: 6, mods: { researchMult: 0.05 }, stability: 1 } },
+    { text: 'Hold a grand festival.', effects: { gold: -60, prestige: 4, stability: 3 } },
+  ] },
+  { id: 'royal_succession', category: 'Dynastic', title: 'A Question of Succession', desc: 'The heir’s right is questioned by a rival branch of the dynasty.', trigger: 'always', weight: 5, cooldownDays: 500, choices: [
+    { text: 'Confirm the heir and bind the rivals with offices.', effects: { gold: -80, stability: 2, legitimacy: 2, estate: { nobility: 4 } } },
+    { text: 'Let the estates decide.', effects: { legitimacy: -2, stability: 1, estate: { nobility: 8, peasantry: 2 } } },
+  ] },
+  { id: 'plague', category: 'Natural Disaster', title: 'Fever in the Towns', desc: 'A sickness spreads through crowded streets and markets.', trigger: 'none', weight: 5, cooldownDays: 400, choices: [
+    { text: 'Close the gates and fund the hospitals.', effects: { gold: -120, population: -3000, stability: 1 } },
+    { text: 'Trust prayer and keep the markets open.', effects: { population: -7000, stability: -3, estate: { clergy: 4, peasantry: -6 } } },
+  ] },
+  { id: 'new_discovery', category: 'Technological', title: 'A Curious Discovery', desc: 'A workshop has built a machine that saves labour and sparks debate.', trigger: 'always', weight: 6, cooldownDays: 280, choices: [
+    { text: 'Reward the inventor and share the design.', effects: { gold: -50, prestige: 2, mods: { researchMult: 0.04, buildSpeed: 0.03 } } },
+    { text: 'Keep the device a crown secret.', effects: { prestige: 3, gold: 30 } },
+  ] },
+  { id: 'war_weariness', category: 'Military', title: 'War Weariness', desc: 'Years of campaigning have drained the villages and filled the churches with widows.', trigger: 'war_exhaustion', weight: 10, cooldownDays: 180, choices: [
+    { text: 'Promise the estates a council and pay the veterans.', effects: { gold: -100, stability: 2, legitimacy: -1 } },
+    { text: 'Levy new taxes to finish the war.', effects: { gold: 100, stability: -4, estate: { peasantry: -8, military: 4 } } },
+  ] },
+];
+export const GS_EVENT_BY_ID = Object.fromEntries(GS_EVENTS.map(e => [e.id, e]));
