@@ -125,14 +125,37 @@ export class Game {
       let spot = this.findBuildSpot(p.id, 'town_center', s.x, s.y, 4);
       let b = this.placeBuilding(p.id, 'town_center', spot ? spot.bx : tx, spot ? spot.by : ty, { free: true, complete: true });
       p.startX = b ? b.x : (s.x + 0.5) * TS; p.startY = b ? b.y : (s.y + 0.5) * TS;
+      // Keep starting units inside their own realm on bordered maps: a villager placed across a peaceful
+      // border could never walk home again.
+      const placeHome = (x, y) => {
+        const pos0 = this.findFreeSpotNear(x, y, false);
+        if (!this.nationAt) return pos0;
+        const own = (px, py) => {
+          const nx = clamp(Math.floor(px / TS), 0, this.w - 1), ny = clamp(Math.floor(py / TS), 0, this.h - 1);
+          const no = this.nationOwnerAt(nx, ny);
+          return no === -1 || no === p.id;
+        };
+        if (own(pos0.x, pos0.y)) return pos0;
+        const bx = clamp(Math.floor(p.startX / TS), 1, this.w - 2), by = clamp(Math.floor(p.startY / TS), 1, this.h - 2);
+        for (let r = 1; r <= 14; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const tx = bx + dx, ty = by + dy;
+          if (tx < 1 || ty < 1 || tx >= this.w - 1 || ty >= this.h - 1) continue;
+          const no = this.nationOwnerAt(tx, ty);
+          if (no !== -1 && no !== p.id) continue;
+          const spot2 = this.findFreeSpotNear((tx + 0.5) * TS, (ty + 0.5) * TS, false);
+          if (own(spot2.x, spot2.y)) return spot2;
+        }
+        return pos0;
+      };
       const nv = cfg.startingVillagers != null ? cfg.startingVillagers : 3;
       for (let k = 0; k < nv; k++) {
         const a = (k / Math.max(1, nv)) * Math.PI * 2 + 0.6;
-        const pos = this.findFreeSpotNear(p.startX + Math.cos(a) * 70, p.startY + Math.sin(a) * 70, false);
+        const pos = placeHome(p.startX + Math.cos(a) * 70, p.startY + Math.sin(a) * 70);
         this.addUnit('villager', p.id, pos.x, pos.y);
       }
       if (cfg.startingScout) {
-        const pos = this.findFreeSpotNear(p.startX + 80, p.startY + 40, false);
+        const pos = placeHome(p.startX + 80, p.startY + 40);
         this.addUnit('scout', p.id, pos.x, pos.y);
       }
       this.recomputeFog(p.id);
@@ -655,7 +678,7 @@ export class Game {
         if (u.owner !== pid || u.garrison) continue;
         const tx = Math.floor(u.x / TS), ty = Math.floor(u.y / TS);
         if (tx >= bx && tx < bx + def.size && ty >= by && ty < by + def.size) {
-          const pos = this.findFreeSpotNear(b.x + (u.x >= b.x ? 1 : -1) * (def.size * TS / 2 + 18), b.y, u.isShip);
+          const pos = this.findFreeSpotNear(b.x + (u.x >= b.x ? 1 : -1) * (def.size * TS / 2 + 18), b.y, u.isShip, 12, pid);
           u.x = pos.x; u.y = pos.y;
         }
       }
@@ -665,17 +688,18 @@ export class Game {
     return b;
   }
 
-  findFreeSpotNear(x, y, ship = false, rMax = 12) {
+  findFreeSpotNear(x, y, ship = false, rMax = 12, owner = null) {
     const w = this.w, h = this.h;
     x = clamp(x, TS, (w - 1) * TS); y = clamp(y, TS, (h - 1) * TS);
     const cost = ship ? this.costShip : this.costLand;
     const tx0 = Math.floor(x / TS), ty0 = Math.floor(y / TS);
+    const realm = owner != null && this.nationAt;
     for (let r = 0; r <= rMax; r++) {
       for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         const tx = tx0 + dx, ty = ty0 + dy;
         if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue;
-        if (cost[ty * w + tx] > 0) return { x: (tx + 0.5) * TS, y: (ty + 0.5) * TS };
+        if (cost[ty * w + tx] > 0 && (!realm || !this.tileClosedTo(owner, tx, ty))) return { x: (tx + 0.5) * TS, y: (ty + 0.5) * TS };
       }
     }
     return { x, y };
@@ -755,7 +779,7 @@ export class Game {
     const start = this.paths.nearestPassable(cost, gates, u.owner, stx, sty, 3);
     if (!start) {
       // stuck inside blocked terrain: relocate to nearest passable
-      const free = this.findFreeSpotNear(u.x, u.y, ship, 10);
+      const free = this.findFreeSpotNear(u.x, u.y, ship, 10, u.owner);
       u.x = free.x; u.y = free.y;
     }
     const reqId = ++this.pathReqSeq;
@@ -1110,8 +1134,10 @@ export class Game {
         if (prop === 'peace') {
           // Peace is only accepted when outmatched, or by peaceful leaders who trust the other side.
           accept = (theirPower > myPower * 1.5) || (theirPower > myPower * 1.15 && score >= 50) || (score >= 72 && pers.aggression < 0.5);
-          if (myPower > theirPower * 1.3 && pers.aggression > 0.45) accept = false;
-          if (pers.aggression > 0.75 && theirPower < myPower * 1.25) accept = false;
+          // A leader who is clearly winning does not sign a truce (peaceful leaders may still do).
+          if (theirPower > myPower * 1.3 && pers.aggression >= 0.45) accept = false;
+          // Aggressive leaders only stop a war when they are clearly outmatched.
+          if (pers.aggression > 0.75 && theirPower > myPower * 0.75) accept = false;
           if (this.time < 150) accept = false;
         } else {
           accept = score >= 68 && pers.aggression < 0.85 && cur !== 'war';

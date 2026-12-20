@@ -115,6 +115,39 @@ export class Pathfinder {
     return path[0] === start ? path : null;
   }
 
+  // Nearest passable tile to (tx,ty) that is actually reachable from (sx,sy) for pid.
+  // Used as a fallback when the geometric nearest tile sits in an isolated pocket.
+  reachableGoal(cost, gates, pid, sx, sy, tx, ty) {
+    const w = this.w, h = this.h;
+    if (sx < 0 || sy < 0 || sx >= w || sy >= h) return null;
+    const start = sy * w + sx;
+    if (!this.passable(cost, gates, pid, start)) return null;
+    const seen = new Uint8Array(w * h);
+    const queue = new Int32Array(w * h);
+    let qh = 0, qt = 0;
+    queue[qt++] = start; seen[start] = 1;
+    let best = null, bestD = 1e18;
+    while (qh < qt) {
+      const cur = queue[qh++];
+      const x = cur % w, y = (cur / w) | 0;
+      const d = (x - tx) * (x - tx) + (y - ty) * (y - ty);
+      if (d < bestD) { bestD = d; best = { x, y }; }
+      for (let k = 0; k < 8; k++) {
+        const dir = DIRS[k];
+        const nx = x + dir[0], ny = y + dir[1];
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const ni = ny * w + nx;
+        if (seen[ni] || !this.passable(cost, gates, pid, ni)) continue;
+        if (k >= 4) {
+          const o1 = y * w + nx, o2 = ny * w + x;
+          if (!this.passable(cost, gates, pid, o1) || !this.passable(cost, gates, pid, o2)) continue;
+        }
+        seen[ni] = 1; queue[qt++] = ni;
+      }
+    }
+    return best;
+  }
+
   lineClear(cost, gates, pid, x0, y0, x1, y1) {
     const w = this.w, h = this.h;
     let dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);

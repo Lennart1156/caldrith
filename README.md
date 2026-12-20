@@ -150,7 +150,7 @@ node tools/langcheck.mjs      # German and Polish dictionary coverage and placeh
 node --check src/*.js         # syntax check
 ```
 
-`tools/simtest.mjs` covers economy, building, population, training, save and load, market, ages, research, map generation (land, water and Europe maps), Europe — Nations borders, roads, and two full AI-vs-AI matches that must end with a winner and zero AI errors.
+`tools/simtest.mjs` covers economy, building, population, training, save and load, market, ages, research, map generation (land, water and Europe maps), Europe — Nations borders, roads, naval warfare (docks, transports, loading and unloading, escorts, landings, fog-limited planning, ship loss, save/load with units aboard), and six full AI-vs-AI matches (plains, islands and archipelago) that must end with a winner and zero AI errors.
 
 ## Project structure
 

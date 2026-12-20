@@ -4,6 +4,7 @@ import {
 } from './config.js';
 import { clamp, dist, dist2 } from './util.js';
 import { SHIP_TYPES } from './game.js';
+import { navalGeo, findMusterSpots } from './ainaval.js';
 import { t } from './i18n.js';
 
 const AGGRO = () => BALANCE.aggroRange;
@@ -54,20 +55,22 @@ export function updateGame(g, dt) {
 }
 
 function panicRelocate(g, u) {
-  let home = null;
+  let home = null, nearOwn = false;
   for (const b of g.buildings) {
     if (b.owner !== u.owner || !b.done) continue;
-    if (u.isShip ? b.type === 'dock' : b.type === 'town_center') { home = b; break; }
-    if (!home) home = b;
+    if (!home || (u.isShip ? b.type === 'dock' : b.type === 'town_center')) home = b;
+    if (dist2(b.x, b.y, u.x, u.y) < (14 * TS) ** 2) nearOwn = true;
   }
-  if (!home) return;
+  // A unit far from our own buildings is on an expedition (for example a landing on an enemy island):
+  // it must never be teleported home when a path fails, or an invasion would collapse by itself.
+  if (!home || !nearOwn) return;
   const cost = u.isShip ? g.costShip : g.landCostFor(u.owner);
   const start = g.paths.nearestPassable(cost, g.gateOwner, u.owner, clamp(Math.floor(u.x / TS), 0, g.w - 1), clamp(Math.floor(u.y / TS), 0, g.h - 1), 4);
   const goal = g.paths.nearestPassable(cost, g.gateOwner, u.owner, clamp(Math.floor(home.x / TS), 0, g.w - 1), clamp(Math.floor(home.y / TS), 0, g.h - 1), 6);
   let reachable = false;
   if (start && goal) reachable = !!g.paths.find(cost, g.gateOwner, u.owner, start.x, start.y, goal.x, goal.y, 9000);
   if (!reachable) {
-    const pos = g.findFreeSpotNear(home.x, home.y + TS * 1.5, u.isShip, 12);
+    const pos = g.findFreeSpotNear(home.x, home.y + TS * 1.5, u.isShip, 12, u.owner);
     u.x = pos.x; u.y = pos.y; u.path = []; u.pathIdx = 0; u.stuckT = 0;
   }
 }
@@ -92,7 +95,13 @@ function processPathQueue(g) {
       const st = pf.nearestPassable(cost, g.gateOwner, u.owner, curX, curY, 3);
       if (st) { sx = st.x; sy = st.y; }
     }
-    const tiles = pf.find(cost, g.gateOwner, u.owner, sx, sy, req.gx, req.gy, 16000);
+    let tiles = pf.find(cost, g.gateOwner, u.owner, sx, sy, req.gx, req.gy, 16000);
+    if (!tiles || tiles.length === 0) {
+      // Goal tile is unreachable (for example a passable pocket behind trees): aim for the nearest reachable tile instead.
+      const fx = clamp(Math.floor(req.finalX / TS), 0, g.w - 1), fy = clamp(Math.floor(req.finalY / TS), 0, g.h - 1);
+      const alt = pf.reachableGoal(cost, g.gateOwner, u.owner, sx, sy, fx, fy);
+      if (alt && (alt.x !== req.gx || alt.y !== req.gy)) tiles = pf.find(cost, g.gateOwner, u.owner, sx, sy, alt.x, alt.y, 16000);
+    }
     u.pathPending = false;
     if (!tiles || tiles.length === 0) { u.path = []; u.noPathT = 1.2; continue; }
     // Path smoothing (string pulling)
@@ -527,16 +536,43 @@ function canShoreFishTile(g, e) {
   return false;
 }
 
+// Land resources behind water (or in a sealed pocket) must not attract workers from another island.
+function nearOwnLand(geo, w, h, x, y) {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (!dx && !dy) continue;
+    const nx = x + dx, ny = y + dy;
+    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+    if (geo.land[ny * w + nx]) return true;
+  }
+  return false;
+}
+
 export function findNearestResource(g, u, resType, maxTiles = 48) {
   let best = null, bd = 1e18;
   const ship = u.isShip;
+  let geo = null;
+  if (!ship) {
+    let tc = null;
+    for (const b of g.buildings) if (b.owner === u.owner && b.type === 'town_center' && b.done) { tc = b; break; }
+    if (tc) {
+      geo = navalGeo(g, u.owner, tc);
+      const ui = clamp(Math.floor(u.y / TS), 0, g.h - 1) * g.w + clamp(Math.floor(u.x / TS), 0, g.w - 1);
+      if (!geo.land[ui]) geo = null; // worker is away from the home land mass: do not filter
+    }
+  }
   for (const e of g.resources) {
     if (e.dead || e.amount <= 0) continue;
     const info = RESOURCE_INFO[e.rtype];
     if (!info || info.res !== resType) continue;
     if (ship && e.rtype !== 'fish') continue;
     if (e.rtype === 'fish' && !ship && !canShoreFishTile(g, e)) continue;
-    if (!ship && g.tileClosedTo(u.owner, e.tx, e.ty)) continue; // do not send workers across a peaceful border
+    if (!ship) {
+      if (g.tileClosedTo(u.owner, e.tx, e.ty)) continue; // do not send workers across a peaceful border
+      // never send villagers into another realm at all: a peace treaty would strand them inside
+      const no = g.nationOwnerAt ? g.nationOwnerAt(e.tx, e.ty) : -1;
+      if (no >= 0 && no !== u.owner) continue;
+    }
+    if (geo && e.rtype !== 'fish' && !nearOwnLand(geo, g.w, g.h, e.tx, e.ty)) continue;
     if (u.badTarget && u.badTarget[e.id] > g.time) continue;
     if (!g.isExploredPx(u.owner, e.x, e.y)) continue;
     let d = dist2(u.x, u.y, e.x, e.y);
@@ -889,7 +925,17 @@ function updateBuildings(g, dt) {
           const isShipSpawn = q.type === 'fishing_boat' || q.type === 'transport_ship' || q.type === 'warship' || q.type === 'advanced_warship' || q.type === 'trade_ship' || UNITS[q.type].cls === 'naval';
           const ang = g.rng.next() * Math.PI * 2;
           const rr = (b.size * TS / 2) + 26;
-          const pos = g.findFreeSpotNear(b.x + Math.cos(ang) * rr, b.y + Math.sin(ang) * rr, isShipSpawn, 12);
+          let pos = null;
+          if (isShipSpawn) {
+            // Ships spawn on open water next to the dock, never in a nook that the dock itself seals off.
+            const geo = navalGeo(g, b.owner, { x: b.x, y: b.y });
+            const spots = findMusterSpots(g, b.owner, geo, { x: b.x, y: b.y }, b, 6);
+            if (spots.length) {
+              const k = Math.floor(g.rng.next() * spots.length);
+              pos = { x: spots[k].x, y: spots[k].y };
+            }
+          }
+          if (!pos) pos = g.findFreeSpotNear(b.x + Math.cos(ang) * rr, b.y + Math.sin(ang) * rr, isShipSpawn, 12, isShipSpawn ? null : b.owner);
           const nu = g.addUnit(q.type, b.owner, pos.x, pos.y);
           nu.homeX = pos.x; nu.homeY = pos.y;
           g.spawnEffect('poof', pos.x, pos.y, { color: p.color.light });

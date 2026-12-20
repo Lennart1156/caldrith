@@ -12,7 +12,7 @@ Made by Lennart1156 and Freebuff 🤞.
 
 ```
 node tools/server.mjs 3000      # http://localhost:3000  (landing page; press Play or open /game.html)
-node tools/simtest.mjs          # headless checks, a few minutes, 72 checks
+node tools/simtest.mjs          # headless checks, about a minute, 126 checks
 node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuilds tools/langkeys.json)
 ```
 
@@ -44,15 +44,16 @@ node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuild
   (Palatino/Georgia stacks, no font files). Credits: `CREDITS.md`.
 - Roads between completed buildings (+15 % speed on own roads), territory
   overlay, city banners, animated details, navy/parchment/gold interface.
+- AI naval invasions (`src/ainaval.js`): the AI builds docks, loads transports (capacity 10), sails with escorts, picks landing beaches, unloads, regroups and attacks the far settlement; fog limits its knowledge; personalities and difficulties change fleet size, escorts and timing. Tested on seeded Islands and Archipelago AI-vs-AI matches that end in conquest by sea.
 - Multiplayer over BroadcastChannel (tabs) or WebSocket rooms in `tools/server.mjs`.
 - English, Deutsch, Polski (888 keys each, `langcheck` passes).
 - Landing page, README, MIT licence, credits.
 
 ## Open items
 
-See `DEVELOPMENT_CHECKLIST.md` section 14 (AI naval invasions, balance pass,
-campaign re-check, online match end-to-end, rally points, roads in path costs,
-phone check, proofreading, and the ranked ideas list).
+See `DEVELOPMENT_CHECKLIST.md` section 14 (balance pass, campaign re-check,
+online match end-to-end, rally points, roads in path costs, phone check,
+proofreading, and the ranked ideas list).
 
 ## Publishing rule
 

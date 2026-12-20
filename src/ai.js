@@ -5,6 +5,7 @@ import {
 } from './config.js';
 import { dist, dist2, clamp } from './util.js';
 import { findNearestResource } from './sim.js';
+import { newNavalState, analyzeNaval, updateNaval, isLandReachable, findDockSite, navalGeo } from './ainaval.js';
 
 export function initAllAI(g) {
   for (const p of g.players) if (p.isAI) createAIState(g, p.id);
@@ -22,6 +23,7 @@ export function createAIState(g, pid) {
     errors: 0, lastErr: '',
     memoryBase: null, // last enemy building the AI actually saw (its own memory, not map knowledge)
     seenBld: {},      // enemy buildings discovered at any time: remembered until they are destroyed
+    naval: newNavalState(), // fleet, invasion wave, landing force and beachhead state
   };
   g.aiStates[pid] = st;
   return st;
@@ -107,7 +109,8 @@ function aiThink(g, pid, st, d) {
       if (nearHome) { threat = { x: u.x, y: u.y }; break; }
     }
   }
-  const armyLand = my.army.filter(u => !u.isShip);
+  const assaultIds = new Set((st.naval && st.naval.assault && st.naval.assault.ids) || []);
+  const armyLand = my.army.filter(u => !u.isShip && !assaultIds.has(u.id));
   if (threat) {
     const moved = dist(threat.x, threat.y, st.defendX, st.defendY) > 3 * TS;
     if (armyLand.length && (g.time - st.defendOrderT > 4 || moved)) {
@@ -125,6 +128,12 @@ function aiThink(g, pid, st, d) {
   const savingAge = p.age < 3 && !!tc && !tc.advance && ageReady &&
     (p.age === 0 || armyLand.length >= 4) && !(nextAgeCost && g.canAfford(pid, nextAgeCost));
 
+  // ---- naval invasion plan: are enemies cut off by water, what fleet do we need, how much wood to hold back
+  const naval = analyzeNaval(g, pid, st, p, pers, d, base, { savingAge, threat: !!threat });
+  const navalSave = naval.conserveWood || naval.needShips; // hold back extras while the dock and the first fleet are paid for
+  const noWoodSpend = naval.conserveWood; // wood-poor island: no wood for camps until the first fleet exists
+  const navalHold = naval.reserveWood > 0 && p.resources.wood < naval.reserveWood + 60;
+
   // ---- wood saving plan: hold wood for the next essential building so other wood spending waits
   let saveWood = 0;
   if ((bcount.town_center || 0) === 0) saveWood = 275;
@@ -132,6 +141,7 @@ function aiThink(g, pid, st, d) {
   else if ((bcount.mill || 0) === 0 && my.villagers >= 5) saveWood = 100;
   else if ((bcount.barracks || 0) === 0 && my.villagers >= 6) saveWood = 150;
   else if ((bcount.mining_camp || 0) === 0 && my.villagers >= 8 && (bcount.barracks || 0) > 0) saveWood = 75;
+  if (naval.reserveWood > saveWood) saveWood = naval.reserveWood;
   const savingForMarket = (bcount.market || 0) === 0 && my.villagers >= 10 && p.resources.wood < 175;
   const savingWood = (saveWood > 0 && p.resources.wood < saveWood) || savingForMarket;
 
@@ -170,6 +180,7 @@ function aiThink(g, pid, st, d) {
     }
     const ratios = { food: pers.food, wood: pers.wood, gold: pers.gold, stone: pers.stone };
     if (p.resources.wood < 150) ratios.wood += 0.15;
+    if (naval.reserveWood > 0 || naval.conserveWood) ratios.wood += 0.16;
     if ((bcount.lumber_camp || 0) === 0) ratios.wood += 0.08;
     if (p.resources.gold < 120 && p.age >= 1) ratios.gold += 0.10;
     if (p.resources.gold > 500) ratios.gold *= 0.3;
@@ -177,7 +188,13 @@ function aiThink(g, pid, st, d) {
     if (p.resources.stone > 400 || (pers.wall < 0.6 && p.resources.stone > 150)) ratios.stone = 0;
     if (p.age === 0 && p.resources.gold > 250) ratios.gold *= 0.6;
     if (p.age >= 1 && pers.wall > 0.6 && p.resources.stone < 160) ratios.stone += 0.05;
-    if (savingAge) { ratios.food += 0.18; ratios.gold -= 0.08; ratios.stone -= 0.04; }
+    if (savingAge) {
+      const nc = nextAgeCost || {};
+      if ((nc.food || 0) > p.resources.food) ratios.food += 0.18;
+      if ((nc.gold || 0) > p.resources.gold) ratios.gold += 0.20;
+      else ratios.gold -= 0.06;
+      ratios.stone -= 0.04;
+    }
     const maxStone = Math.max(1, Math.floor(my.villagers * 0.12));
     let explorers = 0;
     for (const u of my.idle) {
@@ -210,37 +227,37 @@ function aiThink(g, pid, st, d) {
 
   // ---- economy buildings
   const hasMillOrTC = doneList('mill').length + doneList('town_center').length > 0;
-  if ((bcount.lumber_camp || 0) === 0 && my.villagers >= 4) {
+  if ((bcount.lumber_camp || 0) === 0 && my.villagers >= 4 && !noWoodSpend) {
     const tree = nearestResTo(g, pid, base.x, base.y, 'wood');
     let id = tree ? tryBuild(g, pid, 'lumber_camp', tree.x, tree.y, 5, st) : 0;
     if (!id) tryBuild(g, pid, 'lumber_camp', base.x, base.y, 9, st);
-  } else if (!savingWood && (bcount.lumber_camp || 0) < 3 && my.villagers >= 12) {
+  } else if (!savingWood && !navalSave && (bcount.lumber_camp || 0) < 3 && my.villagers >= 12) {
     const tree = nearestResTo(g, pid, base.x, base.y, 'wood');
     if (tree && dist(tree.x, tree.y, base.x, base.y) > 13 * TS) tryBuild(g, pid, 'lumber_camp', tree.x, tree.y, 5, st);
   }
-  if ((bcount.mill || 0) === 0 && my.villagers >= 5) {
+  if ((bcount.mill || 0) === 0 && my.villagers >= 5 && !noWoodSpend) {
     const berry = nearestResTo(g, pid, base.x, base.y, 'food');
     let id = berry ? tryBuild(g, pid, 'mill', berry.x, berry.y, 5, st) : 0;
     if (!id) tryBuild(g, pid, 'mill', base.x, base.y, 9, st);
   }
   // ---- head buildings of the wood-saving plan, in chain order (the head is attempted first)
   if ((bcount.barracks || 0) === 0 && my.villagers >= 6) tryBuild(g, pid, 'barracks', base.x, base.y, 8, st);
-  if ((bcount.mining_camp || 0) === 0 && my.villagers >= 8 && (bcount.barracks || 0) > 0) {
+  if ((bcount.mining_camp || 0) === 0 && my.villagers >= 8 && (bcount.barracks || 0) > 0 && !noWoodSpend) {
     const gold = nearestResTo(g, pid, base.x, base.y, 'gold');
     let id = gold ? tryBuild(g, pid, 'mining_camp', gold.x, gold.y, 5, st) : 0;
     if (!id) tryBuild(g, pid, 'mining_camp', base.x, base.y, 9, st);
   }
   // second lumber camp / second mill once the village grows, so long walks do not throttle wood and food
-  if (!savingAge && (bcount.lumber_camp || 0) === 1 && my.villagers >= 11 && p.resources.wood >= 100) {
+  if (!savingAge && !navalSave && (bcount.lumber_camp || 0) === 1 && my.villagers >= 11 && p.resources.wood >= 100) {
     const tree = nearestResTo(g, pid, base.x, base.y, 'wood');
     if (tree && dist(tree.x, tree.y, base.x, base.y) > 9 * TS) tryBuild(g, pid, 'lumber_camp', tree.x, tree.y, 5, st);
   }
-  if (!savingAge && (bcount.mill || 0) === 1 && my.villagers >= 13 && p.resources.wood >= 100 && p.resources.food < 600) {
+  if (!savingAge && !navalSave && (bcount.mill || 0) === 1 && my.villagers >= 13 && p.resources.wood >= 100 && p.resources.food < 600) {
     const berry = nearestResTo(g, pid, base.x, base.y, 'food');
     if (berry && dist(berry.x, berry.y, base.x, base.y) > 9 * TS) tryBuild(g, pid, 'mill', berry.x, berry.y, 5, st);
   }
   // ---- forward camps: when a resource lies far from every fitting drop-off, build a camp beside it
-  if (!savingAge && !savingWood && g.time - (st.campT || -999) > 8) {
+  if (!savingAge && !savingWood && !navalSave && g.time - (st.campT || -999) > 8) {
     const campPlan = [
       ['gold', 'mining_camp', 5 + p.age, 12], ['stone', 'mining_camp', 5 + p.age, 13], ['wood', 'lumber_camp', 4 + p.age, 12],
     ];
@@ -256,18 +273,21 @@ function aiThink(g, pid, st, d) {
       if (berries && tryBuild(g, pid, 'mill', berries.x, berries.y, 5, st)) st.campT = g.time;
     }
   }
-  if (p.age >= 1) {
+  if (p.age >= 1 && !navalSave) {
     if ((bcount.blacksmith || 0) === 0 && my.villagers >= 10) tryBuild(g, pid, 'blacksmith', base.x, base.y, 8, st);
     if (!savingWood && (bcount.archery_range || 0) === 0 && my.villagers >= 11) tryBuild(g, pid, 'archery_range', base.x, base.y, 9, st);
     if (!savingWood && (bcount.stable || 0) === 0 && my.villagers >= 12) tryBuild(g, pid, 'stable', base.x, base.y, 9, st);
   }
-  if ((bcount.market || 0) === 0 && my.villagers >= 9 && p.resources.wood >= 175) tryBuild(g, pid, 'market', base.x, base.y, 8, st);
+  if ((bcount.market || 0) === 0 && my.villagers >= 9 && p.resources.wood >= 175 && !navalSave) tryBuild(g, pid, 'market', base.x, base.y, 8, st);
 
-  // ---- farms: the food engine. Built whenever wood is free, even while saving for an age.
+  // ---- farms: the food engine. Built whenever wood is free, even while saving for an age, but never
+  // out of the wood that the naval plan is holding back for the dock and the fleet.
   const desiredFarms = bcount.lumber_camp
     ? Math.min(14, 3 + p.age * 2 + Math.floor(my.villagers / 5) + (pers.wonder > 0.6 ? 1 : 0) + (p.civ === 'valdoria' ? 2 : 0))
     : 1;
-  if (hasMillOrTC && (bcount.farm || 0) + pending('farm') < desiredFarms && p.resources.wood >= 60 && (bcount.farm || 0) < 4 + p.age * 3) {
+  // On a small island a few farms may still be built while wood is held back, otherwise food would stall.
+  const farmHold = navalHold && !(naval.woodPoor && (bcount.farm || 0) + pending('farm') < 4);
+  if (hasMillOrTC && !farmHold && (bcount.farm || 0) + pending('farm') < desiredFarms && p.resources.wood >= 60 && (bcount.farm || 0) < 4 + p.age * 3) {
     const anchor = doneList('mill')[0] || tc;
     if (anchor) {
       const fid = tryBuild(g, pid, 'farm', anchor.x, anchor.y, 7, st);
@@ -280,19 +300,19 @@ function aiThink(g, pid, st, d) {
   }
 
   // ---- towers, siege works, castles (extra wood/stone spending)
-  if (p.age >= 1 && !savingWood && (bcount.watchtower || 0) < (pers.wall > 0.6 ? 4 : 2) && p.resources.stone >= 50 && p.resources.wood >= 100) {
+  if (p.age >= 1 && !savingWood && !navalSave && (bcount.watchtower || 0) < (pers.wall > 0.6 ? 4 : 2) && p.resources.stone >= 50 && p.resources.wood >= 100) {
     tryBuild(g, pid, 'watchtower', base.x, base.y, 8, st);
   }
-  if (p.age >= 2) {
+  if (p.age >= 2 && !navalSave) {
     if (!savingWood && (bcount.siege_workshop || 0) === 0 && my.villagers >= 16) tryBuild(g, pid, 'siege_workshop', base.x, base.y, 9, st);
     if (!savingWood && (bcount.castle || 0) === 0 && my.villagers >= 18) tryBuild(g, pid, 'castle', base.x, base.y, 11, st);
     if (!savingWood && (bcount.fortified_tower || 0) < 2 && p.resources.stone >= 150 && p.resources.wood >= 200) {
       tryBuild(g, pid, 'fortified_tower', base.x, base.y, 8, st);
     }
   }
-  // dock when water is nearby
-  if (!savingAge && !savingWood && (bcount.dock || 0) === 0 && my.villagers >= 8 && p.resources.wood >= 150) {
-    const spot = g.findBuildSpot(pid, 'dock', baseTx, baseTy, 16);
+  // dock when water is nearby (when an enemy lies across the sea the naval planner builds and keeps the dock)
+  if (!savingAge && !savingWood && !naval.acrossWater && (bcount.dock || 0) === 0 && my.villagers >= 8 && p.resources.wood >= 150) {
+    const spot = findDockSite(g, pid, base, naval.geo) || g.findBuildSpot(pid, 'dock', baseTx, baseTy, 16);
     if (spot) {
       const builder = pickBuilder(g, pid, (spot.bx + 1.5) * TS, (spot.by + 1.5) * TS);
       g.act(pid, { type: 'place', btype: 'dock', tx: spot.bx, ty: spot.by, builders: builder ? [builder] : [], silent: true });
@@ -303,7 +323,7 @@ function aiThink(g, pid, st, d) {
   if (!savingAge && !savingWood && pers.wall >= 0.9) aiWalls(g, pid, st, tc, pers);
 
   // ---- expansion
-  if (!savingAge && (pers.expansion >= 0.7 || my.villagers >= 24) && g.time - st.expandT > 90 && doneList('town_center').length < 2 &&
+  if (!savingAge && !navalSave && (pers.expansion >= 0.7 || my.villagers >= 24) && g.time - st.expandT > 90 && doneList('town_center').length < 2 &&
       my.villagers >= 14 && g.canAfford(pid, { wood: 275, stone: 100, food: 50 })) {
     const site = findExpansionSite(g, pid, base);
     if (site) {
@@ -344,7 +364,12 @@ function aiThink(g, pid, st, d) {
     if (b.owner !== pid || !b.done) continue;
     for (const q of b.queue) { const cls = UNITS[q.type].cls; if (['infantry', 'archer', 'cavalry', 'siege'].includes(cls)) queuedMil++; }
   }
-  const canTrainMil = !savingAge || (my.army.length + queuedMil < (p.age === 0 ? 3 : 4));
+  // While saving for an age the army is normally frozen small; an enemy across the water is a real war,
+  // so the army keeps growing to the planned wave size instead.
+  const warArmyCap = (naval.acrossWater && naval.prepare) ? Math.max(4, Math.min(targetArmy, naval.waveSize)) : (p.age === 0 ? 3 : 4);
+  const canTrainMil = !savingAge || (my.army.length + queuedMil < warArmyCap);
+  // Keep population free for the missing ships of the fleet so a full army can never lock the navy out.
+  const fleetPop = (naval.prepare && naval.acrossWater) ? (naval.missPop || 0) : 0;
   if (canTrainMil && my.army.length + queuedMil < targetArmy) {
     for (const b of g.buildings) {
       if (b.owner !== pid || !b.done || b.queue.length >= 2) continue;
@@ -352,7 +377,7 @@ function aiThink(g, pid, st, d) {
       const list = g.trainableUnits(pid, b.type).filter(t => ['infantry', 'archer', 'cavalry', 'siege'].includes(UNITS[t].cls) && t !== 'scout');
       if (!list.length) continue;
       const pick = chooseUnit(g, pid, st, b, list);
-      if (pick && g.popSpace(pid) >= UNITS[pick].pop) {
+      if (pick && g.popSpace(pid) - fleetPop >= UNITS[pick].pop) {
         const ucost = g.unitCost(pid, pick);
         // villagers come first: always keep 50 food for the next one while the village is still growing
         if (growingVillage && p.resources.food - (ucost.food || 0) < 50) continue;
@@ -360,15 +385,8 @@ function aiThink(g, pid, st, d) {
       }
     }
   }
-  // docks & markets
-  if (!savingAge) for (const b of doneList('dock')) {
-    if (b.queue.length >= 2) continue;
-    if ((my.byType.fishing_boat || 0) < 2 && g.canAfford(pid, g.unitCost(pid, 'fishing_boat')) && g.popSpace(pid) >= 1) {
-      g.act(pid, { type: 'train', building: b.id, unit: 'fishing_boat', silent: true });
-    } else if (p.age >= 1 && (my.byType.warship || 0) < 3 && g.canAfford(pid, g.unitCost(pid, 'warship')) && g.popSpace(pid) >= 2) {
-      g.act(pid, { type: 'train', building: b.id, unit: 'warship', silent: true });
-    }
-  }
+  // docks (fishing boats, transports, escorts), transport loading, invasion waves, landings and escorts
+  updateNaval(g, pid, st, p, pers, d, base, naval);
   if (!savingAge) for (const b of doneList('market')) {
     if (b.queue.length < 1 && (my.byType.trade_cart || 0) < 2 && g.canAfford(pid, g.unitCost(pid, 'trade_cart')) && g.popSpace(pid) >= 1 && hasTradeRoute(g, pid, false)) {
       g.act(pid, { type: 'train', building: b.id, unit: 'trade_cart', silent: true });
@@ -383,7 +401,9 @@ function aiThink(g, pid, st, d) {
     const needAgeGold = savingAge && nextCost && r.gold < (nextCost.gold || 0) && r.food > (nextCost.food || 0) + 400;
     // Wood is the one resource that runs out on a small map: buy it with spare gold whenever the stock is low,
     // except while every coin is needed to pay for the next age.
-    const buyWood = r.gold > 180 && r.wood < 100 && !(savingAge && nextCost && (nextCost.gold || 0) > r.gold);
+    // On a small island wood runs out first: buy wood whenever the stock is under what the dock or the fleet needs.
+    const woodWant = Math.max(100, Math.min(260, (naval.reserveWood || 0) + 60));
+    const buyWood = r.gold > 180 && r.wood < woodWant && !(savingAge && nextCost && (nextCost.gold || 0) > r.gold);
     if (buyWood) g.act(pid, { type: 'trade', res: 'wood', dir: 'buy', amount: 100, silent: true });
     else if (needAgeFood) g.act(pid, { type: 'trade', res: 'food', dir: 'buy', amount: 100, silent: true });
     else if (needAgeGold) g.act(pid, { type: 'trade', res: 'food', dir: 'sell', amount: 100, silent: true });
@@ -396,7 +416,7 @@ function aiThink(g, pid, st, d) {
   }
 
   // ---- wonder
-  if (!savingAge && g.victory.includes('wonder') && p.age >= 3 && (bcount.wonder || 0) === 0 && g.time - st.wonderT > 30 &&
+  if (!savingAge && !navalSave && g.victory.includes('wonder') && p.age >= 3 && (bcount.wonder || 0) === 0 && g.time - st.wonderT > 30 &&
       g.canAfford(pid, g.buildingCost(pid, 'wonder'))) {
     const wid = tryBuild(g, pid, 'wonder', base.x, base.y, 11, st);
     if (wid) {
@@ -445,14 +465,15 @@ function aiThink(g, pid, st, d) {
         }
       }
       if (!tgt) {
-        const nb = nearestKnownEnemyBuilding(g, pid, st, base);
+        const landOk = (ent) => isLandReachable(g, pid, naval.geo, ent.x, ent.y);
+        const nb = nearestKnownEnemyBuilding(g, pid, st, base, landOk);
         if (nb) { tgt = nb; st.attackTargetId = nb.id; st.attackX = nb.x; st.attackY = nb.y; st.attackOrderT = 0; }
         else {
           st.attackTargetId = 0;
           let ax = 0, ay = 0;
           for (const u of armyLand) { ax += u.x; ay += u.y; }
           ax /= Math.max(1, armyLand.length); ay /= Math.max(1, armyLand.length);
-          const t = enemyStartTarget(g, pid, base, ax, ay) || armyFrontier(g, pid, base, st.attackX, st.attackY) || exploreTargetFrom(g, pid, base.x, base.y);
+          const t = enemyStartTarget(g, pid, base, ax, ay, (q) => isLandReachable(g, pid, naval.geo, q.startX, q.startY)) || armyFrontier(g, pid, base, st.attackX, st.attackY) || exploreTargetFrom(g, pid, base.x, base.y);
           if (t) { st.attackX = t.x; st.attackY = t.y; }
         }
       }
@@ -474,7 +495,7 @@ function aiThink(g, pid, st, d) {
     }
   } else if (st.attackPhase === 'retreat') {
     if (g.time - st.lastAttackT > 20) st.attackPhase = 'idle';
-  } else if (attackReady && g.time - st.lastAttackT > 28 && !threat && p.age >= 1) {
+  } else if (attackReady && naval.landEnemy && g.time - st.lastAttackT > 28 && !threat && p.age >= 1) {
     // March when the army can beat what the enemy can field. Aggressive leaders accept worse odds; careful ones
     // wait until they are stronger. A full army always marches (no endless hoarding), and a broken enemy needs no big wave.
     const myPow = g.militaryPower(pid);
@@ -487,7 +508,8 @@ function aiThink(g, pid, st, d) {
     const fullArmy = armyLand.length >= Math.max(attackThreshold, targetArmy - 1);
     const strongEnough = myPow >= enemyPow * ratio || enemyPow < 12 || fullArmy || (restless && myPow >= enemyPow * 0.8);
     if (strongEnough) {
-      const nb = nearestKnownEnemyBuilding(g, pid, st, base);
+      const landOk = (ent) => isLandReachable(g, pid, naval.geo, ent.x, ent.y);
+      const nb = nearestKnownEnemyBuilding(g, pid, st, base, landOk);
       let tx = 0, ty = 0, tid = 0;
       if (nb) { tx = nb.x; ty = nb.y; tid = nb.id; }
       else {
@@ -495,7 +517,7 @@ function aiThink(g, pid, st, d) {
         let ax = 0, ay = 0;
         for (const u of armyLand) { ax += u.x; ay += u.y; }
         ax /= Math.max(1, armyLand.length); ay /= Math.max(1, armyLand.length);
-        const t = enemyStartTarget(g, pid, base, ax, ay) || armyFrontier(g, pid, base) || exploreTargetFrom(g, pid, base.x, base.y);
+        const t = enemyStartTarget(g, pid, base, ax, ay, (q) => isLandReachable(g, pid, naval.geo, q.startX, q.startY)) || armyFrontier(g, pid, base) || exploreTargetFrom(g, pid, base.x, base.y);
         if (t) { tx = t.x; ty = t.y; }
       }
       if (tx || ty) {
@@ -604,13 +626,14 @@ function updateIntel(g, pid, st) {
   if (seen > 0) st.enemyMix = mix;
 }
 
-function nearestKnownEnemyBuilding(g, pid, st, base) {
+function nearestKnownEnemyBuilding(g, pid, st, base, filter) {
   let best = null, bd = 1e18;
   for (const k of Object.keys(st.known)) {
     const e = st.known[k];
     if (e.kind !== 'building') continue;
     const ent = g.byId.get(e.id);
     if (!ent || ent.dead || !g.isEnemy(pid, ent.owner)) continue;
+    if (filter && !filter(ent)) continue;
     if (st.badAtk && st.badAtk[e.id] > g.time) continue;
     let d = dist2(base.x, base.y, e.x, e.y);
     if (ent.type === 'town_center') d *= 0.45;
@@ -621,6 +644,7 @@ function nearestKnownEnemyBuilding(g, pid, st, base) {
     for (const k of Object.keys(st.seenBld)) {
       const ent = g.byId.get(+k);
       if (!ent || ent.dead || !g.isEnemy(pid, ent.owner)) continue;
+      if (filter && !filter(ent)) continue;
       if (st.badAtk && st.badAtk[ent.id] > g.time) continue;
       let d = dist2(base.x, base.y, ent.x, ent.y);
       if (ent.type === 'town_center') d *= 0.45;
@@ -629,7 +653,7 @@ function nearestKnownEnemyBuilding(g, pid, st, base) {
   }
   if (!best && st.memoryBase) {
     const ent = g.byId.get(st.memoryBase.id);
-    if (ent && !ent.dead && g.isEnemy(pid, ent.owner) && !(st.badAtk && st.badAtk[ent.id] > g.time)) best = ent;
+    if (ent && !ent.dead && g.isEnemy(pid, ent.owner) && !(filter && !filter(ent)) && !(st.badAtk && st.badAtk[ent.id] > g.time)) best = ent;
   }
   return best;
 }
@@ -704,10 +728,11 @@ export function armyFrontier(g, pid, base, curX, curY) {
 
 // No enemy building is known: march for the enemy's starting grounds (where the rival realm began),
 // unless the army already stands there; then the unexplored ground is searched instead.
-function enemyStartTarget(g, pid, base, armyX, armyY) {
+function enemyStartTarget(g, pid, base, armyX, armyY, filter) {
   let best = null, bd = 1e18;
   for (const q of g.players) {
     if (q.id === pid || q.defeated || !g.isEnemy(pid, q.id)) continue;
+    if (filter && !filter(q)) continue;
     const d = dist2(base.x, base.y, q.startX, q.startY);
     if (d < bd) { bd = d; best = q; }
   }
@@ -734,18 +759,23 @@ function rebalanceWorkers(g, pid, st, p, pers, savingAge) {
   if (total < 5) return;
   const r = p.resources;
   const want = { food: pers.food, wood: pers.wood, gold: pers.gold, stone: pers.stone };
+  const nextCostReb = savingAge && p.age < 3 ? (AGE_COST[p.age + 1] || {}) : null;
+  const savingGold = !!nextCostReb && (nextCostReb.gold || 0) > r.gold;
+  const savingFood = !!nextCostReb && (nextCostReb.food || 0) > r.food;
   if (savingAge) {
-    const cost = p.age < 3 ? AGE_COST[p.age + 1] : {};
-    want.food += 0.16;
-    if ((cost.gold || 0) > r.gold) want.gold += 0.06;
+    if (savingFood) want.food += 0.16;
+    if (savingGold) want.gold += 0.22;
     want.stone *= 0.5;
   }
   if (r.wood < 90) want.wood += r.wood < 50 ? 0.2 : 0.14;
+  if (st.naval && (st.naval.conserveWood || (st.naval.reserveWood > 0 && r.wood < st.naval.reserveWood + 60))) want.wood += 0.16;
   if (r.food < 90) want.food += 0.12;
   if (r.gold < 80 && p.age >= 1) want.gold += 0.12;
   if (r.stone < 50 && p.age >= 1) want.stone += 0.03;
-  if (r.gold > 450) want.gold *= 0.35;
-  if (r.gold > 800) want.gold *= 0.2;
+  if (!savingGold) {
+    if (r.gold > 450) want.gold *= 0.35;
+    if (r.gold > 800) want.gold *= 0.2;
+  }
   if (p.age === 0) { want.gold *= r.gold > 250 ? 0.4 : 0.8; want.stone = pers.wall >= 0.7 ? want.stone * 0.6 : 0; }
   if (r.stone > 400 || (pers.wall < 0.6 && r.stone > 150)) want.stone = 0;
   const sum = want.food + want.wood + want.gold + want.stone || 1;
@@ -850,12 +880,13 @@ function wouldSeal(g, pid, btype, bx, by) {
     if (cost[i] > 0 && !gates[i]) extra.add(i);
   }
   if (!extra.size) return false;
-  const count = (blocks) => {
+  const flood = (blocks, mark) => {
     const seen = new Uint8Array(w * h), q = new Int32Array(w * h);
-    let qh = 0, qt = 0;
+    let qh = 0, qt = 0, hits = 0;
     const s = st.y * w + st.x;
-    if (blocks.has(s)) return 0;
+    if (blocks.has(s)) return { n: 0, hits: 0 };
     seen[s] = 1; q[qt++] = s;
+    if (mark && mark.has(s)) hits++;
     while (qh < qt) {
       const c = q[qh++], x = c % w, y = (c / w) | 0;
       for (let d = 0; d < 4; d++) {
@@ -866,17 +897,22 @@ function wouldSeal(g, pid, btype, bx, by) {
         const gt = gates[ni];
         if (gt && gt !== pid + 1) continue;
         seen[ni] = 1; q[qt++] = ni;
+        if (mark && mark.has(ni)) hits++;
       }
     }
-    return qt;
+    return { n: qt, hits };
   };
-  const before = count(EMPTY_SET);
-  const after = count(extra);
-  return after < before - 10 && after < Math.max(70, before * 0.6);
+  const before = flood(EMPTY_SET, extra);
+  const after = flood(extra, null);
+  // Any land tile cut off from the main area beyond the footprint itself (even a small courtyard holding our own units) is rejected.
+  return after.n < before.n - before.hits;
 }
 
 function findAiSpot(g, pid, btype, tx, ty, radius) {
   const size = BUILDINGS[btype].size;
+  // The site must lie on land the villagers can reach from our Town Centre (not in a sealed-off pocket).
+  let geo = null;
+  for (const b of g.buildings) if (b.owner === pid && b.type === 'town_center' && b.done) { geo = navalGeo(g, pid, b); break; }
   for (let r = 0; r <= radius; r++) {
     for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
@@ -886,6 +922,13 @@ function findAiSpot(g, pid, btype, tx, ty, radius) {
       let closed = false;
       for (let yy = by; yy < by + size && !closed; yy++) for (let xx = bx; xx < bx + size; xx++) if (g.tileClosedTo(pid, xx, yy)) { closed = true; break; }
       if (closed) continue;
+      if (geo && btype !== 'dock') {
+        let reach = false;
+        for (let yy = by; yy < by + size && !reach; yy++) for (let xx = bx; xx < bx + size; xx++) {
+          if (xx >= 0 && yy >= 0 && xx < g.w && yy < g.h && geo.land[yy * g.w + xx]) { reach = true; break; }
+        }
+        if (!reach) continue;
+      }
       if (wouldSeal(g, pid, btype, bx, by)) continue;
       return { bx, by };
     }

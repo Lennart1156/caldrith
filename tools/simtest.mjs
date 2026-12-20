@@ -2,8 +2,9 @@
 import { Game } from '../src/game.js';
 import { updateGame, assignIdleVillagers } from '../src/sim.js';
 import { initAllAI, updateAI } from '../src/ai.js';
-import { T, TS, UNITS, BUILDINGS, RES_IDS, BALANCE } from '../src/config.js';
+import { T, TS, UNITS, BUILDINGS, RES_IDS, BALANCE, PERSONALITIES, DIFFICULTY } from '../src/config.js';
 import { generateMap, EUROPE_BOUNDS, EUROPE_COUNTRIES, europeCountryAt } from '../src/mapgen.js';
+import { navalGeo, isLandReachable, coastApproach, findDockSite, findMusterSpots, navalProfile, analyzeNaval, evalNavalThreat, findLandingSpot, targetLandmass } from '../src/ainaval.js';
 
 const DT = 1 / 30;
 let failures = 0;
@@ -407,6 +408,315 @@ check('research: masonry started', !!techOk);
 step(g4, 35, false);
 check('research: masonry done', g4.players[0].researched.includes('masonry'));
 check('research: effect applied', g4.players[0].bonus.buildingHp > 1.1, `buildingHp=${g4.players[0].bonus.buildingHp.toFixed(2)}`);
+
+// ---------- Test 7: naval warfare — docks, transports, loading, escorts, landings, fog, save/load, commands
+{
+  const baseCfg = (mapType, seed, over = {}) => ({
+    seed, mapType, mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 600, startingVillagers: 3, startingScout: true, fog: true,
+    players: [
+      { name: 'A', civ: 'kaldmark', team: 0, isAI: false, difficulty: 'normal', personality: 'balanced' },
+      { name: 'B', civ: 'valdoria', team: 1, isAI: false, difficulty: 'normal', personality: 'balanced' },
+    ], ...over,
+  });
+  const gn = new Game(baseCfg('islands', 777));
+  initAllAI(gn);
+  const tcA = gn.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const tcB = gn.buildings.find(b => b.owner === 1 && b.type === 'town_center');
+  const geoA = navalGeo(gn, 0, tcA);
+  const geoB = navalGeo(gn, 1, tcB);
+  check('naval pathfinding: islands have no land route between the two bases', !isLandReachable(gn, 0, geoA, tcB.x, tcB.y, 3) && !isLandReachable(gn, 1, geoB, tcA.x, tcA.y, 3));
+  const coast = coastApproach(gn, 0, geoA, tcB.x, tcB.y, 14);
+  check('naval pathfinding: open sea reaches the enemy coast', !!coast && gn.costShip[coast.ty * gn.w + coast.tx] > 0 && geoA.water[coast.ty * gn.w + coast.tx] === 1, coast ? `tile=${coast.tx},${coast.ty}` : 'no coast');
+  const dockSite = findDockSite(gn, 0, tcA, geoA);
+  check('dock: a coastal site next to the base is found', !!dockSite, dockSite ? `tile=${dockSite.bx},${dockSite.by}` : 'none');
+
+  // dock construction and transport production through ordinary player commands
+  gn.players[0].resources = { food: 2000, wood: 2000, gold: 1000, stone: 600 };
+  gn.players[0].age = 1; // Age II unlocks transport ships and warships
+  const vilIds = gn.units.filter(u => u.owner === 0 && u.type === 'villager').map(u => u.id);
+  const dockId = gn.act(0, { type: 'place', btype: 'dock', tx: dockSite.bx, ty: dockSite.by, builders: vilIds });
+  check('dock: site placed at the coastal site', typeof dockId === 'number' && !!gn.byId.get(dockId));
+  step(gn, 45, false);
+  const dock = gn.byId.get(dockId);
+  check('dock: construction completes', !!(dock && dock.done), dock ? `progress=${dock.progress.toFixed(2)}` : 'missing');
+  const nUnits0 = gn.units.filter(u => u.owner === 0).length;
+  const trOk = gn.act(0, { type: 'train', building: dockId, unit: 'transport_ship' });
+  check('transport: production queued at the dock', trOk === true);
+  step(gn, 25, false);
+  const transport = gn.units.find(u => u.owner === 0 && u.type === 'transport_ship');
+  check('transport: dock produces the ship', !!transport && gn.units.filter(u => u.owner === 0).length > nUnits0, transport ? `at ${Math.round(transport.x)},${Math.round(transport.y)}` : 'none');
+  const wOnShip = transport ? Math.floor(transport.y / TS) * gn.w + Math.floor(transport.x / TS) : -1;
+  check('transport: capacity is 10, starts empty and sits on open water', !!transport && UNITS.transport_ship.capacity === 10 && transport.cargo.length === 0 && gn.costShip[wOnShip] > 0 && geoA.water[wOnShip] === 1);
+
+  // load a squad next to the ship: 11 soldiers compete for 10 places
+  const spots = findMusterSpots(gn, 0, geoA, tcA, null, 6);
+  let moor = null, beach = null;
+  for (const sp of spots) {
+    for (let dy = -1; dy <= 1 && !beach; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const lx = sp.tx + dx, ly = sp.ty + dy;
+      if (lx < 0 || ly < 0 || lx >= gn.w || ly >= gn.h) continue;
+      const li = ly * gn.w + lx;
+      if (gn.costLand[li] > 0 && !gn.gateOwner[li] && geoA.land[li]) { beach = { tx: lx, ty: ly }; moor = sp; break; }
+    }
+    if (beach) break;
+  }
+  check('transport: a mooring spot next to our shore exists', !!moor && !!beach);
+  transport.x = moor.x; transport.y = moor.y; transport.path = []; transport.pathIdx = 0; transport.order = { type: 'idle' };
+  const squad = [];
+  for (let k = 0; k < 11; k++) {
+    const u = gn.addUnit('swordsman', 0, (beach.tx + 0.5) * TS, (beach.ty + 0.5) * TS);
+    squad.push(u);
+  }
+  check('transport: foreign player cannot load our ship', gn.applyOrder(1, [squad[0].id], { type: 'load', targetId: transport.id }) === false);
+  const loadOk = gn.act(0, { type: 'order', units: squad.map(u => u.id), order: { type: 'load', targetId: transport.id } });
+  check('transport: load order accepted through g.act', loadOk === true);
+  step(gn, 2, false);
+  const aboard = transport.cargo.map(id => gn.byId.get(id)).filter(Boolean);
+  const left = squad.filter(u => !gn.byId.get(u.id).garrison);
+  check('transport: capacity 10 is respected — 10 of 11 soldiers board, 1 stays ashore', transport.cargo.length === 10 && left.length === 1, `cargo=${transport.cargo.length}, ashore=${left.length}`);
+  check('transport: every passenger belongs to the ship owner and points to the ship', aboard.length === 10 && aboard.every(u => u.owner === 0 && u.garrison === transport.id && gn.byId.get(transport.id).cargo.includes(u.id)));
+
+  // save / load with units aboard, then unload through the command path (multiplayer compatibility)
+  const snapN = JSON.parse(JSON.stringify(gn.serialize()));
+  const gl = new Game(baseCfg('islands', 777), snapN);
+  const sh2 = gl.byId.get(transport.id);
+  const cargoOk = !!sh2 && sh2.cargo.length === 10 && sh2.cargo.every(id => { const cu = gl.byId.get(id); return cu && cu.owner === 0 && cu.garrison === sh2.id; });
+  check('save/load: transport keeps its 10 passengers after loading a save', cargoOk);
+  const extra = gl.byId.get(left[0].id);
+  if (extra) gl.applyOrder(0, [extra.id], { type: 'stop' });
+  const unloadOk = gl.act(0, { type: 'order', units: [sh2.id], order: { type: 'unload' } });
+  check('save/load: unload order accepted after loading', unloadOk === true);
+  step(gl, 4, false);
+  const landed = gl.units.filter(u => u.owner === 0 && u.type === 'swordsman' && gl.byId.get(u.id));
+  check('unload: all 10 passengers leave the ship and stand on land', sh2.cargo.length === 0 && landed.length === 11 && landed.every(u => !u.garrison && gl.costLand[Math.floor(u.y / TS) * gl.w + Math.floor(u.x / TS)] > 0), `cargo=${sh2.cargo.length}, onLand=${landed.length}`);
+
+  // ship destruction with cargo: passengers are removed cleanly and population is freed
+  const gnShip = gn.byId.get(transport.id);
+  const popBefore = gn.players[0].popUsed;
+  const ownedBefore = gn.units.filter(u => u.owner === 0).length;
+  gn.removeUnit(gnShip, {});
+  check('ship loss: destroyed transport takes its cargo with it (no orphaned soldiers)', !gn.byId.get(transport.id) && gn.units.filter(u => u.garrison === transport.id).length === 0 && gn.units.filter(u => u.owner === 0).length === ownedBefore - 11, `units ${ownedBefore} -> ${gn.units.filter(u => u.owner === 0).length}`);
+  check('ship loss: population of ship and cargo is freed', gn.players[0].popUsed === popBefore - (UNITS.transport_ship.pop + 10 * UNITS.swordsman.pop), `pop ${popBefore} -> ${gn.players[0].popUsed}`);
+}
+
+// ---------- Test 7b: escorts, threat evaluation, fog-limited landing choice, personalities and difficulty
+{
+  const eCfg = (over = {}) => ({
+    seed: 777, mapType: 'islands', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 600, startingVillagers: 3, startingScout: true, fog: true,
+    players: [
+      { name: 'A', civ: 'kaldmark', team: 0, isAI: true, difficulty: 'normal', personality: 'balanced' },
+      { name: 'B', civ: 'valdoria', team: 1, isAI: true, difficulty: 'normal', personality: 'balanced' },
+    ], ...over,
+  });
+  // threat evaluation on open water
+  const ge = new Game(eCfg({ fog: false, players: eCfg().players.map(p => ({ ...p, isAI: false })) }));
+  initAllAI(ge);
+  const tc0 = ge.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const geoE = navalGeo(ge, 0, tc0);
+  const moor = findMusterSpots(ge, 0, geoE, tc0, null, 1)[0];
+  const mx = moor.x, my = moor.y;
+  const tr = ge.addUnit('transport_ship', 0, mx, my);
+  const friend1 = ge.addUnit('warship', 0, mx + 60, my);
+  const foe = [ge.addUnit('warship', 1, mx + 130, my), ge.addUnit('warship', 1, mx + 130, my + 50), ge.addUnit('warship', 1, mx + 130, my - 50)];
+  const profB = navalProfile(PERSONALITIES.balanced, DIFFICULTY.normal);
+  const thWeak = evalNavalThreat(ge, 0, [tr], [friend1], profB);
+  check('escort: a lone transport facing three warships is outmatched', thWeak.enemyNear === true && thWeak.outmatched === true && thWeak.engage === false, `enemyPow=${thWeak.enemyPow.toFixed(1)}, ourPow=${thWeak.ourPow.toFixed(1)}`);
+  friend1.dead = true; ge.units.splice(ge.units.indexOf(friend1), 1);
+  const escorts = [];
+  for (let k = 0; k < 4; k++) escorts.push(ge.addUnit('warship', 0, mx - 40, my + (k - 1.5) * 45));
+  const thStrong = evalNavalThreat(ge, 0, [tr], escorts, profB);
+  check('escort: a strong escort engages the enemy fleet', thStrong.outmatched === false && thStrong.engage === true && thStrong.engageId > 0, `enemyPow=${thStrong.enemyPow.toFixed(1)}, ourPow=${thStrong.ourPow.toFixed(1)}`);
+  for (const f of foe) { f.dead = true; ge.units.splice(ge.units.indexOf(f), 1); }
+  const thCalm = evalNavalThreat(ge, 0, [tr], escorts, profB);
+  check('escort: no needless fight when no enemy fleet is near', thCalm.enemyNear === false && thCalm.outmatched === false && thCalm.engage === false);
+
+  // fog-limited intelligence and landing choice
+  const gf = new Game(eCfg({ startResources: 200 }));
+  const t0f = gf.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const t1f = gf.buildings.find(b => b.owner === 1 && b.type === 'town_center');
+  const g0f = navalGeo(gf, 0, t0f);
+  const p0 = gf.players[0];
+  for (let k = 0; k < 5; k++) { const sp = gf.findFreeSpotNear(t0f.x + 50 + k * 6, t0f.y + 70, false); gf.addUnit('villager', 0, sp.x, sp.y); }
+  const st0 = { known: {}, seenBld: {} };
+  const plan0 = analyzeNaval(gf, 0, st0, p0, PERSONALITIES.balanced, DIFFICULTY.normal, t0f);
+  check('naval strategy: islands AI sees the enemy across the water and wants a dock', plan0.acrossWater === true && !!plan0.target && plan0.target.pid === 1 && plan0.wantDock === true && plan0.needDock === true, `target=${plan0.target ? plan0.target.pid : 'none'} wantDock=${plan0.wantDock} dock=${plan0.needDock}`);
+  check('naval strategy: land route to the target is rejected', !isLandReachable(gf, 0, g0f, plan0.target.x, plan0.target.y, 3));
+  const seenB = Object.values(st0.seenBld || {});
+  const leaked = seenB.filter(e => { const b = gf.byId.get(e.id); return b && gf.fog[0][Math.floor(b.y / TS) * gf.w + Math.floor(b.x / TS)] === 0; });
+  check('fog: AI memory holds no enemy building in unexplored ground', leaked.length === 0, `known=${seenB.length}, leaked=${leaked.length}`);
+  check('fog: far enemy base is not yet scouted (target uses the public start position)', !gf.isExploredPx(0, t1f.x, t1f.y) && (plan0.target.id === 0 || gf.isExploredPx(0, plan0.target.x, plan0.target.y)));
+  const noSpot = findLandingSpot(gf, 0, st0, g0f, t1f.x, t1f.y, {});
+  check('landing: no landing site is picked on an unexplored coast', noSpot === null);
+  // scout the enemy shore: reveal the fog around the enemy town centre
+  const cx1 = Math.floor(t1f.x / TS), cy1 = Math.floor(t1f.y / TS);
+  for (let dy = -13; dy <= 13; dy++) for (let dx = -13; dx <= 13; dx++) {
+    if (dx * dx + dy * dy > 13 * 13) continue;
+    const fx = cx1 + dx, fy = cy1 + dy;
+    if (fx >= 0 && fy >= 0 && fx < gf.w && fy < gf.h) gf.fog[0][fy * gf.w + fx] = 1;
+  }
+  const spot = findLandingSpot(gf, 0, st0, g0f, t1f.x, t1f.y, { pers: PERSONALITIES.balanced });
+  const lm = targetLandmass(gf, t1f.x, t1f.y);
+  check('landing: a beachhead is chosen on the enemy land mass in explored ground', !!spot && !!lm && !!lm.mask[Math.floor(spot.y / TS) * gf.w + Math.floor(spot.x / TS)] && gf.fog[0][Math.floor(spot.y / TS) * gf.w + Math.floor(spot.x / TS)] > 0 && gf.costLand[Math.floor(spot.y / TS) * gf.w + Math.floor(spot.x / TS)] > 0 && gf.costShip[Math.floor(spot.parkY / TS) * gf.w + Math.floor(spot.parkX / TS)] > 0, spot ? `beach=${spot.tx},${spot.ty} score=${spot.score.toFixed(1)}` : 'none');
+  check('landing: the site has a parking water tile in reachable open sea', !!spot && g0f.water[Math.floor(spot.parkY / TS) * gf.w + Math.floor(spot.parkX / TS)] === 1);
+
+  // personalities and difficulty change fleet planning, never resources
+  const pA = navalProfile(PERSONALITIES.aggressive, DIFFICULTY.normal);
+  const pD = navalProfile(PERSONALITIES.defensive, DIFFICULTY.normal);
+  const pE = navalProfile(PERSONALITIES.economic, DIFFICULTY.normal);
+  const pX = navalProfile(PERSONALITIES.expansionist, DIFFICULTY.normal);
+  check('personalities: aggressive raids earlier with fewer escorts than defensive', pA.prepVill < pD.prepVill && pA.waveMul < pD.waveMul && pA.escortRatio < pD.escortRatio && pA.retreatRatio > pD.retreatRatio);
+  check('personalities: economic prepares a bigger economy before sailing, expansionist is fastest to expand', pE.prepVill > navalProfile(PERSONALITIES.balanced, DIFFICULTY.normal).prepVill && pX.prepVill < navalProfile(PERSONALITIES.balanced, DIFFICULTY.normal).prepVill && pX.escortRatio < 1);
+  const capOld = p0.popCap; p0.popCap = 60;
+  const planA = analyzeNaval(gf, 0, st0, p0, PERSONALITIES.aggressive, DIFFICULTY.normal, t0f);
+  const planD = analyzeNaval(gf, 0, st0, p0, PERSONALITIES.defensive, DIFFICULTY.normal, t0f);
+  check('personalities: aggressive plans a smaller, lighter wave than defensive for the same island', planA.waveSize < planD.waveSize && planA.escortsWanted <= planD.escortsWanted, `aggressive=${planA.waveSize}/${planA.escortsWanted} defensive=${planD.waveSize}/${planD.escortsWanted}`);
+  const planEasy = analyzeNaval(gf, 0, st0, p0, PERSONALITIES.balanced, DIFFICULTY.easy, t0f);
+  const planExpert = analyzeNaval(gf, 0, st0, p0, PERSONALITIES.balanced, DIFFICULTY.expert, t0f);
+  p0.popCap = capOld;
+  const dEasy = navalProfile(PERSONALITIES.balanced, DIFFICULTY.easy), dExpert = navalProfile(PERSONALITIES.balanced, DIFFICULTY.expert);
+  check('difficulty: expert plans a heavier fleet and reacts faster than easy', (planExpert.waveSize > planEasy.waveSize || planExpert.escortsWanted > planEasy.escortsWanted) && dExpert.reaction > dEasy.reaction && dExpert.orderEvery < dEasy.orderEvery, `easy=${planEasy.waveSize}/${planEasy.escortsWanted} expert=${planExpert.waveSize}/${planExpert.escortsWanted}`);
+  const freeRes = Object.values(DIFFICULTY).some(d => Object.keys(d).some(k => /^(resources?|bonus|free|gift)/i.test(k)));
+  const gStart = new Game(eCfg({ players: [
+    { name: 'A', civ: 'kaldmark', team: 0, isAI: true, difficulty: 'expert', personality: 'balanced' },
+    { name: 'B', civ: 'valdoria', team: 1, isAI: true, difficulty: 'easy', personality: 'balanced' },
+  ] }));
+  const startSame = ['food', 'wood', 'gold', 'stone'].every(r => gStart.players[0].resources[r] === gStart.players[1].resources[r] && gStart.players[0].resources[r] === (r === 'food' || r === 'wood' ? 600 : 300));
+  check('difficulty: no free resources — easy and expert both start with the same set resources', !freeRes && startSame, `expert=${JSON.stringify(gStart.players[0].resources)} easy=${JSON.stringify(gStart.players[1].resources)}`);
+}
+
+// ---------- Test 8: seeded AI-vs-AI matches on Islands and Archipelago reach conquest by sea
+const NAVAL_MATCHES = [
+  { seed: 777, mapType: 'islands', dA: 'hard', pA: 'aggressive', dB: 'normal', pB: 'defensive' },
+  { seed: 2026, mapType: 'islands', dA: 'normal', pA: 'expansionist', dB: 'normal', pB: 'economic' },
+  { seed: 777, mapType: 'archipelago', dA: 'normal', pA: 'balanced', dB: 'normal', pB: 'balanced' },
+  { seed: 1234, mapType: 'archipelago', dA: 'normal', pA: 'balanced', dB: 'normal', pB: 'balanced' },
+];
+{
+  const landSet = (g, pid) => {
+    const tc = g.buildings.find(b => b.owner === pid && b.type === 'town_center');
+    const w = g.w, h = g.h;
+    const out = new Uint8Array(w * h);
+    if (!tc) return out;
+    const st = g.paths.nearestPassable(g.costLand, g.gateOwner, pid, Math.floor(tc.x / TS), Math.floor(tc.y / TS), 6);
+    if (!st) return out;
+    const q = [st.y * w + st.x]; out[q[0]] = 1;
+    for (let qi = 0; qi < q.length; qi++) {
+      const c = q[qi], cx = c % w, cy = (c / w) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const ni = ny * w + nx;
+        if (out[ni] || g.costLand[ni] <= 0) continue;
+        out[ni] = 1; q.push(ni);
+      }
+    }
+    return out;
+  };
+  for (const m of NAVAL_MATCHES) {
+    const t0 = Date.now();
+    const gm = new Game({
+      seed: m.seed, mapType: m.mapType, mapSize: 64, gameSpeed: 1, victory: ['conquest', 'wonder', 'relic'], startResources: 200,
+      startingVillagers: 3, startingScout: true, fog: true,
+      players: [
+        { name: 'AI A', civ: 'kaldmark', team: 0, isAI: true, difficulty: m.dA, personality: m.pA },
+        { name: 'AI B', civ: 'valdoria', team: 1, isAI: true, difficulty: m.dB, personality: m.pB },
+      ],
+    });
+    initAllAI(gm);
+    let simSeconds = 0, bothAge2 = false;
+    const seenDock = [false, false], landingOnEnemy = [false, false], firstLand = [0, 0];
+    const prevLand = [0, 0];
+    for (let i = 0; i < 45 * 60 * 30 && !gm.finished; i++) {
+      updateAI(gm, 0, DT); updateAI(gm, 1, DT); updateGame(gm, DT); simSeconds += DT;
+      if (!bothAge2 && gm.players.every(p => p.age >= 1)) bothAge2 = true;
+      if ((i & 15) === 0) {
+        for (const b of gm.buildings) if (b.type === 'dock' && b.done && b.owner < 2) seenDock[b.owner] = true;
+        for (const pid of [0, 1]) {
+          const st = gm.aiStates[pid] && gm.aiStates[pid].naval;
+          const lands = (st && st.stats && st.stats.landings) || 0;
+          if (lands > prevLand[pid]) {
+            prevLand[pid] = lands;
+            if (!firstLand[pid]) firstLand[pid] = gm.time;
+            const enemy = 1 - pid;
+            const es = landSet(gm, enemy);
+            if (st.assault && st.assault.ids) {
+              for (const id of st.assault.ids) {
+                const u = gm.byId.get(id);
+                if (u && es[Math.floor(u.y / TS) * gm.w + Math.floor(u.x / TS)]) { landingOnEnemy[pid] = true; break; }
+              }
+            }
+          }
+        }
+      }
+    }
+    const elapsed = (Date.now() - t0) / 1000;
+    const errs = gm.players.reduce((n, p) => n + (p.isAI ? (gm.aiStates[p.id]?.errors || 0) : 0), 0);
+    const sts = gm.players.map(p => (gm.aiStates[p.id]?.naval?.stats) || {});
+    const tag = `AI vs AI #${m.seed} ${m.pA} vs ${m.pB} (${m.mapType})`;
+    console.log(`${tag}: ${simSeconds.toFixed(0)}s simulated in ${elapsed.toFixed(2)}s real; winner=${gm.winner ? 'P' + gm.winner.pid + ' ' + gm.winner.reason : 'none'}; invasions=${sts.map(s => s.invasions || 0).join('/')} landings=${sts.map(s => s.landings || 0).join('/')} lostTransports=${sts.map(s => s.lostTransports || 0).join('/')} fails=${sts.map(s => s.fails || 0).join('/')}`);
+    const winPid = gm.winner ? gm.winner.pid : -1;
+    check(`${tag}: ends in conquest by a naval invasion`, !!gm.finished && !!gm.winner && gm.winner.reason === 'conquest', gm.finished ? `${Math.round(gm.time)}s, winner=P${winPid} ${gm.winner.reason}` : `timeout at ${Math.round(gm.time)}s`);
+    check(`${tag}: no AI errors`, errs === 0, `errors=${errs}`);
+    check(`${tag}: both sides reached Age II and built a dock`, bothAge2 && seenDock[0] && seenDock[1], `age2=${bothAge2}, docks=${seenDock.join('/')}`);
+    check(`${tag}: both sides launched invasions and the winner landed on the enemy island`, (sts[0].invasions || 0) > 0 && (sts[1].invasions || 0) > 0 && winPid >= 0 && (sts[winPid].landings || 0) > 0 && landingOnEnemy[winPid], `landingOnEnemy=${landingOnEnemy.join('/')}, firstLand=${firstLand.map(t => Math.round(t)).join('/')}s`);
+    // fleet bookkeeping invariant: every passenger belongs to a live ship of its owner and every cargo slot points back
+    let cargoBad = 0;
+    for (const u of gm.units) {
+      if (u.garrison) {
+        const sh = gm.byId.get(u.garrison);
+        if (!sh || sh.dead || sh.owner !== u.owner || !sh.cargo.includes(u.id)) cargoBad++;
+      }
+      if (u.cargo && u.cargo.length) {
+        for (const id of u.cargo) { const cu = gm.byId.get(id); if (!cu || cu.dead || cu.garrison !== u.id || cu.owner !== u.owner) cargoBad++; }
+      }
+    }
+    check(`${tag}: ship cargo and passengers stay consistent (including after ship losses)`, cargoBad === 0, `bad=${cargoBad}`);
+  }
+}
+
+// ---------- Test 9: a wave whose target is wiped out mid-voyage retargets the next enemy instead of stalling (3 rulers)
+{
+  const gm = new Game({
+    seed: 777, mapType: 'islands', mapSize: 64, gameSpeed: 1, victory: ['conquest', 'wonder', 'relic'], startResources: 200,
+    startingVillagers: 3, startingScout: true, fog: true,
+    players: [
+      { name: 'A', civ: 'kaldmark', team: 0, isAI: true, difficulty: 'normal', personality: 'balanced' },
+      { name: 'B', civ: 'valdoria', team: 1, isAI: true, difficulty: 'normal', personality: 'balanced' },
+      { name: 'C', civ: 'aurelia', team: 2, isAI: true, difficulty: 'normal', personality: 'balanced' },
+    ],
+  });
+  initAllAI(gm);
+  let pidDef = -1, victim = -1;
+  for (let i = 0; i < 20 * 60 * 30 && !gm.finished && pidDef < 0; i++) {
+    updateAI(gm, 0, DT); updateAI(gm, 1, DT); updateAI(gm, 2, DT); updateGame(gm, DT);
+    for (const pid of [0, 1, 2]) {
+      const nv = gm.aiStates[pid] && gm.aiStates[pid].naval;
+      if (!nv || !nv.inv) continue;
+      if (nv.inv.stage === 'sail' && nv.targetPid >= 0 && nv.targetPid !== pid && !gm.players[nv.targetPid].defeated) { pidDef = pid; victim = nv.targetPid; break; }
+    }
+  }
+  check('naval: 3-ruler Islands match launches a sailing wave', pidDef >= 0, pidDef >= 0 ? `P${pidDef} sails against P${victim} at ${Math.round(gm.time)}s` : 'no wave in 20 min');
+  if (pidDef >= 0) {
+    // wipe the victim out the same way elimination does in sim.js
+    const tv = gm.players[victim]; tv.defeated = true; tv.wonderT = 0; tv.relicT = 0;
+    gm.diploStamp = (gm.diploStamp || 0) + 1; if (gm.landCostCache) gm.landCostCache.clear();
+    for (const r of gm.relics) if (r.holder === victim) { r.holder = null; r.claimT = 0; r.claimPid = null; }
+    for (const u of gm.units.slice()) if (u.owner === victim) gm.removeUnit(u, { silent: true });
+    for (const b of gm.buildings.slice()) if (b.owner === victim) gm.removeBuilding(b, false, true);
+    const st = gm.aiStates[pidDef];
+    const lands0 = st.naval.stats.landings || 0;
+    let recoveredAt = 0;
+    for (let k = 0; k < 180 * 30 && !gm.finished && !recoveredAt; k++) {
+      updateAI(gm, 0, DT); updateAI(gm, 1, DT); updateAI(gm, 2, DT); updateGame(gm, DT);
+      const nv = st.naval;
+      const tgtAlive = nv.targetPid >= 0 && !gm.players[nv.targetPid].defeated;
+      if (tgtAlive && nv.targetPid !== victim) recoveredAt = gm.time;
+      else if ((nv.stats.landings || 0) > lands0) recoveredAt = gm.time;
+    }
+    check('naval: after the target is wiped out mid-voyage the wave retargets a living enemy or lands', recoveredAt > 0, recoveredAt ? `recovered at ${Math.round(recoveredAt)}s, target P${gm.aiStates[pidDef].naval.targetPid}` : `stalled: stage=${gm.aiStates[pidDef].naval.inv.stage} target=${gm.aiStates[pidDef].naval.targetPid}`);
+  }
+}
 
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);
