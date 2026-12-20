@@ -1169,6 +1169,8 @@ function doBuildOrRepair(g, u, dt, mode) {
       b.done = true; b.progress = 1;
       g.refreshBuilding(b); b.hp = b.maxHp;
       p.stats.built++;
+      p.stats.constructed++;
+      p.stats.builtByType[b.type] = (p.stats.builtByType[b.type] || 0) + 1;
       g.recomputePopCap(u.owner);
       if (def.attack) b.cd = 0.5;
       g.msg(u.owner, t('{name} completed.', { name: def.name }), 'good', b.x, b.y);
@@ -1218,7 +1220,7 @@ function pickTradeRoute(g, u) {
     const d = dist(from.x, from.y, b.x, b.y);
     if (d > bd) { bd = d; to = b; }
   }
-  if (!to || bd < (BALANCE.tradeMinDist * TS) ** 2) return false;
+  if (!to || bd < BALANCE.tradeMinDist * TS) return false;
   u.tradeFrom = from.id; u.tradeTo = to.id; u.tradePhase = 'to';
   u.path = []; u.pathPending = false; u.repathT = 0;
   return true;
@@ -1298,6 +1300,7 @@ function updateBuildings(g, dt) {
           }
           if (!pos) pos = g.findFreeSpotNear(b.x + Math.cos(ang) * rr, b.y + Math.sin(ang) * rr, isShipSpawn, 12, isShipSpawn ? null : b.owner);
           const nu = g.addUnit(q.type, b.owner, pos.x, pos.y);
+          g.recordProduction(b.owner, q.type);
           nu.homeX = pos.x; nu.homeY = pos.y;
           if (b.rally) applyRally(g, b, nu);
           g.spawnEffect('poof', pos.x, pos.y, { color: p.color.light });
@@ -1311,6 +1314,7 @@ function updateBuildings(g, dt) {
           const tid = b.research.id;
           b.research = null;
           if (!p.researched.includes(tid)) p.researched.push(tid);
+          if (!p.stats.techs.includes(tid)) p.stats.techs.push(tid);
           p.stats.research++;
           g.refreshPlayer(b.owner);
           g.msg(b.owner, t('{name} researched.', { name: TECH_BY_ID[tid].name }), 'good', b.x, b.y);
@@ -1322,6 +1326,7 @@ function updateBuildings(g, dt) {
         b.advance.progress += dt;
         if (b.advance.progress >= b.advance.time) {
           p.age = b.advance.to; p.ageAdvancingTo = null; b.advance = null;
+          p.stats.ageTimes[p.age] = g.time;
           g.refreshPlayer(b.owner);
           g.msg(b.owner, t('Advanced to {age}!', { age: p.age + 1 === 2 ? 'Age II' : p.age + 1 === 3 ? 'Age III' : 'Age IV' }), 'good', b.x, b.y);
           g.spawnEffect('glory', b.x, b.y, { r: 60, color: '#ffe082', dur: 1.2 });

@@ -120,7 +120,7 @@ export const CIVS = [
   {
     id: 'thalassara', name: 'Thalassara', archetype: 'Naval', banner: 'civ_thalassara',
     desc: 'A seafaring league of island ports. Thalassaran ships are tougher and their docks cheaper.',
-    mods: { unitHp: { naval: 1.20 }, buildingCost: { dock: 0.7 }, gather: { food: 1.05 } },
+    mods: { unitHp: { naval: 1.20 }, buildingCost: { dock: 0.65 }, gather: { food: 1.12 } },
     uniqueUnit: 'thalassara_reaver', uniqueTech: 'thalassara_deepsea',
     leaders: ['Admiral Nerissa', 'Commodore Vane', 'Navigator Liana'],
     cities: ['Nerissa', 'Vane', 'Liana', 'Corsair', 'Maris', 'Tidewell'],
@@ -128,7 +128,7 @@ export const CIVS = [
   {
     id: 'aurelia', name: 'Aurelia', archetype: 'Trading', banner: 'civ_aurelia',
     desc: 'A merchant republic where gold opens every gate. Aurelian markets and trade carts earn more.',
-    mods: { tradeProfit: 1.35, buildingCost: { market: 0.75 }, researchSpeed: 1.05 },
+    mods: { tradeProfit: 1.35, buildingCost: { market: 0.85 } },
     uniqueUnit: 'aurelia_lancer', uniqueTech: 'aurelia_ledger',
     leaders: ['Doge Castellan', 'Magnate Vespari', 'Lady Sarnia'],
     cities: ['Castellan', 'Vespari', 'Sarnia', 'Gilded', 'Mercato', 'Lorenzo'],
@@ -152,7 +152,7 @@ export const CIVS = [
   {
     id: 'luminar', name: 'Luminar', archetype: 'Technological', banner: 'civ_luminar',
     desc: 'A scholarly principality of observatories and artificers. Luminar researches faster and sees farther.',
-    mods: { researchSpeed: 1.30, towerRange: 1.10 },
+    mods: { researchSpeed: 1.25, towerRange: 1.10 },
     uniqueUnit: 'luminar_marksman', uniqueTech: 'luminar_codex',
     leaders: ['Archon Selene', 'Scholar Orin', 'Magistra Fenn'],
     cities: ['Selene', 'Orin', 'Fenn', 'Prisma', 'Aether', 'Solstice'],
@@ -323,12 +323,12 @@ export const TECHS = [
   // Unique civilization techs
   { id: 'valdoria_harvest', icon: 't_wheat', name: 'Abundant Harvest', cat: 'civilization', civ: 'valdoria', age: 2, at: 'town_center', cost: { food: 250, wood: 150 }, time: 35, req: [], mods: { gather: { food: 1.15 }, farmRate: 1.25 }, desc: 'Food gathering +15%, farm output +25%.' },
   { id: 'kaldmark_warforge', icon: 't_anvil', name: 'War Forge', cat: 'civilization', civ: 'kaldmark', age: 3, at: 'town_center', cost: { food: 300, gold: 200 }, time: 40, req: [], mods: { unitAtk: { infantry: 1.15 }, trainSpeed: 1.15 }, desc: 'Infantry attack +15%; military trains 15% faster.' },
-  { id: 'thalassara_deepsea', icon: 't_ship_wheel', name: 'Deep Sea Masters', cat: 'civilization', civ: 'thalassara', age: 2, at: 'town_center', cost: { food: 250, gold: 150 }, time: 35, req: [], mods: { unitAtk: { naval: 1.25 }, gather: { food: 1.1 } }, desc: 'Ships deal 25% more damage; food gathering +10%.' },
+  { id: 'thalassara_deepsea', icon: 't_ship_wheel', name: 'Deep Sea Masters', cat: 'civilization', civ: 'thalassara', age: 2, at: 'town_center', cost: { food: 200, gold: 150 }, time: 35, req: [], mods: { unitAtk: { naval: 1.25 }, gather: { food: 1.1 } }, desc: 'Ships deal 25% more damage; food gathering +10%.' },
   { id: 'aurelia_ledger', icon: 't_abacus', name: 'Golden Ledger', cat: 'civilization', civ: 'aurelia', age: 2, at: 'town_center', cost: { food: 200, gold: 200 }, time: 35, req: [], mods: { tradeProfit: 1.4, researchSpeed: 1.1 }, desc: 'Trade income +40%; research 10% faster.' },
   { id: 'grimhold_bulwark', icon: 't_stone_tower', name: 'Stone Bulwark', cat: 'civilization', civ: 'grimhold', age: 2, at: 'town_center', cost: { wood: 250, stone: 200 }, time: 35, req: [], mods: { buildingHp: 1.2, towerDmg: 1.25 }, desc: 'Buildings gain 20% health; tower damage +25%.' },
   { id: 'ravengard_banner', icon: 't_tattered_banner', name: 'Raven Banner', cat: 'civilization', civ: 'ravengard', age: 3, at: 'town_center', cost: { food: 300, gold: 200 }, time: 40, req: [], mods: { unitAtk: { cavalry: 1.2 }, unitSpeed: { cavalry: 1.1 } }, desc: 'Cavalry attack +20%; cavalry speed +10%.' },
   { id: 'luminar_codex', icon: 't_book_cover', name: 'Astral Codex', cat: 'civilization', civ: 'luminar', age: 2, at: 'town_center', cost: { food: 250, gold: 200 }, time: 35, req: [], mods: { researchSpeed: 1.3, unitRange: { archer: 1.1 } }, desc: 'Research 30% faster; archers shoot 10% farther.' },
-  { id: 'edenmoor_united', icon: 't_shaking_hands', name: 'United Provinces', cat: 'civilization', civ: 'edenmoor', age: 3, at: 'town_center', cost: { food: 300, wood: 300 }, time: 40, req: [], mods: { carry: 1.2, unitHp: { infantry: 1.1, cavalry: 1.1, archer: 1.1 } }, desc: 'Villagers carry 20% more; military units gain 10% health.' },
+  { id: 'edenmoor_united', icon: 't_shaking_hands', name: 'United Provinces', cat: 'civilization', civ: 'edenmoor', age: 3, at: 'town_center', cost: { food: 250, wood: 250 }, time: 40, req: [], mods: { carry: 1.2, unitHp: { infantry: 1.1, cavalry: 1.1, archer: 1.1 } }, desc: 'Villagers carry 20% more; military units gain 10% health.' },
 ];
 export const TECH_BY_ID = Object.fromEntries(TECHS.map(t => [t.id, t]));
 
@@ -373,6 +373,39 @@ registerTranslatable(() => {
   for (const k in RESOURCE_INFO) trEntry(RESOURCE_INFO[k], ['name']);
   for (const k in ANIMALS) trEntry(ANIMALS[k], ['name']);
 });
+
+// Automated civilization balance study: deterministic match matrix, sampling and analysis thresholds.
+// All scenario seeds, caps and thresholds live here so the balance runner stays data-driven.
+export const BALANCE_TEST = {
+  maxSeconds: 40 * 60,
+  sampleEvery: 15,
+  territorySampleEvery: 60,
+  repeat: 2,
+  thresholds: { highWinRate: 0.65, lowWinRate: 0.35, minGames: 8, rareUniqueUnit: 0.5, weakTechRate: 0.4, tradeMinForExcess: 50 },
+  // Applied values kept after the 57-match study with bonuses active from match start. Every entry is printed in BALANCE_REPORT.md.
+  adjustments: [
+    { civ: 'Aurelia', change: 'Market cost discount 25% → 15% (buildingCost.market 0.75 → 0.85) and removal of the hidden +5% research bonus (researchSpeed 1.05 removed)', reason: 'Applied before the start-bonus fix to trim a high win rate; that earlier 82% evidence is superseded. In the current 57-match run Aurelia has 4/10 decisive wins (40%), gathers 93% of the field average and is not flagged high; trade profit stays 1.35 and the market discount stays at 15% off. Keep the trading identity; no further cut until more repeats confirm.' },
+    { civ: 'Kaldmark', change: 'No value change kept: infantry attack stays ×1.10, infantry cost ×0.80 and training speed ×1.05 (the earlier trial trim to 1.08 was reverted)', reason: 'Current run: 7/10 decisive wins (70%), gathered 96% of the field average. This is the highest decisive win rate and Kaldmark is flagged high. The sample is only 10 decisive matches, so keep the cheap, fast infantry identity and review the cost discount only if more repeats stay above the threshold.' },
+    { civ: 'Valdoria', change: 'No value change kept: food gathering stays ×1.12, farm output ×1.15, mill cost ×0.80 and farm cost ×0.85 (earlier trial buffs were reverted)', reason: 'With bonuses active from match start, Valdoria has 6/9 decisive wins (67%) and gathers 115% of the field average (high win rate and excessive-economy flags). The earlier low 13% result came from runs before the Game constructor applied civilization bonuses. Keep the farming identity and review the food/farm bonus if more repeats stay high.' },
+    { civ: 'Thalassara', change: 'Food gathering 5% → 12% (gather.food 1.05 → 1.12), dock cost 30% → 35% off (buildingCost.dock 0.70 → 0.65) and Deep Sea Masters cost 400 → 350 resources (food 200, gold 150)', reason: 'Applied earlier; this run still flags Thalassara low at 2/10 decisive wins (20%) with 5 timeouts and 95% of field gathering. Its dock and naval bonuses do little on most land maps. The buffs stay for now; the next step is a further look at land-map economy or Deep Sea Masters value, not removal of the naval identity.' },
+    { civ: 'Luminar', change: 'Research speed 30% → 25% (researchSpeed 1.30 → 1.25)', reason: 'Current run: 5/11 decisive wins (45%), gathers 98% of the field average and has no excessive-economy flag, so the earlier research trim stays. Luminar reaches Age IV later than the field average (1612s vs 1385s) and researches Astral Codex in 0% of games; review late-game research access rather than cut research further.' },
+    { civ: 'Edenmoor', change: 'United Provinces cost 600 → 500 resources (food 250, wood 250)', reason: 'Current run: 6/9 decisive wins (67%), gathered 128% of the field average (high win rate and excessive-economy flags), and United Provinces is still researched in 0/15 games. The start bonus (+50 food, +50 wood, +25 gold, +25 stone) and 5% gathering are now active from the first second. Keep the balanced identity; the next step is to review the start bonus with more repeats and improve Age IV technology access, not to change values from this single run.' },
+  ],
+  scenarios: [
+    { id: 'plains_balanced_standard', mapType: 'plains', mapSize: 64, difficulty: 'normal', personality: 'balanced', startResources: 200, pairingRound: 0, baseSeed: 3100 },
+    { id: 'desert_aggressive_low', mapType: 'desert', mapSize: 64, difficulty: 'hard', personality: 'aggressive', startResources: 100, pairingRound: 1, baseSeed: 3200 },
+    { id: 'islands_expansionist_easy', mapType: 'islands', mapSize: 64, difficulty: 'easy', personality: 'expansionist', startResources: 200, pairingRound: 2, baseSeed: 3300 },
+    { id: 'forest_balanced_standard', mapType: 'forest', mapSize: 64, difficulty: 'normal', personality: 'balanced', startResources: 200, pairingRound: 3, baseSeed: 3400, maxSeconds: 30 * 60 },
+    { id: 'mountains_defensive_expert', mapType: 'mountains', mapSize: 88, difficulty: 'expert', personality: 'defensive', startResources: 200, pairingRound: 4, baseSeed: 3500, repeat: 1, maxSeconds: 20 * 60 },
+    { id: 'archipelago_balanced_rich', mapType: 'archipelago', mapSize: 64, difficulty: 'hard', personality: 'balanced', startResources: 1000, pairingRound: 6, baseSeed: 3700, repeat: 1, maxSeconds: 25 * 60 },
+    { id: 'continental_large_aggressive_rich', mapType: 'continental', mapSize: 112, difficulty: 'normal', personality: 'aggressive', startResources: 1000, startAge: 3, pairingRound: 5, baseSeed: 3600, maxSeconds: 25 * 60 },
+    { id: 'plains_economic_high', mapType: 'plains', mapSize: 64, difficulty: 'normal', personality: 'economic', startResources: 400, pairingRound: 7, baseSeed: 4100, repeat: 1, maxSeconds: 25 * 60 },
+    { id: 'continental_huge_balanced', mapType: 'continental', mapSize: 144, difficulty: 'normal', personality: 'balanced', startResources: 200, pairingRound: 0, baseSeed: 3800, repeat: 1, maxSeconds: 15 * 60 },
+  ],
+  multiplayerScenarios: [
+    { id: 'europe_nations_eight_realms', mapType: 'europe_nations', mapSize: 88, difficulty: 'normal', personality: 'balanced', startResources: 200, players: 8, baseSeed: 4300, repeat: 1, maxSeconds: 15 * 60 },
+  ],
+};
 
 export const DEFAULT_MATCH = {
   mapType: 'continental', mapSize: 'medium', players: 2, aiCount: 1, difficulty: 'normal',

@@ -13,6 +13,38 @@ export const SHIP_TYPES = new Set(Object.keys(UNITS).filter(k => UNITS[k].cls ==
 // Buildings that can hold a rally point for their produced units.
 export const RALLY_BUILDINGS = new Set(['town_center', 'barracks', 'archery_range', 'stable', 'siege_workshop', 'dock']);
 
+export function isMilitaryUnitType(type) {
+  const def = UNITS[type];
+  if (!def || type === 'scout' || def.worker || def.trader) return false;
+  if (['infantry', 'archer', 'cavalry', 'siege'].includes(def.cls)) return true;
+  return def.cls === 'naval' && def.atk > 0;
+}
+
+export function newPlayerStats() {
+  return {
+    gathered: { food: 0, wood: 0, gold: 0, stone: 0 }, gatheredTotal: 0,
+    spent: { food: 0, wood: 0, gold: 0, stone: 0 }, spentTotal: 0,
+    trained: 0, lost: 0, killed: 0, built: 0, constructed: 0, builtByType: {},
+    research: 0, techs: [], ageTimes: { 1: null, 2: null, 3: null },
+    razed: 0, buildingsLost: 0, tradeGold: 0,
+    producedByType: {}, villagersProduced: 0, militaryProduced: 0,
+    militaryLost: 0, militaryLostByType: {},
+  };
+}
+
+function ensurePlayerStats(st) {
+  const base = newPlayerStats();
+  if (!st || typeof st !== 'object') return base;
+  for (const [k, v] of Object.entries(base)) {
+    if (st[k] == null) st[k] = v;
+    else if (v && typeof v === 'object' && !Array.isArray(v)) {
+      for (const [k2, v2] of Object.entries(v)) if (st[k][k2] == null) st[k][k2] = v2;
+    }
+  }
+  for (let a = 1; a <= 3; a++) if (st.ageTimes[a] === undefined) st.ageTimes[a] = null;
+  return st;
+}
+
 export function defaultBonus() {
   return {
     gather: { food: 1, wood: 1, gold: 1, stone: 1 },
@@ -118,6 +150,11 @@ export class Game {
     this._buildNations();
 
     cfg.players.forEach((ps, i) => this._addPlayer(ps, i));
+    // Apply civilization (and difficulty) bonuses before the starting settlement and units are created.
+    for (const p of this.players) {
+      this.computeBonus(p);
+      for (const [r, v] of Object.entries(p.bonus.startBonus || {})) p.resources[r] = (p.resources[r] || 0) + v;
+    }
     this.fog = this.players.map(() => new Uint8Array(this.w * this.h));
     for (const r of map.resources) this.addResource(r.type, r.tx, r.ty, r.amount, true);
     for (const a of map.animals) this.addAnimal(a.type, a.x, a.y);
@@ -182,7 +219,7 @@ export class Game {
       popUsed: 0, popQueued: 0, popCap: 0,
       diplo: {}, relScore: {}, shareVision: {}, proposals: [],
       market: { pressure: { food: 0, wood: 0, gold: 0, stone: 0 } },
-      stats: { gathered: { food: 0, wood: 0, gold: 0, stone: 0 }, gatheredTotal: 0, trained: 0, lost: 0, killed: 0, built: 0, research: 0, razed: 0, buildingsLost: 0, tradeGold: 0 },
+      stats: newPlayerStats(),
       defeated: false, wonderT: 0, relicT: 0, autoAssign: false,
       startX: 0, startY: 0, attackGroup: [], lastAlertT: -99, ai: null,
       ageAdvancingTo: null,
@@ -344,8 +381,26 @@ export class Game {
     for (const k of RES_IDS) if ((cost[k] || 0) > (r[k] || 0)) return false;
     return true;
   }
-  pay(pid, cost) { const r = this.players[pid].resources; for (const k of RES_IDS) if (cost[k]) r[k] -= cost[k]; }
-  refund(pid, cost, ratio = 1) { const r = this.players[pid].resources; for (const k of RES_IDS) if (cost[k]) r[k] += Math.round(cost[k] * ratio); }
+  pay(pid, cost) {
+    const p = this.players[pid], r = p.resources, st = p.stats;
+    for (const k of RES_IDS) if (cost[k]) { r[k] -= cost[k]; st.spent[k] += cost[k]; st.spentTotal += cost[k]; }
+  }
+  refund(pid, cost, ratio = 1) {
+    const p = this.players[pid], r = p.resources, st = p.stats;
+    for (const k of RES_IDS) if (cost[k]) {
+      const amt = Math.round(cost[k] * ratio);
+      r[k] += amt;
+      st.spent[k] = Math.max(0, st.spent[k] - amt);
+      st.spentTotal = Math.max(0, st.spentTotal - amt);
+    }
+  }
+  recordProduction(pid, type) {
+    const st = this.players[pid] && this.players[pid].stats;
+    if (!st) return;
+    st.producedByType[type] = (st.producedByType[type] || 0) + 1;
+    if (type === 'villager') st.villagersProduced++;
+    else if (isMilitaryUnitType(type)) st.militaryProduced++;
+  }
   addResourceTo(pid, res, amount) { const p = this.players[pid]; p.resources[res] += amount; p.stats.gathered[res] += amount; p.stats.gatheredTotal += amount; }
 
   // ---------------------------------------------------------------- population
@@ -685,12 +740,23 @@ export class Game {
     p.popUsed -= def.pop;
     if (!opts.silent) {
       p.stats.lost++;
+      if (isMilitaryUnitType(u.type)) {
+        p.stats.militaryLost++;
+        p.stats.militaryLostByType[u.type] = (p.stats.militaryLostByType[u.type] || 0) + 1;
+      }
       this.spawnEffect('death', u.x, u.y, { color: p.color.main });
     }
     if (u.cargo && u.cargo.length) {
       for (const cid of u.cargo.slice()) {
         const cu = this.byId.get(cid);
-        if (cu) { cu.garrison = 0; this.removeUnit(cu, { silent: true }); }
+        if (cu) {
+          cu.garrison = 0;
+          if (isMilitaryUnitType(cu.type)) {
+            p.stats.militaryLost++;
+            p.stats.militaryLostByType[cu.type] = (p.stats.militaryLostByType[cu.type] || 0) + 1;
+          }
+          this.removeUnit(cu, { silent: true });
+        }
       }
       u.cargo.length = 0;
     }
@@ -1366,6 +1432,40 @@ export class Game {
     return pw;
   }
 
+  // Land tiles controlled by each player. Europe — Nations uses the fixed kingdom borders;
+  // all other maps use the same building-influence rule as the territory overlay.
+  territoryCounts() {
+    const w = this.w, h = this.h, n = w * h;
+    const out = new Array(this.players.length).fill(0);
+    if (this.nationAt && this.nationAt.length === n) {
+      for (let i = 0; i < n; i++) {
+        if (this.terrain[i] === T.WATER) continue;
+        const ci = this.nationAt[i];
+        if (ci < out.length && this.players[ci] && !this.players[ci].defeated) out[ci]++;
+      }
+      return out;
+    }
+    const own = new Uint8Array(n).fill(255);
+    const score = new Float32Array(n).fill(1e9);
+    for (const b of this.buildings) {
+      if (b.dead || b.owner == null || !this.players[b.owner] || !b.done) continue;
+      if (b.type === 'dock' || b.type === 'farm') continue;
+      const cx = Math.floor(b.x / TS), cy = Math.floor(b.y / TS);
+      const r = 5 + b.size * 1.5 + (b.type === 'town_center' || b.type === 'castle' ? 1.5 : 0);
+      const bias = (b.type === 'town_center' || b.type === 'castle') ? -2.2 : 0;
+      const x0 = Math.max(0, cx - 12), x1 = Math.min(w - 1, cx + 12);
+      const y0 = Math.max(0, cy - 12), y1 = Math.min(h - 1, cy + 12);
+      for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+        const i = ty * w + tx;
+        if (this.terrain[i] === T.WATER) continue;
+        const d = Math.hypot(tx - cx, ty - cy) + bias;
+        if (d <= r && d < score[i]) { score[i] = d; own[i] = b.owner; }
+      }
+    }
+    for (let i = 0; i < n; i++) if (own[i] !== 255) out[own[i]]++;
+    return out;
+  }
+
   // ---------------------------------------------------------------- fog of war
   recomputeFog(pid) {
     if (!this.fog[pid]) return;
@@ -1472,6 +1572,7 @@ export class Game {
       const p = { ...src };
       p.color = PLAYER_COLORS[p.colorIdx != null ? p.colorIdx : p.id % PLAYER_COLORS.length];
       p.bonus = defaultBonus();
+      p.stats = ensurePlayerStats(p.stats);
       p.proposals = src.proposals || [];
       p.ai = src.ai || null;
       this.players.push(p);

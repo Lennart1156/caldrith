@@ -2,9 +2,10 @@
 import { Game } from '../src/game.js';
 import { updateGame, assignIdleVillagers } from '../src/sim.js';
 import { initAllAI, updateAI } from '../src/ai.js';
-import { T, TS, UNITS, BUILDINGS, RES_IDS, BALANCE, PERSONALITIES, DIFFICULTY } from '../src/config.js';
+import { T, TS, UNITS, BUILDINGS, RES_IDS, BALANCE, PERSONALITIES, DIFFICULTY, CIVS, TECHS, BALANCE_TEST } from '../src/config.js';
 import { generateMap, EUROPE_BOUNDS, EUROPE_COUNTRIES, europeCountryAt } from '../src/mapgen.js';
 import { navalGeo, isLandReachable, coastApproach, findDockSite, findMusterSpots, navalProfile, analyzeNaval, evalNavalThreat, findLandingSpot, targetLandmass } from '../src/ainaval.js';
+import { buildMatchSpecs, runMatch, analyzeResults, formatReport, pairingRound } from './balance.mjs';
 
 const DT = 1 / 30;
 let failures = 0;
@@ -103,9 +104,11 @@ const cfg2 = {
   ],
 };
 // Full AI-vs-AI matches: every one must end with a winner and no AI errors. Cap: 45 sim minutes.
+// Both seats use the same civilization so the checks measure AI traits and difficulty, not civ bonuses.
+// The 96 map gives both sides room to reach Age II before an early rush can end the match.
 const AI_MATCHES = [
-  { seed: 777, mapType: 'plains', mapSize: 64, dA: 'hard', pA: 'aggressive', dB: 'normal', pB: 'defensive' },
-  { seed: 1234, mapType: 'plains', mapSize: 64, dA: 'normal', pA: 'balanced', dB: 'normal', pB: 'balanced' },
+  { seed: 777, mapType: 'plains', mapSize: 96, dA: 'hard', pA: 'aggressive', dB: 'normal', pB: 'defensive' },
+  { seed: 1234, mapType: 'plains', mapSize: 96, dA: 'normal', pA: 'balanced', dB: 'normal', pB: 'balanced' },
 ];
 for (const m of AI_MATCHES) {
   const t0 = Date.now();
@@ -114,7 +117,7 @@ for (const m of AI_MATCHES) {
     startingVillagers: 3, startingScout: true, fog: true,
     players: [
       { name: 'AI A', civ: 'kaldmark', team: 0, isAI: true, difficulty: m.dA, personality: m.pA },
-      { name: 'AI B', civ: 'valdoria', team: 1, isAI: true, difficulty: m.dB, personality: m.pB },
+      { name: 'AI B', civ: 'kaldmark', team: 1, isAI: true, difficulty: m.dB, personality: m.pB },
     ],
   });
   initAllAI(gm);
@@ -579,7 +582,7 @@ check('research: effect applied', g4.players[0].bonus.buildingHp > 1.1, `buildin
   const freeRes = Object.values(DIFFICULTY).some(d => Object.keys(d).some(k => /^(resources?|bonus|free|gift)/i.test(k)));
   const gStart = new Game(eCfg({ players: [
     { name: 'A', civ: 'kaldmark', team: 0, isAI: true, difficulty: 'expert', personality: 'balanced' },
-    { name: 'B', civ: 'valdoria', team: 1, isAI: true, difficulty: 'easy', personality: 'balanced' },
+    { name: 'B', civ: 'kaldmark', team: 1, isAI: true, difficulty: 'easy', personality: 'balanced' },
   ] }));
   const startSame = ['food', 'wood', 'gold', 'stone'].every(r => gStart.players[0].resources[r] === gStart.players[1].resources[r] && gStart.players[0].resources[r] === (r === 'food' || r === 'wood' ? 600 : 300));
   check('difficulty: no free resources — easy and expert both start with the same set resources', !freeRes && startSame, `expert=${JSON.stringify(gStart.players[0].resources)} easy=${JSON.stringify(gStart.players[1].resources)}`);
@@ -620,7 +623,7 @@ const NAVAL_MATCHES = [
       startingVillagers: 3, startingScout: true, fog: true,
       players: [
         { name: 'AI A', civ: 'kaldmark', team: 0, isAI: true, difficulty: m.dA, personality: m.pA },
-        { name: 'AI B', civ: 'valdoria', team: 1, isAI: true, difficulty: m.dB, personality: m.pB },
+        { name: 'AI B', civ: 'kaldmark', team: 1, isAI: true, difficulty: m.dB, personality: m.pB },
       ],
     });
     initAllAI(gm);
@@ -1372,6 +1375,184 @@ const NAVAL_MATCHES = [
       ap.okAi && ar.okAi && ap.idle && ar.idle && ar.saw > 100 && ar.t < ap.t - 0.4,
       `plain=${f2(ap.t)}s road=${f2(ar.t)}s roadTicks=${ar.saw}`);
   }
+}
+
+// ---------- Test 13: civilization balance statistics and automated match framework
+{
+  check('balance: eight civilizations exist with unique units, unique techs and mods',
+    CIVS.length === 8 && CIVS.every(c => UNITS[c.uniqueUnit] && UNITS[c.uniqueUnit].civ === c.id && TECHS.some(t => t.id === c.uniqueTech && t.civ === c.id) && c.mods && Object.keys(c.mods).length > 0),
+    `civs=${CIVS.length}`);
+  let rrTotal = 0, rrDuplicates = 0;
+  const seenPairs = new Set();
+  for (let round = 0; round < CIVS.length - 1; round++) {
+    const pairs = pairingRound(round);
+    rrTotal += pairs.length;
+    const flat = pairs.flat();
+    if (new Set(flat).size !== CIVS.length || flat.length !== CIVS.length) rrDuplicates++;
+    for (const [a, b] of pairs) { const k = a < b ? a + ':' + b : b + ':' + a; if (seenPairs.has(k)) rrDuplicates++; seenPairs.add(k); }
+  }
+  check('balance: pairing schedule covers every civilization once per round and every pair once',
+    rrTotal === 28 && rrDuplicates === 0 && seenPairs.size === 28, `pairs=${seenPairs.size}, duplicates=${rrDuplicates}`);
+  const allScenarios = [...BALANCE_TEST.scenarios, ...(BALANCE_TEST.multiplayerScenarios || [])];
+  const dim = (fn) => new Set(allScenarios.map(fn));
+  check('balance: scenario matrix covers map types, map sizes, personalities, difficulties and starting resources',
+    dim(s => s.mapType).size >= 7 && dim(s => s.mapSize).size >= 4 && dim(s => s.personality || (s.mixedSides || []).join('/')).size >= 5 && dim(s => s.difficulty).size >= 4 && dim(s => s.startResources).size >= 4 && BALANCE_TEST.repeat >= 2,
+    `maps=${dim(s => s.mapType).size} sizes=${dim(s => s.mapSize).size} res=${dim(s => s.startResources).size}`);
+
+  const bg = new Game({
+    seed: 99, mapType: 'plains', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 1000,
+    startingVillagers: 5, startingScout: false, fog: false,
+    players: [
+      { name: 'Stats A', civ: 'edenmoor', team: 0, isAI: false },
+      { name: 'Stats B', civ: 'kaldmark', team: 1, isAI: false },
+    ],
+  });
+  const p0 = bg.players[0], p1 = bg.players[1];
+  const spent0 = p0.stats.spentTotal;
+  bg.pay(0, { food: 50, wood: 25 });
+  const paidOk = p0.stats.spentTotal === spent0 + 75 && p0.stats.spent.food >= 50 && p0.stats.spent.wood >= 25;
+  bg.refund(0, { food: 50, wood: 25 }, 1);
+  const refundOk = p0.stats.spentTotal === spent0;
+  check('balance stats: pay records resources spent and refund removes the paid cost', paidOk && refundOk, `spent=${p0.stats.spentTotal}`);
+
+  // Construct a real house with a villager -> constructed, builtByType.
+  const btc = bg.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const btx = Math.floor(btc.x / TS), bty = Math.floor(btc.y / TS);
+  const hspot = bg.findBuildSpot(0, 'house', btx, bty, 10);
+  const bv = bg.units.find(u => u.owner === 0 && u.type === 'villager');
+  const houseId = hspot ? bg.act(0, { type: 'place', btype: 'house', tx: hspot.bx, ty: hspot.by, builders: [bv.id] }) : 0;
+  step(bg, 25, false);
+  const house = typeof houseId === 'number' ? bg.byId.get(houseId) : null;
+  check('balance stats: completed construction increments constructed and builtByType',
+    !!house && house.done && p0.stats.constructed >= 1 && p0.stats.builtByType.house >= 1 
+    , `constructed=${p0.stats.constructed}, house=${p0.stats.builtByType.house || 0}`);
+
+  // Train a villager -> producedByType.villager and villagersProduced (starting villagers are not counted).
+  const startVill = p0.stats.villagersProduced;
+  const qv = bg.act(0, { type: 'train', building: btc.id, unit: 'villager', silent: true });
+  step(bg, 18, false);
+  check('balance stats: trained villagers are counted separately from starting villagers',
+    qv && p0.stats.villagersProduced === startVill + 1 && p0.stats.producedByType.villager === startVill + 1,
+    `produced=${p0.stats.villagersProduced}`);
+
+  // Advance age -> ageTimes[1] records the completion time.
+  const ageAct = bg.act(0, { type: 'age', building: btc.id, silent: true });
+  step(bg, 32, false);
+  check('balance stats: age advance records the completion time', ageAct && p0.age === 1 && p0.stats.ageTimes[1] > 0, `age=${p0.age}, t=${p0.stats.ageTimes[1] ? p0.stats.ageTimes[1].toFixed(1) : 'none'}`);
+
+  // Research at the Town Center -> techs list and count.
+  const resAct = bg.act(0, { type: 'research', building: btc.id, tech: 'civic_planning', silent: true });
+  step(bg, 28, false);
+  check('balance stats: completed technologies are recorded in the tech list',
+    resAct && p0.researched.includes('civic_planning') && p0.stats.techs.includes('civic_planning') && p0.stats.research >= 1,
+    `techs=${p0.stats.techs.join(',')}`);
+
+  // Train a military unit from a free barracks -> militaryProduced and producedByType.
+  const barSpot = bg.findBuildSpot(0, 'barracks', btx, bty, 12);
+  const bar = barSpot ? bg.placeBuilding(0, 'barracks', barSpot.bx, barSpot.by, { free: true, complete: true }) : null;
+  const qm = bar ? bg.act(0, { type: 'train', building: bar.id, unit: 'spearman', silent: true }) : false;
+  step(bg, 18, false);
+  check('balance stats: trained military units increment militaryProduced and producedByType',
+    !!bar && qm && p0.stats.militaryProduced >= 1 && p0.stats.producedByType.spearman === 1,
+    `military=${p0.stats.militaryProduced}, spearman=${p0.stats.producedByType.spearman || 0}`);
+
+  // Military losses vs villager losses.
+  const foeMil = bg.addUnit('spearman', 1, p1.startX + 70, p1.startY + 70);
+  const beforeMilLost = p1.stats.militaryLost;
+  bg.removeUnit(foeMil);
+  const foeVill = bg.units.find(u => u.owner === 1 && u.type === 'villager');
+  const afterMilLost = p1.stats.militaryLost;
+  if (foeVill) bg.removeUnit(foeVill);
+  check('balance stats: military losses count combat units, not villagers',
+    p1.stats.militaryLost === afterMilLost && afterMilLost === beforeMilLost + 1 && p1.stats.militaryLostByType.spearman === 1 && p1.stats.militaryLost === afterMilLost,
+    `militaryLost=${p1.stats.militaryLost}, villagerLoss=${foeVill ? 'ok' : 'none'}`);
+
+  // Territory counts: deterministic land control for normal maps and kingdom land on Europe — Nations.
+  const t0 = bg.territoryCounts(), t1 = bg.territoryCounts();
+  const tSum = t0.reduce((a, b) => a + b, 0);
+  check('balance stats: territory counts are deterministic and cover owned land',
+    JSON.stringify(t0) === JSON.stringify(t1) && tSum > 0 && t0[0] > 0 && t0[1] > 0,
+    `tiles=${t0.join('/')}`);
+  const ng = new Game({
+    seed: 11, mapType: 'europe_nations', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 200,
+    startingVillagers: 3, startingScout: true, fog: true,
+    players: CIVS.map((c, i) => ({ name: c.name, civ: c.id, team: i, isAI: true, difficulty: 'normal', personality: 'balanced' })),
+  });
+  const nt = ng.territoryCounts();
+  check('balance stats: Europe — Nations territory uses the eight kingdom borders',
+    nt.length === 8 && nt.every(v => v > 0) && nt.reduce((a, b) => a + b, 0) > 0,
+    `kingdomTiles=${nt.join('/')}`);
+
+  // Save/load keeps the new statistics.
+  const snapB = JSON.parse(JSON.stringify(bg.serialize()));
+  const bg2 = new Game({ seed: 99, mapType: 'plains', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 1000, startingVillagers: 5, startingScout: false, fog: false,
+    players: [{ name: 'Stats A', civ: 'edenmoor', team: 0, isAI: false }, { name: 'Stats B', civ: 'kaldmark', team: 1, isAI: false }] }, snapB);
+  check('balance stats: save and load keep spent, production, losses and age timing',
+    bg2.players[0].stats.spentTotal === p0.stats.spentTotal && bg2.players[0].stats.militaryProduced === p0.stats.militaryProduced && bg2.players[0].stats.ageTimes[1] === p0.stats.ageTimes[1] && bg2.players[1].stats.militaryLost === p1.stats.militaryLost && bg2.players[0].stats.techs.includes('civic_planning'),
+    `spent=${bg2.players[0].stats.spentTotal}`);
+
+  // Civilization bonuses must be active from the first second, including extra starting resources.
+  const civG = new Game({ seed: 7, mapType: 'plains', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 200, startingVillagers: 3, startingScout: true, fog: false,
+    players: [{ name: 'Bonus A', civ: 'edenmoor', team: 0, isAI: false }, { name: 'Bonus B', civ: 'aurelia', team: 1, isAI: false }] });
+  check('balance stats: civilization bonuses apply at match start (gather, trade, starting resources)',
+    Math.abs(civG.players[0].bonus.gather.food - 1.05) < 1e-9 && Math.abs(civG.players[1].bonus.tradeProfit - 1.35) < 1e-9 &&
+    Math.round(civG.players[0].resources.food) === 250 && Math.round(civG.players[0].resources.wood) === 250 &&
+    Math.round(civG.players[0].resources.gold) === 125 && Math.round(civG.players[0].resources.stone) === 125,
+    `food=${Math.round(civG.players[0].resources.food)}, trade=${civG.players[1].bonus.tradeProfit}`);
+
+  // Trade income collection and Aurelia's trade bonus on an identical route.
+  const tradeRun = (civ) => {
+    const tg = new Game({ seed: 5, mapType: 'plains', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 200, startingVillagers: 3, startingScout: true, fog: false,
+      players: [{ name: 'Trade A', civ, team: 0, isAI: false }, { name: 'Trade B', civ: 'kaldmark', team: 1, isAI: false }] });
+    const tc = tg.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+    const tx = Math.floor(tc.x / TS), ty = Math.floor(tc.y / TS);
+    const spots = [];
+    for (let r = 10; r <= 18; r++) {
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const d = Math.hypot((tx + dx + 1) * TS - tc.x, (ty + dy + 1) * TS - tc.y);
+        if (d >= (BALANCE.tradeMinDist + 2) * TS && tg.canPlace(0, 'market', tx + dx, ty + dy)) spots.push({ bx: tx + dx, by: ty + dy, d });
+      }
+    }
+    const spot = spots.sort((a, b) => b.d - a.d)[0];
+    if (!spot) return null;
+    const m = tg.placeBuilding(0, 'market', spot.bx, spot.by, { free: true, complete: true });
+    tg.addUnit('trade_cart', 0, m.x + 50, m.y + 50);
+    for (let i = 0; i < 2400; i++) updateGame(tg, DT);
+    return { gold: tg.players[0].stats.tradeGold, gathered: tg.players[0].stats.gathered.gold };
+  };
+  const tradeBase = tradeRun('kaldmark'), tradeAur = tradeRun('aurelia');
+  check('balance stats: a trade route pays gold and records trade income',
+    !!tradeBase && tradeBase.gold > 0 && tradeBase.gathered >= tradeBase.gold,
+    tradeBase ? `gold=${tradeBase.gold}` : 'no route');
+  check('balance stats: Aurelia trade bonus raises income on the same route',
+    !!tradeAur && tradeAur.gold > tradeBase.gold && tradeAur.gold <= tradeBase.gold * 1.6,
+    tradeBase && tradeAur ? `kaldmark=${tradeBase.gold}, aurelia=${tradeAur.gold}` : 'no route');
+
+  // Framework: deterministic short match, full statistics surface and readable report.
+  const fullSpecs = buildMatchSpecs();
+  const expectedSpecs = BALANCE_TEST.scenarios.reduce((s, sc) => s + 4 * (sc.repeat != null ? sc.repeat : BALANCE_TEST.repeat), 0) + (BALANCE_TEST.multiplayerScenarios || []).reduce((s, sc) => s + (sc.repeat != null ? sc.repeat : BALANCE_TEST.repeat), 0);
+  check('balance framework: full matrix builds repeat matches for all civilizations',
+    fullSpecs.length === expectedSpecs && fullSpecs.every(s => s.players.some(p => CIVS.some(c => c.id === p.civ))),
+    `matches=${fullSpecs.length}`);
+  const specA = { ...fullSpecs.find(s => s.group === 'two_player'), maxSeconds: 30, sampleEvery: 5, territorySampleEvery: 15 };
+  const m1 = runMatch(specA), m2 = runMatch(specA);
+  const required = ['resourcesGathered', 'resourcesSpent', 'villagersProduced', 'militaryProduced', 'buildingsConstructed', 'ageTimes', 'techs', 'militaryLost', 'militaryStrength', 'peakMilitaryStrength', 'tradeIncome', 'territoryControlled', 'peakTerritory', 'uniqueUnitProduced', 'uniqueTechResearched'];
+  const statOk = m1.players.every(p => required.every(k => p[k] != null) && p.resourcesGatheredTotal >= 0 && p.resourcesSpentTotal >= 0 && typeof p.resourcesSpent.food === 'number' && typeof p.ageTimes[1] !== 'undefined' && Array.isArray(p.techs));
+  check('balance framework: runMatch collects winner, duration, civ and all requested statistics',
+    m1.players.length === 2 && m1.players.every(p => CIVS.some(c => c.id === p.civ)) && typeof m1.duration === 'number' && m1.duration <= 30.034 && statOk && m1.errors === 0,
+    `duration=${m1.duration.toFixed(1)}s, errors=${m1.errors}`);
+  check('balance framework: repeated matches with the same deterministic seed are identical',
+    JSON.stringify(m1) === JSON.stringify(m2), `winner=${m1.winnerCiv || 'timeout'}`);
+  const analysis = analyzeResults([m1]);
+  const report = formatReport(analysis, { scenarios: 1, mapTypes: [m1.mapType], mapSizes: [m1.mapSize], maxSeconds: 30, adjustments: [] });
+  check('balance framework: analysis aggregates all eight civilizations and report has all sections',
+    analysis.civRows.length === 8 && analysis.ranked.length === 8 && analysis.civRows.reduce((s, r) => s + r.games, 0) === 2 &&
+    ['## Method', '## Civilization summary', '### Unique units', '### Economic bonuses', '### Civilization-specific technologies', '### Age progression', '## Proposed and applied adjustments'].every(h => report.includes(h)),
+    `reportChars=${report.length}`);
+  check('balance framework: unique-unit and technology studies reference every civilization',
+    analysis.uuRows.length === 8 && analysis.techRows.length === 8 && analysis.econRows.length === 8 && analysis.uuRows.every(u => u.cost > 0 && u.valueRatio > 0),
+    `uu=${analysis.uuRows.length}, techs=${analysis.techRows.length}`);
 }
 
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);
