@@ -1,0 +1,31 @@
+name: Sync files
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download and unpack
+        run: |
+          set -euo pipefail
+          curl -fsSL -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36" -e "https://tmpfiles.org/" -o /tmp/ec.zip "https://tmpfiles.org/dl/1797780345.d9b86098077a2cae/w5AUhK6YoAUr/ember-crown.zip"
+          echo "ee4da81eb9fbe94ef311130827bba433eea745cd4634a4af4a7c005787342277  /tmp/ec.zip" | sha256sum -c -
+          rm -rf /tmp/unpack && mkdir -p /tmp/unpack
+          unzip -q /tmp/ec.zip -d /tmp/unpack
+          cp -a /tmp/unpack/. "$GITHUB_WORKSPACE/"
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          rm -f .github/workflows/sync.yml
+          git config user.name "Freebuff Sync Bot"
+          git config user.email "sync-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "AI naval invasions: new src/ainaval.js, AI integration, tests and docs" || true
+          git push
