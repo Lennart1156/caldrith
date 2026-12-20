@@ -88,7 +88,7 @@ function paintNationOverlay(c2, cw, ch, cstat, natColors) {
     fs = Math.min(fs, (bw * 0.82) / Math.max(4, c.name.length) / 0.66, bh * 0.32);
     fs = Math.max(cw * 0.008, fs);
     const fsr = Math.round(fs);
-    c2.font = `700 ${fsr}px Cinzel, Georgia, 'Times New Roman', serif`;
+    c2.font = `700 ${fsr}px 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif`;
     if ('letterSpacing' in c2) c2.letterSpacing = `${Math.round(fsr * 0.07)}px`;
     c2.lineWidth = Math.max(2, fsr * 0.16);
     c2.strokeStyle = 'rgba(16, 11, 7, 0.82)';

@@ -487,7 +487,7 @@ export class Renderer {
       ctx.save();
       ctx.translate(sp.x, sp.y - 16 * scale);
       ctx.scale(scale, scale);
-      ctx.font = "700 13px Cinzel, Georgia, 'Times New Roman', serif";
+      ctx.font = "700 13px 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif";
       const tw = ctx.measureText(label).width;
       const bw = Math.max(118, Math.min(216, Math.round(tw + 60))), bh = 26, x = -bw / 2, y = -bh / 2;
       ctx.fillStyle = 'rgba(0,0,0,0.42)'; rrect(ctx, x + 1, y + 3.5, bw, bh, 9); ctx.fill();
@@ -503,7 +503,7 @@ export class Renderer {
       const im = iconImg((cdef && cdef.banner) || 'crown');
       if (im.complete && im.naturalWidth) { ctx.globalAlpha = 0.96; ctx.drawImage(im, x + 8.2, -6.8, 13.6, 13.6); ctx.globalAlpha = 1; }
       // name
-      ctx.font = "700 13px Cinzel, Georgia, 'Times New Roman', serif";
+      ctx.font = "700 13px 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif";
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillText(label, x + 29.5, 1.3);
       ctx.fillStyle = '#fff6dc'; ctx.fillText(label, x + 29, 0.5);
@@ -511,7 +511,7 @@ export class Renderer {
       const ax = x + bw - 15;
       ctx.fillStyle = '#0e1c33'; ctx.beginPath(); ctx.arc(ax, 0, 9.6, 0, 6.283); ctx.fill();
       ctx.strokeStyle = '#f0c96a'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(ax, 0, 9.6, 0, 6.283); ctx.stroke();
-      ctx.font = "700 11px Cinzel, Georgia, serif"; ctx.textAlign = 'center'; ctx.fillStyle = '#f6d98a';
+      ctx.font = "700 11px 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif"; ctx.textAlign = 'center'; ctx.fillStyle = '#f6d98a';
       ctx.fillText(['I', 'II', 'III', 'IV'][p.age || 0] || 'I', ax, 0.8);
       // health bar under the plate
       const hw = bw - 10, hx = -hw / 2, hy = y + bh + 3.5;

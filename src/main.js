@@ -19,7 +19,7 @@ import { UI, DEFAULT_SETTINGS, DEFAULT_KEYS } from './ui.js';
 import { CAMPAIGN_BY_ID, buildCampaignMatch, initCampaignState, updateCampaign, saveCampaignProgress } from './campaign.js';
 
 const DT = 1 / 30;
-const SPEEDS = [0.75, 1, 1.5, 2];
+const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const WALLS = new Set(['palisade', 'stone_wall', 'gate']);
 const STANCE_ORDER = ['aggressive', 'defensive', 'guard', 'hold'];
 const FORMS = ['box', 'line', 'column', 'defensive', 'loose'];

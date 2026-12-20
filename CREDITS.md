@@ -1,36 +1,26 @@
-# Credits and licenses
+# Credits and license
 
 Ember Crown — Ages of the Realm was made by **Lennart1156** and **Freebuff** 🤞.
 
-The game's design, source code, civilization and place names, maps, world art
-(drawn in code on canvas) and sound (synthesized in code with Web Audio) were
-made for this project. The dependency-free code is published under the MIT
-License (see `LICENSE`).
+Everything in the game was made for this project. The code, design, civilization
+and place names, maps, world art (drawn in code on canvas), interface icons,
+interface fonts (system serif stacks, no font files) and sound (synthesized in
+code with Web Audio) are original work released under the MIT License (see
+`LICENSE`).
 
-The project uses two sets of third-party assets. Their licenses apply to those
-files only.
+## No third-party assets
 
-## Interface icons
+The game bundles no icons, fonts, images, sounds, code or libraries from other
+projects:
 
-155 SVG icons come from [game-icons.net](https://game-icons.net) and are used
-under the **Creative Commons Attribution 3.0 licence** (CC BY 3.0,
-<https://creativecommons.org/licenses/by/3.0/>). Every file was recoloured to
-white and renamed for this game.
-
-Authors (as listed on game-icons.net): Lorc, Delapouite, John Colburn (skoll),
-Carl Olsen, Caro Asercion, Cathelineau, Guard13007, Heavenly Dog, Sbed and
-Willdabeast.
-
-The full list, file by file, is in [`assets/icons/CREDITS.txt`](assets/icons/CREDITS.txt).
-
-## Fonts
-
-- **Cinzel** by Natanael Gama — SIL Open Font License 1.1
-- **EB Garamond** by Georg Duffner and Octavio Pardo — SIL Open Font License 1.1
-
-The WOFF2 files are in `assets/fonts/` (see `assets/fonts/LICENSE.txt`).
-
-## Screenshots
-
-All screenshots in `assets/site/` show the game itself and were captured from
-the running project.
+- **Icons:** all 155 interface icons in `assets/icons/` are drawn by
+  `tools/makeicons.mjs`, a script in this repository that builds every icon from
+  simple geometric shapes. Run `node tools/makeicons.mjs` to rebuild them.
+- **Fonts:** the interface uses system fonts only (a Palatino / Georgia serif
+  stack for headings, Georgia / Times for text). There are no font files in the
+  repository.
+- **World art:** drawn in code (`src/renderer.js`, `src/terrain.js`,
+  `src/buildingart.js`, `src/unitart.js`).
+- **Sound:** synthesized in code with Web Audio (`src/audio.js`).
+- **Landing page and README images:** screenshots of the game itself, captured
+  from the running project.

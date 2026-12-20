@@ -119,7 +119,7 @@ export class UI {
         <button class="menu-btn" data-act="menu-exit"><span class="mi">${ic('menu_exit')}</span><span>${t('Exit')}<span class="ms">${t('Leave the game')}</span></span></button>
       </div>
       <div class="lang-switch">${ic('language')} ${LANGS.map(l => `<button class="lang-btn ${getLang() === l.id ? 'on' : ''}" data-act="set-lang" data-lang="${l.id}">${l.name}</button>`).join('')}</div>
-      <div class="menu-foot"><div class="byline">${t('Made by Lennart1156 and Freebuff')}</div>${t('Ember Crown is an original strategy game. All civilizations, maps, units and sounds are original creations.')}<div class="credit">Icons: game-icons.net contributors (Lorc, Delapouite, Sbed, Skoll and others), CC BY 3.0 · Fonts: Cinzel and EB Garamond (SIL Open Font License)</div></div>
+      <div class="menu-foot"><div class="byline">${t('Made by Lennart1156 and Freebuff')}</div>${t('Ember Crown is an original strategy game. All civilizations, maps, units and sounds are original creations.')}<div class="credit">${t('All icons, art and sounds are original work made for this game.')}</div></div>
     </div>`);
   }
 
@@ -163,7 +163,7 @@ export class UI {
           <div class="form-row"><label>${t('Starting resources')}</label><select id="cfRes">${sres}</select></div>
           <div class="form-row"><label>${t('Starting age')}</label><select id="cfAge">${ages}</select></div>
           <div class="form-row"><label>${t('Starting villagers')}</label><select id="cfVill">${[3, 5, 8].map(n => `<option value="${n}">${n}</option>`).join('')}</select></div>
-          <div class="form-row"><label>${t('Game speed')}</label><select id="cfSpeed">${[[0.75, t('Slow (0.75×)')], [1, t('Normal (1×)')], [1.5, t('Fast (1.5×)')], [2, t('Very fast (2×)')]].map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></div>
+          <div class="form-row"><label>${t('Game speed')}</label><select id="cfSpeed">${[[0.75, t('Slow (0.75×)')], [1, t('Normal (1×)')], [1.25, t('Quick (1.25×)')], [1.5, t('Fast (1.5×)')], [2, t('Very fast (2×)')]].map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></div>
           <div class="form-row"><label>${t('Random map seed')}</label><input type="number" id="cfSeed" value="0" min="0" max="999999999" title="${t('0 = random seed each match')}"><button class="btn small" data-act="setup-reroll" title="${t('Pick a new random seed')}">${ic('dice')}</button></div>
           <div class="form-row wide"><label>${t('Victory conditions')}</label><div class="chk-row">${vics}</div></div>
           <div class="form-row wide"><label>${t('Options')}</label><div class="chk-row">
@@ -573,7 +573,7 @@ export class UI {
     document.getElementById('timeBadge').title = t('Map: {map} · Seed {seed}', { map: g.mapName, seed: g.seed });
     document.getElementById('btnIdle').textContent = t('Idle: {n}', { n: a.idleVillagers });
     const autoBtn = document.getElementById('btnAuto'); autoBtn.textContent = t('Auto: {state}', { state: p.autoAssign ? t('On') : t('Off') }); autoBtn.classList.toggle('on', !!p.autoAssign);
-    document.getElementById('btnSpeed').textContent = a.paused ? t('Paused') : (g.speed >= 2 ? '2×' : g.speed <= 0.75 ? '0.75×' : g.speed === 1 ? '1×' : '1.5×');
+    document.getElementById('btnSpeed').textContent = a.paused ? t('Paused') : g.speed + '×';
     document.getElementById('btnPause').innerHTML = a.paused ? ic('play') + ' ' + t('Resume') : ic('pause') + ' ' + t('Pause');
     this.updateSel(); this.updateEcon(); this.updateObjectives(); this.updateCmd();
   }

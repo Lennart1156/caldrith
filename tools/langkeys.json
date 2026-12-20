@@ -1,5 +1,5 @@
 {
- "count": 886,
+ "count": 888,
  "notes": {
   "Age": "Table column: age of a player",
   "aggressive": "Stance name (single word)",
@@ -119,6 +119,7 @@
   "AI Hard",
   "AI leaders answer by their personality, their military strength and their opinion of you. Peace and alliances stop attacks from both sides.",
   "AI Normal",
+  "All icons, art and sounds are original work made for this game.",
   "All military units gain 10% health; population cap +10.",
   "All military units train 25% faster.",
   "All research and requirements",
@@ -648,6 +649,7 @@
   "Propose Alliance",
   "Queen Elowen grants you a river valley. Build a home for your people, raise farms and lead Valdoria into a new age.",
   "Queue empty",
+  "Quick (1.25×)",
   "Quit to Main Menu",
   "Random combination of terrain styles.",
   "Random map seed",

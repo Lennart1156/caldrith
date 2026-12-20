@@ -39,10 +39,13 @@ node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuild
   the `anim` argument of `drawUnitArt`): walk, gallop, oars, wake and
   wheel spin only while a unit moves, attacks play a short pulse, idle
   units only breathe; animation speed is the same at every game speed.
+- No third-party assets: all 155 interface icons are drawn by
+  `tools/makeicons.mjs`, and the interface uses system serif fonts only
+  (Palatino/Georgia stacks, no font files). Credits: `CREDITS.md`.
 - Roads between completed buildings (+15 % speed on own roads), territory
   overlay, city banners, animated details, navy/parchment/gold interface.
 - Multiplayer over BroadcastChannel (tabs) or WebSocket rooms in `tools/server.mjs`.
-- English, Deutsch, Polski (886 keys each, `langcheck` passes).
+- English, Deutsch, Polski (888 keys each, `langcheck` passes).
 - Landing page, README, MIT licence, credits.
 
 ## Open items
