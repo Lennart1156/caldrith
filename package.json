@@ -1,0 +1,25 @@
+{
+  "name": "ember-crown",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Ember Crown - Ages of the Realm: an original browser real-time strategy game",
+  "license": "MIT",
+  "homepage": "https://lennart1156.github.io/ember-crown/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Lennart1156/ember-crown.git"
+  },
+  "keywords": [
+    "rts",
+    "strategy-game",
+    "browser-game",
+    "canvas",
+    "vanilla-javascript"
+  ],
+  "scripts": {
+    "start": "node tools/server.mjs",
+    "test": "node tools/simtest.mjs",
+    "langcheck": "node tools/langcheck.mjs"
+  }
+}

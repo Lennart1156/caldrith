@@ -1,0 +1,50 @@
+# Ember Crown — developer handoff
+
+Ember Crown — Ages of the Realm is a browser real-time strategy game written in
+plain JavaScript modules (Canvas 2D, Web Audio). No packages, no build step.
+
+- Repository: <https://github.com/Lennart1156/ember-crown>
+- Project page: <https://lennart1156.github.io/ember-crown/>
+- Play: <https://lennart1156.github.io/ember-crown/game.html>
+
+## Run it
+
+```
+node tools/server.mjs 3000      # http://localhost:3000  (landing page; press Play or open /game.html)
+node tools/simtest.mjs          # headless checks, a few minutes, 72 checks
+node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuilds tools/langkeys.json)
+```
+
+## Repository layout
+
+- `index.html`, `landing.css`, `assets/site/` — project landing page (GitHub Pages home).
+- `game.html` — the game shell. It uses `style.css`, `src/` and `assets/` relative to the root.
+- `src/` — simulation, AI, renderer, terrain, UI, input, audio, language, network.
+- `tools/` — static server + WebSocket relay, simulation tests, language check.
+- `shots/` — local screenshots and test captures. **Not in git** (see `.gitignore`).
+
+## What is built
+
+- 12 map types and 4 sizes, including a hand-drawn Europe and **Europe — Nations**
+  (eight bordered kingdoms, peace at the start, AI declares war on its own).
+- 8 civilizations (unique unit + unique technology each), 31 unit types,
+  4 ages, 40 technologies, 4 victory paths, 6 campaign chapters, scenario
+  editor, skirmish against up to 7 AI rulers (4 difficulties, 5 personalities).
+- Roads between completed buildings (+15 % speed on own roads), territory
+  overlay, city banners, animated details, navy/parchment/gold interface.
+- Multiplayer over BroadcastChannel (tabs) or WebSocket rooms in `tools/server.mjs`.
+- English, Deutsch, Polski (885 keys each, `langcheck` passes).
+- Landing page, README, MIT licence, credits.
+
+## Open items
+
+See `DEVELOPMENT_CHECKLIST.md` section 14 (AI naval invasions, balance pass,
+campaign re-check, online match end-to-end, rally points, roads in path costs,
+phone check, proofreading, and the ranked ideas list).
+
+## Publishing rule
+
+After every change: commit and push to `main`. GitHub Pages builds from the
+root of `main` (`.nojekyll` disables Jekyll), so the live site and the README
+update with the push. Online multiplayer rooms need the local Node server; the
+static Pages site runs single player, campaign, editor and local two-tab games.

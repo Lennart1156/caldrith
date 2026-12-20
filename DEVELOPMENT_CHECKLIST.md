@@ -1,0 +1,247 @@
+# Ember Crown — Development Checklist
+
+Living checklist for the game. Every feature has an **implementation status** and a **testing status**.
+Update this file at the end of every development phase.
+
+## Status words
+
+| Word | Meaning |
+|---|---|
+| Done | Implemented in full. |
+| Partial | Implemented, but a listed part is missing. |
+| Open | Not built yet. |
+
+Testing words: **Verified** = a test or a browser pass confirmed it. **Needs check** = built, but not confirmed after the latest changes. **Not tested** = no test exists yet.
+
+## How to test
+
+```
+node tools/server.mjs        # start the game at http://localhost:3000
+node tools/simtest.mjs       # headless checks: economy, AI, save/load, market, ages, research, map generation
+node tools/langcheck.mjs     # checks German and Polish dictionaries: every text, placeholders
+node tools/langcheck.mjs --emit  # rebuilds tools/langkeys.json after new UI text was added
+node --check src/*.js        # syntax check
+```
+
+`tools/simtest.mjs` now covers:
+- Setup, economy, building, population, training, AI economy growth, save/load.
+- Two full AI-vs-AI matches (45-minute cap each): the match must end with a winner, both sides must reach Age II, and the AI must log 0 errors.
+- Map generation: 96 land maps (8 types, including Europe, × 4 seeds × 2/4/6 players) all have connected starts; 16 water maps (islands and archipelago × 4 seeds × 2/4 players) give every player a private island of at least 60 tiles with wood, gold, stone and fish.
+- Europe map: 36 maps (3 seeds × sizes 64/88/112/144 × 2/5/8 players) give every player a Town Center and the basic resources; coastline, land and mountain checks at known places (Alps, Pyrenees, Scandinavia, Carpathians, Caucasus, Atlantic, North Sea, Baltic, Mediterranean, Black Sea); all 8 named starting sites are used.
+- Market trade, age advance, research and research effects.
+- Europe — Nations: eight kingdoms, cities in their kingdoms, Town Center and resources for every kingdom on 9 maps with 8 players, capitals inside their own borders, an 8-AI run with 0 errors.
+
+`tools/langcheck.mjs` verifies that every English text used with `t()` (and every name, description, tech, campaign text and personality in the data files) has a non-empty German and Polish translation with the same `{placeholders}`. Last run: 885 keys, 0 missing in both languages.
+
+Last full run: 2026-12-19, **all checks passed**.
+
+---
+
+## 1. Simulation core
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| Deterministic fixed-step simulation (30 Hz) with seeded RNG | Done | Verified (`simtest`, AI matches are repeatable) |
+| All player actions go through `game.act(pid, action)` | Done | Verified (`simtest`, browser) |
+| Simulation code free of DOM access | Done | Verified (runs headless in Node) |
+| Save and load (plain JSON + typed arrays) | Done | Verified (`simtest`: unit count, buildings, resources, fog, simulation continues) |
+| Fog of war: unexplored / explored / visible, ally vision | Done | Verified (`simtest` fog check) |
+| Entity model: units, buildings, resources, animals, relics, projectiles, effects | Done | Verified |
+| Spatial hash and A* pathfinding | Done | Verified |
+
+## 2. Economy
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| Resources: food, wood, gold, stone | Done | Verified |
+| Resource nodes: trees (140 wood), berries, gold, stone, fish, animal carcasses | Done | Verified |
+| Villagers gather, carry and drop off by building type | Done | Verified |
+| Animals: deer, boar, wolf; hunting | Done | Verified |
+| Farms that wear out and are rebuilt | Done | Verified (AI matches) |
+| Construction, repair and building placement rules | Done | Verified (`simtest`) |
+| Population cap, houses (5 pop), base pop 10 | Done | Verified (`simtest` pop check) |
+| Market: buy and sell food, wood, stone for gold | Done | Verified (`simtest`) |
+| Trade carts and trade ships on trade routes | Done | Needs check (AI builds them; no dedicated test) |
+| Idle villager button and auto-assign option | Done | Needs check (browser only, earlier round) |
+| Economic victory (gathered resources target) | Done | Needs check (no dedicated test) |
+
+## 3. Military
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| 31 unit types: villagers, scouts, infantry, archers, cavalry, siege, ships, trade, 8 unique civilization units | Done | Verified (AI matches train and fight with them) |
+| Combat: melee, ranged, projectiles, armor, bonuses, splash, siege building damage | Done | Verified |
+| Stances: aggressive, guard, hold | Done | Needs check |
+| Attack-move, patrol, formation slots, waypoints | Done | Needs check (AI uses attack-move) |
+| Auto-attack in range; units return to their order | Done | Verified |
+| Villagers flee from danger and return to work | Done | Needs check |
+| Watchtowers, fortified towers, castle, walls, gates, palisades | Done | Needs check (AI builds towers and walls) |
+| Naval: fishing boats, transport ships, warships, advanced warships | Done | Partial: player use verified earlier; **AI has no naval invasions** (see Open items) |
+| Relics: pick up, carry to a monastery-like hold, relic victory | Done | Needs check |
+| Wonders and wonder victory | Done | Needs check |
+
+## 4. Ages and research
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| 4 ages: Early Settlement, Developing Civilization, Advanced Civilization, Imperial Civilization | Done | Verified (AI matches reach Age II–IV; `simtest` age advance) |
+| Age costs and advance times from `AGE_COST` / `AGE_TIME` | Done | Verified |
+| 40 technologies, researched at the right buildings | Done | Verified (research start/finish/effect in `simtest`; AI researches) |
+| Civilization bonuses and unique units (8 civilizations) | Done | Needs check (balance pass not done) |
+
+## 5. Maps
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| 11 map types: Continental, Islands, Archipelago, Desert, Forest, Plains, Mountains, Rivers, Lakes, Mixed, Europe | Done | Verified (8 land types + 2 water types in `simtest`; Mixed by construction) |
+| 4 map sizes: 64, 88, 112, 144 tiles | Done | Needs check (large sizes not in `simtest` loop) |
+| Land maps: every start connected by land, even with blocking resources | Done | Verified (96 maps, `simtest`) |
+| Water maps: each start gets its own island with wood, gold, stone and fish | Done | Verified (16 maps, `simtest`) |
+| Land share per map type tuned (for example islands 0.30, continental 0.54) | Done | Verified |
+| Relics and animals placed on every map | Done | Verified |
+| Europe map: hand-drawn coastlines (Iberia, British Isles, Italy, Scandinavia, Balkans, Anatolia, North Africa, Iceland, islands), mountain ridges (Alps, Pyrenees, Carpathians, Caucasus and others), 8 named starting sites (Iberia, France, Britain, Germany, Italy, Balkans, Scandinavia, East); British Isles joined to the mainland by a sand ford because the AI has no naval invasions yet | Done | Verified: 84-map start/resource sweep (0 bad), `simtest` Europe checks, 3 AI-vs-AI matches on Europe (2 and 4 players, 0 errors, all ended by conquest), browser match on Medium with 4 players ("Crowned Europe", AI active, 0 errors, console clean) |
+| Map visuals in the browser after the map rewrite | Done | Verified in browser on Continental, Islands, Mountains and Europe (menu, skirmish setup, start of match, minimap, console clean); other types checked headless only |
+| Europe — Nations map (`europe_nations`): the same hand-drawn Europe with eight kingdoms drawn as longitude / latitude polygons (Iberia, Francia, Britannia, Germania, Italia, Byzantium, Scandinavia, Rus); country index = player slot, so with 8 players every kingdom is ruled by a player or an AI (fewer players leave the unused kingdoms neutral); land outside the kingdoms (North Africa, Iceland) stays neutral. `src/terrain.js` paints a light player-colour tint, dark ink borders (3 px at canvas scale), and realm names in the ruler's colour; the minimap and saved games keep the overlay. Setup screen fills 8 slots and shows the map description when this map is chosen | Done | Verified: `simtest` (eight kingdoms, known cities in the right kingdom, Tunis and Reykjavik neutral, 9 maps × 8 players have a Town Center in its own kingdom with basic resources, capitals inside their kingdoms, 3-minute 8-AI run with 0 errors); save/load keeps the map type, player colours and 8 towns; browser on Huge (144 tiles), 8 players, fog off: setup auto-filled 8 slots, match "Grand Kingdoms" started with 8 towns (AI error counter 0), map exported with borders and names; screenshots `files/eu_nations_map.jpg`, `files/eu_nations_small.jpg`, `files/ui_nations_game.png`, `files/ui_nations_setup.png` |
+| Realistic ground rendering (`src/terrain.js`): wavy coastlines, sand beaches and surf, shallow-to-deep water, blended biomes, relief lighting with snow on hills and mountains, colour patches and grain, soft fog edges; rounded broadleaf trees; terrain canvas as minimap base | Done | Verified in browser: Europe (coast, forest, hills, mountains) at zoom 0.42 / 1.0 and Islands with fog on; soft fog edges, minimap shows the painted map, build time 0.39 s for a small map (64 tiles), console clean; `simtest` still passes. Not checked: Medium and Large maps by eye, real phone frame rate |
+
+## 6. AI opponents
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| 4 difficulties (easy, normal, hard, expert) | Done | Verified (AI matches at all levels) |
+| 5 personalities (balanced, defensive, aggressive, economic, expansionist) | Done | Verified (matches include all five) |
+| Economy: villager targets, worker rebalancing, farms, drop-off camps, houses | Done | Verified |
+| Building plan: lumber camp, mill, barracks, mining camp, market, blacksmith, ranges, stable, siege workshop, castle, towers | Done | Verified |
+| Age-up planning (saves food and gold, uses the market to balance) | Done | Verified (Age II reached in under 16 min in all matrix games; Age III/IV follow) |
+| Scouting and explored-only reachability (no cheating through fog) | Done | Verified |
+| Persistent memory of seen enemy buildings | Done | Verified |
+| Attack waves: power comparison, careful vs bold leaders, full-army march, "restless" rule after 2.5 quiet minutes | Done | Verified (8 of 8 matrix games end by conquest) |
+| Defend home: threats near buildings, villager help, no chasing lone scouts across the map | Done | Verified |
+| Direct attack orders on buildings once close (ranged units do not auto-attack buildings) | Done | Verified |
+| Skips unreachable targets (for example a mill on the far bank) and retargets | Done | Verified |
+| March to the rival's starting grounds when no enemy building is known | Done | Verified |
+| Town Center rebuild after destruction | Done | Needs check (no dedicated test) |
+| Expansion to a second Town Center | Done | Needs check |
+| Diplomacy: peace when outmatched, war when clearly stronger, truce renewal, alliances | Done | Verified (stalled peace deadlock fixed and covered by AI matches) |
+| Market trading in the AI (buy wood, buy food for ages, sell surplus) | Done | Verified |
+| AI error counter for tests (`g.aiStates[pid].errors`) | Done | Verified (0 errors in all runs) |
+| **AI naval invasions** (dock, transport ships with land troops, warships escort) on island and archipelago maps | **Open** | Not tested |
+| **AI fishing boats / fish economy** | Partial (builds a dock and fishing boats when a dock exists) | Not tested |
+
+AI matrix results (last run, 8 matches, 64-tile maps, 42-minute cap, all ended by conquest, 0 AI errors):
+
+| Seed | Match | Result |
+|---|---|---|
+| 777 | hard aggressive vs normal defensive, plains | pid 0 at 1971 s; Age II at 783 s |
+| 1234 | normal balanced vs normal balanced, plains | pid 0 at 1496 s; Age II at 751 s |
+| 55 | expert economic vs hard expansionist, plains | pid 0 at 2190 s; Age II at 565 s |
+| 11 | normal defensive vs normal aggressive, continental | pid 1 at 1366 s; Age II at 943 s |
+| 22 | normal economic vs normal expansionist, forest | pid 1 at 1158 s; Age II at 675 s |
+| 33 | easy balanced vs easy balanced, plains | pid 0 at 1823 s; Age II at 747 s |
+| 44 | hard balanced vs hard balanced, lakes | pid 1 at 1807 s; Age II at 578 s |
+| 66 | expert defensive vs expert aggressive, mountains | pid 0 at 1839 s; Age II at 591 s |
+
+## 7. Victory and defeat
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| Victory types: Conquest, Wonder, Relics, Economic | Done | Verified (conquest and relic wins in matches; wonder/economic logic present) |
+| Defeat rule: no villagers and no way to recover (no Town Center or no food for one) | Done | Verified (eliminations in AI matches) |
+| Defeated players become neutral to all others | Done | Verified |
+| Victory and defeat screen with statistics | Done | Verified (browser, earlier round) |
+
+## 8. Campaign
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| 6 scenarios (The First Furrow, Ravens at Dawn, Salt and Sail, The Silver Road, The Long Wall, The Imperial Crown) | Done | Partial: chapter I was played in the browser earlier; all 6 not re-checked after the map and AI changes |
+| Campaign progress saved in localStorage | Done | Verified (browser, earlier round) |
+| Scenario objectives and triggers | Done | Needs check |
+| Campaign chapter III uses an islands map (needs a player fleet; AI does not invade) | Done | **Needs check** after AI changes |
+
+## 9. Scenario editor
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| Place terrain, units, buildings, resources, start positions | Done | Verified (browser, earlier round) |
+| Objectives and scenario settings | Done | Needs check |
+| Save, load and play custom scenarios | Done | Needs check |
+| Play the edited map straight away | Done | Verified (browser, earlier round) |
+
+## 10. Multiplayer
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| Local multiplayer across browser tabs (BroadcastChannel) | Done | Verified (browser, earlier round) |
+| Online rooms over WebSocket relay in `tools/server.mjs` | Done | Partial: connection and lobby verified; a full online match over the network was not played |
+| Host-authoritative snapshots | Done | Verified (local tabs) |
+| Lobby: teams, civilizations, ready state | Done | Verified (browser, earlier round) |
+| Reconnect and desync guards | Done | Not tested |
+
+## 11. Interface and controls
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| Main menu, match setup, skirmish, campaign, load, settings, statistics, civilization pages | Done | Verified (browser, earlier round; new aged look checked on main menu, setup, settings, campaign, civilizations and tech tree in the last pass; see the two new rows below) |
+| HUD: resources, population, age, minimap, selection, command panel | Done | Verified in browser on the new maps (screenshots `files/game_new.png`, `files/game_islands.png`, `files/game_mountains.png`); tooltips and other panels still need a check |
+| Hotkeys (H, B, Q, X, G, C, V, Delete, period, P, F, T) | Done | Needs check |
+| Tech tree screen | Done | Verified (browser, earlier round) |
+| Diplomacy panel, economy panel, player list, chat/pings | Done | Needs check |
+| Fullscreen toggle | Done | Not tested |
+| Pause menu and settings (sound, speed, camera, UI) | Done | Needs check |
+| Languages: English, Deutsch, Polski; switch in the main menu footer or in Settings (also during a match); saved in settings; browser language auto-detected on first visit | Done | Verified: `tools/langcheck.mjs` (880 keys, 0 missing, 0 placeholder mismatches); browser: language switch re-renders menu, settings, skirmish setup, pause menu, HUD, command panel and tooltips; screens verified in Polish (menu, campaign, tech tree, civilizations, statistics, multiplayer, editor) and German (menu, settings, setup, in-game HUD); console clean |
+| Mobile / touch support: one-finger drag = pan camera, one-finger tap = select or give order, tap own building with villagers = help build / repair / work farm, two-finger pinch = zoom, two-finger tap = cancel / deselect, minimap tap and drag = camera, touch buttons for info panels, add-to-selection, cancel and fullscreen, compact touch HUD, scrollable menus, rotate hint in portrait | Done | Verified in the browser tab (viewport 500×693, touch emulation by Pointer Events): select villager, move order, camera pan, pinch zoom to the limit, two-finger deselect, build menu → place house on the map → cancel placement, minimap jump, info panel toggle; layout has no horizontal overflow, touch bar and buttons visible, console clean. Real phone and tablet (iOS / Android) not tested |
+| Touch setting (Automatic / Always on / Off) and touch hints in the HUD | Done | Verified in browser (German and Polish touch texts shown when touch mode is on) |
+| Icon pictures instead of emoji: 155 SVG icons in `assets/icons/` (game-icons.net, CC BY 3.0; credit line in the main menu footer and in `assets/icons/CREDITS.txt`), helper `ic(name, cls)` in `src/icons.js` (CSS mask, inherits text colour), waiting icons on the map drawn on canvas, resource icons on carried loads | Done | Verified in browser: menu, setup, settings, campaign, civilizations, tech tree, editor, pause menu, HUD (resources, selection, build menu, minimap buttons, touch bar). No emoji or symbol characters left in `index.html`, `src/*.js`, `src/lang/*.js`; `langcheck` passes (880 keys, 2 touch-hint texts reworded without symbols); console clean |
+| Aged war-style interface: Cinzel (headings, buttons) and EB Garamond (text) fonts in `assets/fonts/` (SIL OFL); dark wood, iron and bronze panels with grain texture, parchment text colours, sharp corners, carved buttons and tabs, gold checkboxes, bronze minimap frame; narrow screens wrap the top bar into two rows and use compact HUD sizes | Done | Verified in browser at 500×557 viewport (narrow desktop and touch mode): main menu, settings, single-player setup, campaign, civilizations, tech tree, in-game HUD with selection and build menu, pause menu, editor; no horizontal overflow, fonts loaded, console clean. Not checked by eye: wide desktop layout (900 px and wider) |
+
+## 12. Audio
+
+| Feature | Impl. | Testing |
+|---|---|---|
+| Procedural sound effects and music via Web Audio | Done | **Needs check** (cannot be verified headless) |
+
+---
+
+## 13. Phase log
+
+| Phase | Date | Content | Game playable after? |
+|---|---|---|---|
+| 1 | 2026-12 | Core game built: simulation, rendering, UI, AI, campaign, editor, multiplayer | Yes (browser checks) |
+| 2 | 2026-12-19 | Map generation rewrite (connected land starts, viable islands), AI rework (economy, scouting, attacks, diplomacy, war-target memory), elimination rule, tests extended, inline favicon | Yes: `simtest` passes, 8/8 AI matches finish; browser: menu → skirmish → match on Continental, Islands and Mountains, AI active with 0 errors, no console errors |
+| 3 | 2026-12-19 | Europe map: hand-drawn lon/lat coastlines and ridges rasterised to any map size, 8 named starting sites, connected land starts broken by no resources; berries added to the start safety net; `simtest` extended | Yes: `simtest` all checks pass; 84-map Europe sweep 0 bad; 3/3 Europe AI matches end by conquest with 0 errors; browser: skirmish → Europe → match on Medium ("Crowned Europe"), AI active, 0 errors, console clean, screenshots `files/game_europe.png` and `files/game_europe_map.png` |
+| 4 | 2026-12-19 | German and Polish languages: `src/i18n.js` with dictionaries `src/lang/de.js` and `src/lang/pl.js` (880 texts each), language switch in the main menu and Settings, translated data registries (units, buildings, techs, civs, maps, campaign, messages). Mobile support: Pointer Events touch controls in `src/input.js` (pan, tap, pinch, two-finger tap, minimap touch), touch HUD buttons and compact responsive layout in `index.html` / `style.css`, touch setting in Settings, `tools/langcheck.mjs` and `tools/langkeys.json` | Yes: `simtest` all checks pass (English default), `langcheck` passes for German and Polish; browser: language switch (EN/DE/PL) in menu, settings and mid-match; German and Polish screens checked with no console errors; touch controls checked with Pointer Events at 500×693 (select, order, pan, pinch, deselect, build, minimap, info panel); screenshots `files/menu_pl.png` and `files/game_de_mobile.png` |
+| 5 | 2026-12-19 | Realistic map look: new `src/terrain.js` paints the ground once per match into an offscreen canvas (wavy coastlines from a noise-warped land/water field, sand beaches, surf, shallow-to-deep water, blended biomes, relief-lit hills and snow-capped mountains, colour patches and grain); renderer draws moving details on top (waves, grass tufts, flowers, pebbles, undergrowth), rounded broadleaf trees replace the flat pine triangles, fog of war has soft edges, minimap uses the painted terrain | Yes: `simtest` all checks pass, `langcheck` passes; browser: Europe small (coast, forest, hills, mountains) at zoom 0.42 and 1.0 and Islands small with fog on, console clean, terrain build 0.39 s for a 64-tile map; screenshots `files/terrain_close.png`, `files/terrain_overview.png`, `files/terrain_islands.png` |
+| 6 | 2026-12-19 | Icons and aged interface: 155 SVG icons from game-icons.net (CC BY 3.0) replace every emoji in menus, HUD, command buttons, tech tree, civilizations, editor, announcements and map markers; `src/icons.js` helper with CSS mask classes; Cinzel and EB Garamond fonts (SIL OFL) from `assets/fonts/`; full rewrite of `style.css` in an old war look (wood, iron, bronze, parchment, sharp carved panels, two-row top bar on narrow screens); data icon fields in `src/config.js`; two touch-hint texts without symbols in German and Polish | Yes: syntax checks pass, `langcheck` passes (880/880 in both languages), `simtest` all checks pass; browser at 500×557 (narrow desktop and touch mode): main menu, settings, setup, campaign, civilizations, tech tree, in-game HUD with build menu, pause menu and editor; icons and fonts load (HTTP 200), no console errors, no horizontal overflow; screenshots `files/ui_menu_new.png`, `files/ui_game_new.png`, `files/ui_game_touch.png`, `files/ui_settings_new.png`, `files/ui_techtree_new.png`, `files/ui_editor_new.png` |
+| 7 | 2026-12-19 | Europe — Nations map: new map type `europe_nations` ("Europe — Nations" / "Europa — Nationen" / "Europa — Narody"). Eight kingdom polygons in `src/mapgen.js` (`EUROPE_COUNTRIES`, `europeCountryAt`), one player slot per kingdom, neutral North Africa and Iceland; `src/terrain.js` paints country tint, ink borders and realm names (painted once into the terrain canvas, also on the minimap); setup screen auto-selects 8 players and shows the map description when this map is chosen; `simtest` covers kingdoms, cities, capitals, resources, save/load and an 8-AI run | Yes: syntax checks pass, `langcheck` passes (882 keys in both languages), `simtest` all checks pass; browser: setup → Europe — Nations (8 slots filled) → Huge match "Grand Kingdoms" with 8 capitals, AI error counter 0; map exported as `files/eu_nations_map.jpg` and screenshot `files/ui_nations_game.png` |
+| 8 | 2026-12-20 | Borders and diplomacy on Europe — Nations, touch map picker, Civilization-style graphics and new features. **Borders:** `Game.nationOwnerAt`, `tileClosedTo`, `landCostFor(owner)` (per-owner `costLand` with closed realms at cost 0, cache keyed by `diploStamp`); nations games start at peace with every other realm; move / attack-move into a peaceful realm is refused with a message; `src/sim.js` uses per-owner land costs in every movement routine, lets stranded units walk out of newly closed land, and resource search skips closed land; `src/ai.js` paths and expands with its own borders and declares war on its own (nations: from 120 s, AI-vs-AI from 170 s, bored after 90 s). **Map picker:** native `<select>` replaced by a card grid modal (`showMapPicker`, `map-choose`), hidden `#cfMap` stays as state. **Roads:** `Game.refreshRoads()` links every completed building to the nearest own completed building (`roadAt`), `roadAt` stores owner + 1, `BALANCE.roadSpeed = 1.15` for that realm's land units on their own roads (`roadMult`), dirt paths drawn by `_roads()`. **Graphics:** new tile-mosaic terrain with field plots, baked forest canopy, turquoise shallows, foam line, snow caps (ink/tint clipped to land); full navy–parchment–gold CSS reskin; territory overlay with soft tint, crisp realm borders and minimap tint on non-nations maps (`_territory`, `_territoryData`); floating city banners (civ emblem, city name from `civ.cities`, age badge, HP bar, production line, pointer); city name in the selection panel; windmill sails, waving flags, chimney smoke, pine tree variant; rounded health bars. **Texts:** 3 new keys in German and Polish (885 total each). **Tests:** `simtest` Test 6d (borders, refused/accepted order, save/load, AI wars, 0 violations, 8-AI run) and Test 6e (roads + speed). | Yes: syntax checks pass; `simtest` all 72 checks pass (Test 6d: 12 AI war pairs within 7 minutes, 0 border violations, 0 AI errors; Test 6e: road speed ratio 1.15); `langcheck` passes (885/885 in both languages); browser at 1440×900: menu, setup, map card grid, Europe — Nations picked → 8 players and border hint, Diplomacy panel shows the borders note, Declare War opens the border (move accepted) while a move at peace is refused, Continental match with territory tint + borders, dirt roads, city banner, windmill sails, minimap tint; touch mode (500 px, touch layout): map button (40 px, hidden select) opens the card grid (1 column, scrolls), picking Europe — Nations updates the button, description and 8 slots and closes the modal; screenshots `shots/new_menu.png`, `shots/new_setup.png`, `shots/new_picker.png`, `shots/mobile_picker.png`, `shots/mobile_setup_nations.png`, `shots/nations_new.png`, `shots/diplomacy_hint.png`, `shots/continental_roads2.png` |
+
+| 9 | 2026-12-20 | GitHub publication and project page. Game entry moved from `index.html` to `game.html`; new landing page (`index.html`, `landing.css`, `assets/site/`): hero with gameplay screenshot, content stats, ten feature cards, Europe — Nations section, screenshot gallery, eight civilization cards, how-to-play steps, controls table, local run steps, credits footer. New `README.md`, `LICENSE` (MIT), `CREDITS.md`, `assets/fonts/LICENSE.txt`, `.gitignore` (keeps local `shots/` out of git), `.nojekyll`. Private-data scan of all text files found no keys, tokens, e-mail addresses, home paths or chat identifiers. Published to <https://github.com/Lennart1156/ember-crown> with GitHub Pages from the root of `main`. | Yes: `/` serves the landing page and its Play button opens `/game.html` with the game menu; checked at 1440×900 and 390×844: all 8 images load, Cinzel and EB Garamond load, 33 mask icons draw, no horizontal overflow, no console errors; touch mode at 880×500 starts a match with the touch HUD |
+
+## 14. Open items and next phase
+
+1. **AI naval invasions** on islands and archipelago maps. Needs: dock placement logic, transport ships with an escort, landing and attack-move on the far shore, and a headless test on an islands map. Without this, an AI cannot win a conquest on a water map.
+2. **Browser pass for the remaining map types** (Archipelago, Desert, Forest, Plains, Rivers, Lakes, Mixed) at Medium and Large size; the first pass covered Continental, Islands, Mountains and Europe.
+3. **Large maps** (112 and 144 tiles) in the map generation test and in one AI match.
+4. **Balance pass** on the four ages, unique units and technologies, with AI matches on the standard (88) size.
+5. **Campaign re-check** for all 6 chapters after the AI changes; chapter III (islands) needs the player fleet plan.
+6. **Online multiplayer end-to-end** test over two browsers through the WebSocket relay.
+7. **Audio and fullscreen** check by hand.
+8. **Trade carts and trade ships**: dedicated test for route length and gold income.
+9. **Wonder and economic victories**: dedicated tests (build time, gold target).
+10. **Autosave** and save slot management check.
+11. **Real phone and tablet check** (Android Chrome, iOS Safari): the touch controls and mobile layout were checked in a desktop browser tab with Pointer Events, not on a physical device. Check landscape and portrait, notch safe areas, performance with 8 players, audio unlock after the first tap and fullscreen.
+12. **Proofreading of the German and Polish texts** by native speakers (the translations cover every key, but style and some terms may need polish).
+13. **Wide desktop layout check** (900 px and wider) of the new aged interface by eye: done for the main menu, setup, map picker, nations and Continental match, Diplomacy panel at 1440×900 in phase 8; still worth a look at other panels (tech tree, editor, campaign, multiplayer) on wide screens.
+14. **Rally points** for Town Centers (right-click sets where new units gather) — planned, not built yet.
+15. **Roads in path costs**: roads give speed while walking on them, but the path finder still treats road and grass tiles alike; a `roadMult`-weighted path cost would make villagers and armies prefer roads.
+
+## 15. Rules for this project
+
+- Do not simplify mechanics to go faster. Do not remove complex systems because they are hard.
+- All balance numbers stay in `src/config.js`.
+- The simulation stays deterministic and free of DOM code.
+- Every phase must leave the game playable and `node tools/simtest.mjs` passing.
+- New player-visible text goes through `t('...')` in the source files (or into `src/config.js` / `src/campaign.js` data). Add the German and Polish text to `src/lang/de.js` and `src/lang/pl.js`, then run `node tools/langcheck.mjs --emit` and `node tools/langcheck.mjs`.
+- Only report behaviour that was seen in a test or in the browser.
+- Publishing: the repo is <https://github.com/Lennart1156/ember-crown> and GitHub Pages serves the root of `main` at <https://lennart1156.github.io/ember-crown/>. `index.html` + `landing.css` = landing page, `game.html` = game, curated images in `assets/site/` (raw `shots/` stays local). After every prompt that changes the project, commit and push to `main` so the repository and the live page stay current.
