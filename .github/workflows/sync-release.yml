@@ -11,7 +11,7 @@ jobs:
         with:
           ref: main
       - name: Fetch archive
-        run: curl -fsSL -A "Mozilla/5.0" -o /tmp/release.tgz "https://tmpfiles.org/dl/wbAghL5ALn7E/ember-release-1.2.0.tar.gz"
+        run: curl -fsSL -A "Mozilla/5.0" -o /tmp/release.tgz "https://tmpfiles.org/dl/1797796985.7f06ed758bc16efe/wbAghL5ALn7E/ember-release-1.2.0.tar.gz"
       - name: Unpack and push
         run: |
           tar -xzf /tmp/release.tgz -C .
