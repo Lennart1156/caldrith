@@ -12,7 +12,8 @@ Made by Lennart1156 and Freebuff 🤞.
 
 ```
 node tools/server.mjs 3000      # http://localhost:3000  (landing page; press Play or open /game.html)
-node tools/simtest.mjs          # headless checks, about two to three minutes, 224 checks
+node tools/simtest.mjs          # headless checks, about two to three minutes, 245 checks
+node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # full civilization balance study
 node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuilds tools/langkeys.json)
 ```
 
@@ -21,7 +22,8 @@ node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuild
 - `index.html`, `landing.css`, `assets/site/` — project landing page (GitHub Pages home).
 - `game.html` — the game shell. It uses `style.css`, `src/` and `assets/` relative to the root.
 - `src/` — simulation, AI, renderer, terrain, UI, input, audio, language, network.
-- `tools/` — static server + WebSocket relay, simulation tests, language check.
+- `tools/` — static server + WebSocket relay, simulation tests, balance study (`balance.mjs`), language check, icon generator.
+- `BALANCE_REPORT.md` — latest 57-match civilization balance report (win rates, unique units, economy, technologies, ages, adjustments).
 - `shots/` — local screenshots and test captures. **Not in git** (see `.gitignore`).
 
 ## What is built
@@ -45,15 +47,16 @@ node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuild
 - Roads between completed buildings (+15 % speed on own roads) drive the pathfinder too: A* costs use terrain, unit-class modifiers and own-road speed bonuses, with cached cost grids, road/border replanning and route hysteresis. Territory overlay, city banners, animated details, navy/parchment/gold interface.
 - AI naval invasions (`src/ainaval.js`): the AI builds docks, loads transports (capacity 10), sails with escorts, picks landing beaches, unloads, regroups and attacks the far settlement; fog limits its knowledge; personalities and difficulties change fleet size, escorts and timing. Tested on seeded Islands and Archipelago AI-vs-AI matches that end in conquest by sea.
 - Rally points on all six production buildings (Town Center, Barracks, Archery Range, Stable, Siege Workshop, Dock): move, gather, guard a building, defend a location or join an army; new units follow the rally order, unreachable destinations warn and fall back to the nearest reachable spot, markers and a rally panel show the state. Armies (`Form Army`, Armies column) gather soldiers; rally points and armies sync in multiplayer snapshots and save files.
+- Civilization balance system: per-player statistics for all eight civilizations, bonuses and starting resources active from match start, fixed trade route gold income, a deterministic 57-match study (`tools/balance.mjs`) and `BALANCE_REPORT.md`.
 - Multiplayer over BroadcastChannel (tabs) or WebSocket rooms in `tools/server.mjs`.
 - English, Deutsch, Polski (941 keys each, `langcheck` passes).
 - Landing page, README, MIT licence, credits.
 
 ## Open items
 
-See `DEVELOPMENT_CHECKLIST.md` section 14 (balance pass, campaign re-check,
+See `DEVELOPMENT_CHECKLIST.md` section 14 (balance follow-up, campaign re-check,
 online match end-to-end, phone check, proofreading, army follow-up ideas,
-and the ranked ideas list).
+and the ranked ideas list). Current version: 1.2.0.
 
 ## Publishing rule
 

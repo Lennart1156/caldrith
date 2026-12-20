@@ -44,16 +44,19 @@ src/
   lang/de.js lang/pl.js  (translation dictionaries)
 tools/
   server.mjs     (static file host + WebSocket relay for online rooms; no dependencies)
-  simtest.mjs    (headless simulation smoke test)
+  simtest.mjs    (headless simulation smoke test, 245 checks)
+  balance.mjs    (deterministic 57-match civilization balance study; writes BALANCE_REPORT.md)
   langcheck.mjs  (translation coverage and placeholder check; --emit rebuilds tools/langkeys.json)
   makeicons.mjs  (draws all 155 interface icons from simple shapes into assets/icons/*.svg)
+BALANCE_REPORT.md  (latest balance findings, unique-unit/economy/tech/age studies and adjustments)
 ```
 
 ## Run and test
 
 ```
 node tools/server.mjs        # serves the site at http://localhost:3000 (optional port: node tools/server.mjs 8080)
-node tools/simtest.mjs       # headless simulation checks (economy, combat, AI, save/load, market, ages, research)
+node tools/simtest.mjs       # headless simulation checks (economy, combat, AI, save/load, market, ages, research, balance)
+node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # deterministic civilization balance study
 node tools/langcheck.mjs     # checks the German and Polish dictionaries against every text in the code and data
 ```
 
