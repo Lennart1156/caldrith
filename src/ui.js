@@ -1,4 +1,4 @@
-// Menus, HUD, tooltips, lobby and editor interface for Ember Crown.
+// Menus, HUD, tooltips, lobby and editor interface for Caldrith.
 import {
   CIVS, CIV_BY_ID, UNITS, BUILDINGS, TECHS, TECH_BY_ID, AGES, AGE_COST, AGE_TIME, DIFFICULTY, PERSONALITIES,
   MAP_TYPES, MAP_SIZES, START_RESOURCES, VICTORY_INFO, RESOURCES, RES_IDS, PLAYER_COLORS, BALANCE, resName,
@@ -8,6 +8,10 @@ import { CAMPAIGNS, CAMPAIGN_BY_ID, campaignUnlocked, loadCampaignProgress, buil
 import { t, getLang, setLang, LANGS } from './i18n.js';
 import { victoryReason } from './sim.js';
 import { ic } from './icons.js';
+
+const BRAND_NAME = 'CALDRITH';
+const BRAND_SUBTITLE = 'THE AGES OF CIVILIZATION';
+const BRAND_TITLE = 'Caldrith: The Ages of Civilization';
 
 export const DEFAULT_KEYS = {
   home: 'KeyH', buildMenu: 'KeyB', attackMove: 'KeyQ', stop: 'KeyX', guard: 'KeyG', stance: 'KeyC',
@@ -101,10 +105,11 @@ export class UI {
     const civ = CIVS[0];
     void civ;
     this.overlay(`<div class="screen">
-      <div class="title-block">
-        <div class="crown">${ic('crown')}${ic('crown')}${ic('crown')}</div>
-        <h1>${t('EMBER CROWN')}</h1>
-        <div class="tag">${t('Ages of the Realm · Real-Time Strategy')}</div>
+      <div class="title-block menu-title">
+        <img class="brand-emblem" src="assets/brand/caldrith-mark.svg" alt="" width="128" height="128">
+        <h1>${BRAND_NAME}</h1>
+        <div class="tag">${BRAND_SUBTITLE}</div>
+        <div class="genre">${t('Real-Time Strategy')}</div>
       </div>
       <div class="menu-grid">
         <button class="menu-btn primary" data-act="menu-single"><span class="mi">${ic('menu_single')}</span><span>${t('Single Player')}<span class="ms">${t('Play against computer opponents')}</span></span></button>
@@ -119,7 +124,7 @@ export class UI {
         <button class="menu-btn" data-act="menu-exit"><span class="mi">${ic('menu_exit')}</span><span>${t('Exit')}<span class="ms">${t('Leave the game')}</span></span></button>
       </div>
       <div class="lang-switch">${ic('language')} ${LANGS.map(l => `<button class="lang-btn ${getLang() === l.id ? 'on' : ''}" data-act="set-lang" data-lang="${l.id}">${l.name}</button>`).join('')}</div>
-      <div class="menu-foot"><div class="byline">${t('Made by Lennart1156 and Freebuff')}</div>${t('Ember Crown is an original strategy game. All civilizations, maps, units and sounds are original creations.')}<div class="credit">${t('All icons, art and sounds are original work made for this game.')}</div></div>
+      <div class="menu-foot"><div class="byline">${t('Made by Lennart1156 and Freebuff')}</div>${t('Caldrith is an original strategy game. All civilizations, maps, units and sounds are original creations.')}<div class="credit">${t('All icons, art and sounds are original work made for this game.')}</div></div>
     </div>`);
   }
 
@@ -262,7 +267,7 @@ export class UI {
         <div class="meta"><span>${ic(CIV_BY_ID[c.civ].banner)} ${CIV_BY_ID[c.civ].name}</span><span>${MAP_TYPES.find(m => m.id === c.mapType).name}</span><span>${DIFFICULTY[c.difficulty].name}</span></div>
       </div>`;
     }).join('');
-    this.overlay(`<div class="screen">${this.head(t('Campaign'), t('Six chapters in the story of the Ember Crown'), 'back-main')}
+    this.overlay(`<div class="screen">${this.head(t('Campaign'), t('Six chapters in the story of Caldrith'), 'back-main')}
       <div class="camp-list">${cards}</div>
       <div class="hint" style="margin-top:12px">${t('Finish a chapter to unlock the next one. Progress is saved in this browser.')}</div></div>`);
   }
@@ -287,7 +292,7 @@ export class UI {
       <div class="cols">
         <div class="panel-box">
           <div class="form-row"><label>${t('Your name')}</label><input type="text" id="mpName" maxlength="16" value="${(this.app.settings.lastName || t('Sovereign'))}"></div>
-          <div class="form-row"><label>${t('Room code')}</label><input type="text" id="mpRoom" maxlength="20" value="crown"></div>
+          <div class="form-row"><label>${t('Room code')}</label><input type="text" id="mpRoom" maxlength="20" value="caldrith"></div>
           <div class="form-row"><label>${t('Connection')}</label><select id="mpMode"><option value="local">${t('This browser (tabs on one computer)')}</option><option value="ws">${t('Online server (WebSocket)')}</option></select></div>
           <div class="form-row"><label>${t('Server address')}</label><input type="text" id="mpUrl" placeholder="${t('Automatic (this site)')}"></div>
           <div class="form-row wide"><div class="chk-row"><label><input type="checkbox" id="mpSpectate"> ${t('Join as spectator')}</label></div></div>
@@ -523,7 +528,7 @@ export class UI {
     set('touchHint', t('Tap the map to give orders. Drag to move the camera. Pinch to zoom.'));
     set('rotateText', t('Turn your phone sideways for a wider view.'));
     const addBtn = S('tbAdd'); if (addBtn) addBtn.title = t('Add to selection');
-    document.title = t('Ember Crown — Ages of the Realm');
+    document.title = BRAND_TITLE;
     const add = S('tbAdd'); if (add) add.classList.toggle('on', !!(this.app && this.app.touch && this.app.touch.add));
     this.lastSig = '';
     if (this.app && this.app.g) this.updateHud();
@@ -996,7 +1001,7 @@ export class UI {
       case 'menu-stats': this.showStats(); break;
       case 'menu-settings': this.showSettings(false); break;
       case 'menu-exit':
-        this.modal(`<h3>${t('Exit Ember Crown')}</h3><p>${t('Thank you for playing. If this tab did not close by itself, you can close it now. Your campaign progress and saves are kept in this browser.')}</p><div class="actions"><button class="btn" data-act="modal-close">${t('Stay')}</button><button class="btn primary" data-act="exit-now">${t('Close Game')}</button></div>`);
+        this.modal(`<h3>${t('Exit Caldrith')}</h3><p>${t('Thank you for playing. If this tab did not close by itself, you can close it now. Your campaign progress and saves are kept in this browser.')}</p><div class="actions"><button class="btn" data-act="modal-close">${t('Stay')}</button><button class="btn primary" data-act="exit-now">${t('Close Game')}</button></div>`);
         break;
       case 'exit-now': window.close(); this.modal(`<h3>${t('Safe travels!')}</h3><p>${t('Your browser does not let a page close itself. Please close this tab or window.')}</p><div class="actions"><button class="btn primary" data-act="modal-close">${t('Back')}</button></div>`); break;
       case 'set-lang': {
@@ -1024,7 +1029,7 @@ export class UI {
         const name = document.getElementById('mpName').value.trim() || 'Host';
         a.settings.lastName = name; m.saveSettings();
         const mode = document.getElementById('mpMode').value;
-        const room = document.getElementById('mpRoom').value.trim() || 'crown';
+        const room = document.getElementById('mpRoom').value.trim() || 'caldrith';
         const spec = document.getElementById('mpSpectate').checked;
         if (mode === 'ws') a.net.connectOnline(room, name, document.getElementById('mpUrl').value.trim() || null);
         else a.net.connectLocal(room, name);
@@ -1035,7 +1040,7 @@ export class UI {
         const name = document.getElementById('mpName').value.trim() || 'Guest';
         a.settings.lastName = name; m.saveSettings();
         const mode = document.getElementById('mpMode').value;
-        const room = document.getElementById('mpRoom').value.trim() || 'crown';
+        const room = document.getElementById('mpRoom').value.trim() || 'caldrith';
         const spec = document.getElementById('mpSpectate').checked;
         if (mode === 'ws') a.net.connectOnline(room, name, document.getElementById('mpUrl').value.trim() || null);
         else a.net.connectLocal(room, name);

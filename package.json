@@ -1,9 +1,9 @@
 {
-  "name": "ember-crown",
+  "name": "caldrith",
   "version": "1.2.0",
   "private": true,
   "type": "module",
-  "description": "Ember Crown - Ages of the Realm: an original browser real-time strategy game",
+  "description": "Caldrith: The Ages of Civilization — an original browser real-time strategy game",
   "license": "MIT",
   "homepage": "https://lennart1156.github.io/ember-crown/",
   "repository": {

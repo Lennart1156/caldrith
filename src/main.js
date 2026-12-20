@@ -1,4 +1,4 @@
-// Ember Crown — application entry: state, fixed-step loop, screens, save/load, multiplayer glue, editor.
+// Caldrith — application entry: state, fixed-step loop, screens, save/load, multiplayer glue, editor.
 import {
   TS, T, CIVS, CIV_BY_ID, UNITS, BUILDINGS, AGES, DIFFICULTY, RESOURCES, RES_IDS, RESOURCE_INFO, ANIMALS, BUILDINGS as BD, DEFAULT_MATCH, START_RESOURCES, MAP_SIZES,
 } from './config.js';

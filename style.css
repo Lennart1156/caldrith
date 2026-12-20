@@ -1,4 +1,4 @@
-/* Ember Crown — interface style: royal navy, parchment and gold (classic strategy look).
+/* Caldrith — interface style: dark stone, royal navy, parchment and antique gold (classic strategy look).
    Fonts: system serif stacks (Palatino for headings, Georgia for text) - no font files needed. Icons: original drawings made for this project. */
 
 :root {
@@ -267,14 +267,18 @@ p { margin: 6px 0; }
 .screen { width: min(1180px, 96vw); animation: fadeIn .2s ease; }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
 .title-block { text-align: center; margin: 14px 0 20px; }
-.title-block .crown { display: flex; align-items: center; justify-content: center; gap: 16px; color: #f0c96a; margin-bottom: 4px; }
-.title-block .crown .ic { width: 28px; height: 28px; opacity: .92; }
-.title-block .crown .ic:nth-child(2) { width: 40px; height: 40px; opacity: 1; color: #f6d77f; }
-.title-block h1 {
-  margin: 2px 0 4px; font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; font-size: 58px; letter-spacing: .14em; font-weight: 700;
-  color: #f6d77f; text-shadow: 0 1px 0 #fff2c4, 0 3px 0 #8a5f1c, 0 5px 0 #4a3210, 0 10px 24px rgba(0, 0, 0, .6);
+.title-block.menu-title {
+  position: relative; margin: 4px auto 18px; padding: 10px 24px 13px; max-width: 760px; border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(74, 63, 46, .82), rgba(26, 22, 16, .88) 62%, rgba(13, 11, 8, .92));
+  border: 1px solid rgba(214, 170, 82, .5); box-shadow: inset 0 0 0 1px rgba(255, 230, 160, .07), 0 12px 30px rgba(0, 0, 0, .36);
 }
-.title-block .tag { color: #c3d2ea; font-size: 15px; letter-spacing: .22em; text-transform: uppercase; font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; }
+.title-block .brand-emblem { display: block; width: 72px; height: 72px; margin: 0 auto 1px; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .45)); }
+.title-block h1 {
+  margin: 0 0 2px; font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; font-size: 54px; letter-spacing: .16em; font-weight: 700; text-transform: uppercase;
+  color: #f0cc78; text-shadow: 0 1px 0 #fff2c4, 0 3px 0 #8a5f1c, 0 5px 0 #4a3210, 0 10px 24px rgba(0, 0, 0, .6);
+}
+.title-block .tag { color: #ead9b3; font-size: 14.5px; letter-spacing: .22em; text-transform: uppercase; font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; }
+.title-block .genre { color: #c3d2ea; font-size: 11.5px; letter-spacing: .22em; text-transform: uppercase; margin-top: 4px; opacity: .82; font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; }
 .menu-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 18px auto 14px; max-width: 780px; }
 .menu-btn {
   display: flex; align-items: center; gap: 14px; text-align: left; padding: 10px 14px; border-radius: 10px; cursor: pointer;
@@ -617,10 +621,11 @@ body.touch .trade-row { flex-wrap: wrap; }
 @media (max-width: 720px) {
   #overlay { padding: 12px 8px 28px; }
   .title-block { margin: 6px 0 10px; }
-  .title-block h1 { font-size: 34px; }
-  .title-block .crown .ic { width: 20px; height: 20px; }
-  .title-block .crown .ic:nth-child(2) { width: 28px; height: 28px; }
-  .title-block .tag { font-size: 11px; letter-spacing: .12em; }
+  .title-block.menu-title { margin: 4px auto 10px; padding: 8px 10px 10px; }
+  .title-block .brand-emblem { width: 50px; height: 50px; }
+  .title-block h1 { font-size: 32px; letter-spacing: .13em; }
+  .title-block .tag { font-size: 10.5px; letter-spacing: .14em; }
+  .title-block .genre { font-size: 9.5px; letter-spacing: .16em; margin-top: 3px; }
   .screen-head { flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
   .screen-head h2 { font-size: 22px !important; }
   .panel-box { padding: 10px; }

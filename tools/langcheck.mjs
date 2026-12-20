@@ -1,4 +1,4 @@
-// Language key extraction and translation check for Ember Crown.
+// Language key extraction and translation check for Caldrith.
 //   node tools/langcheck.mjs --emit   writes tools/langkeys.json (every English text that needs a translation)
 //   node tools/langcheck.mjs          checks src/lang/de.js and src/lang/pl.js against the keys
 import fs from 'node:fs';

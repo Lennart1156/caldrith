@@ -1,9 +1,9 @@
 # Credits and license
 
-Ember Crown — Ages of the Realm was made by **Lennart1156** and **Freebuff** 🤞.
+Caldrith: The Ages of Civilization was made by **Lennart1156** and **Freebuff** 🤞.
 
 Everything in the game was made for this project. The code, design, civilization
-and place names, maps, world art (drawn in code on canvas), interface icons,
+and place names, maps, the Caldrith emblem and favicon (`assets/brand/`), world art (drawn in code on canvas), interface icons,
 interface fonts (system serif stacks, no font files) and sound (synthesized in
 code with Web Audio) are original work released under the MIT License (see
 `LICENSE`).

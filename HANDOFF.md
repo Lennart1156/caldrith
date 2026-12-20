@@ -1,6 +1,6 @@
-# Ember Crown — developer handoff
+# Caldrith: The Ages of Civilization — developer handoff
 
-Ember Crown — Ages of the Realm is a browser real-time strategy game written in
+Caldrith: The Ages of Civilization is a browser real-time strategy game written in
 plain JavaScript modules (Canvas 2D, Web Audio). No packages, no build step.
 Made by Lennart1156 and Freebuff 🤞.
 
@@ -20,6 +20,7 @@ node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuild
 ## Repository layout
 
 - `index.html`, `landing.css`, `assets/site/` — project landing page (GitHub Pages home).
+- `assets/brand/` — Caldrith emblem (`caldrith-mark.svg`) and favicon (`favicon.svg`).
 - `game.html` — the game shell. It uses `style.css`, `src/` and `assets/` relative to the root.
 - `src/` — simulation, AI, renderer, terrain, UI, input, audio, language, network.
 - `tools/` — static server + WebSocket relay, simulation tests, balance study (`balance.mjs`), language check, icon generator.
@@ -49,7 +50,7 @@ node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuild
 - Rally points on all six production buildings (Town Center, Barracks, Archery Range, Stable, Siege Workshop, Dock): move, gather, guard a building, defend a location or join an army; new units follow the rally order, unreachable destinations warn and fall back to the nearest reachable spot, markers and a rally panel show the state. Armies (`Form Army`, Armies column) gather soldiers; rally points and armies sync in multiplayer snapshots and save files.
 - Civilization balance system: per-player statistics for all eight civilizations, bonuses and starting resources active from match start, fixed trade route gold income, a deterministic 57-match study (`tools/balance.mjs`) and `BALANCE_REPORT.md`.
 - Multiplayer over BroadcastChannel (tabs) or WebSocket rooms in `tools/server.mjs`.
-- English, Deutsch, Polski (941 keys each, `langcheck` passes).
+- English, Deutsch, Polski (939 keys each, `langcheck` passes).
 - Landing page, README, MIT licence, credits.
 
 ## Open items

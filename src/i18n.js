@@ -1,4 +1,4 @@
-// Language support for Ember Crown. English is the source language; German and Polish use dictionaries.
+// Language support for Caldrith. English is the source language; German and Polish use dictionaries.
 // This module has no imports and no DOM dependency at load time, so sim, AI and tools can use it.
 const DICTS = { en: null };
 let current = 'en';

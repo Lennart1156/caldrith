@@ -1,4 +1,4 @@
-// Generates the interface icons of Ember Crown (assets/icons/*.svg).
+// Generates the interface icons of Caldrith (assets/icons/*.svg).
 // Every icon is drawn here from simple geometric shapes made for this project.
 // They are plain white masks on a 512x512 canvas; the interface colours them with CSS.
 // Run: node tools/makeicons.mjs

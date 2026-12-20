@@ -1,4 +1,4 @@
-// Ember Crown game server: static file host + WebSocket relay for online multiplayer rooms.
+// Caldrith game server: static file host + WebSocket relay for online multiplayer rooms.
 // Start with:  node tools/server.mjs [port]
 // No external dependencies. Uses only Node built-in modules.
 import http from 'node:http';
@@ -125,6 +125,6 @@ process.on('unhandledRejection', (e) => { console.error('server rejection:', e &
 server.on('clientError', (e, sock) => { try { sock.destroy(); } catch (e2) { /* ignore */ } });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Ember Crown server running at http://localhost:${PORT}`);
+  console.log(`Caldrith server running at http://localhost:${PORT}`);
   console.log('Open the address in a browser to play. Online multiplayer uses /ws on the same port.');
 });

@@ -1,4 +1,4 @@
-// Automated civilization balance study for Ember Crown. Runs deterministic AI-vs-AI matches,
+// Automated civilization balance study for Caldrith. Runs deterministic AI-vs-AI matches,
 // collects per-player metrics, aggregates win rates and writes a readable report.
 // CLI:
 //   node tools/balance.mjs --workers=8 --out=BALANCE_REPORT.md --verify
@@ -346,7 +346,7 @@ function ageLabel(age) { return ['Age II', 'Age III', 'Age IV'][age - 1] || `Age
 export function formatReport(analysis, meta = {}) {
   const th = analysis.thresholds;
   const L = [];
-  L.push('# Ember Crown — Civilization Balance Report');
+  L.push('# Caldrith — Civilization Balance Report');
   L.push('');
   L.push(`Generated from ${analysis.matches} deterministic AI-vs-AI matches.`);
   if (meta.generatedAt) L.push(`Run date: ${meta.generatedAt}.`);
