@@ -1,0 +1,46 @@
+name: Freebuff sync
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Archive URL
+        required: true
+      sha256:
+        description: Archive SHA-256
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify archive
+        env:
+          SYNC_URL: ${{ inputs.url }}
+          SYNC_SHA256: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --retry-delay 2 "$SYNC_URL" -o "$RUNNER_TEMP/sync.tar.gz"
+          echo "$SYNC_SHA256  $RUNNER_TEMP/sync.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/sync"
+          tar -xzf "$RUNNER_TEMP/sync.tar.gz" -C "$RUNNER_TEMP/sync"
+          tar -tzf "$RUNNER_TEMP/sync.tar.gz" | wc -l
+      - name: Apply archive to main
+        run: |
+          set -euo pipefail
+          rsync -a --delete --exclude '.git' --exclude '.github' "$RUNNER_TEMP/sync/" ./
+          rm -f .github/workflows/freebuff-sync.yml
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "Freebuff"
+          git config user.email "cloud@freebuff.local"
+          git add -A
+          git status --short | head -60
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Add Grand Strategy mode with 2D map and WebGL2 3D Beta" -m "Introduce Grand Strategy as a separate playable shell while keeping Classic RTS intact: 8 realms, 64 provinces, economy, politics, diplomacy, military, utility AI, versioned saves, 20 panels, 21 map modes, EN/DE/PL translations, tests, docs and WebGL2 3D Beta." -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
