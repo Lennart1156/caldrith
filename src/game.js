@@ -946,7 +946,8 @@ export class Game {
       return ok;
     }
     if (type === 'unload') {
-      for (const u of units) if (UNITS[u.type].capacity) { u.order = { type: 'unload' }; u.path = []; }
+      // ax / ay (optional) name the beachhead: unloaded troops then go ashore only on that land mass.
+      for (const u of units) if (UNITS[u.type].capacity) { u.order = { type: 'unload', ax: order.ax, ay: order.ay }; u.path = []; }
       return true;
     }
     if (type === 'stance') {

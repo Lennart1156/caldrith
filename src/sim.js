@@ -484,15 +484,36 @@ function updateCombatUnit(g, u, dt) {
 function unloadTransport(g, sh) {
   if (!sh.cargo.length) { sh.order = { type: 'idle' }; return; }
   const spots = [];
-  // find walkable land near the ship
-  const r0 = Math.ceil(sh.radius / TS) + 2;
+  // Optional beachhead (ax, ay): the walkable land mass that contains this point. Troops then go ashore
+  // only on that land mass, so a ship in a narrow channel cannot drop them on the opposite bank.
+  let shoreMask = null;
+  if (sh.order && sh.order.ax != null && sh.order.ay != null) {
+    const w = g.w, h = g.h;
+    const px = clamp(Math.floor(sh.order.ax / TS), 0, w - 1), py = clamp(Math.floor(sh.order.ay / TS), 0, h - 1);
+    const st = g.paths.nearestPassable(g.costLand, g.gateOwner, sh.owner, px, py, 3);
+    if (st) {
+      shoreMask = new Uint8Array(w * h);
+      const q = [st.y * w + st.x]; shoreMask[q[0]] = 1;
+      for (let qi = 0; qi < q.length && q.length < 900; qi++) {
+        const c = q[qi], cx = c % w, cy = (c / w) | 0;
+        for (let k = 0; k < 4; k++) {
+          const nx = cx + (k === 0 ? 1 : k === 1 ? -1 : 0), ny = cy + (k === 2 ? 1 : k === 3 ? -1 : 0);
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const ni = ny * w + nx;
+          if (shoreMask[ni] || g.costLand[ni] <= 0 || g.gateOwner[ni]) continue;
+          shoreMask[ni] = 1; q.push(ni);
+        }
+      }
+    }
+  }
+  // find walkable land near the ship (on the chosen beachhead when one is named)
   for (let r = 1; r <= 14 && spots.length < sh.cargo.length; r++) {
     for (let dy = -r; dy <= r && spots.length < sh.cargo.length; dy++) for (let dx = -r; dx <= r; dx++) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
       const tx = Math.floor(sh.x / TS) + dx, ty = Math.floor(sh.y / TS) + dy;
       if (tx < 0 || ty < 0 || tx >= g.w || ty >= g.h) continue;
       const i = ty * g.w + tx;
-      if (g.costLand[i] > 0 && !g.gateOwner[i]) spots.push({ x: (tx + 0.5) * TS, y: (ty + 0.5) * TS });
+      if (g.costLand[i] > 0 && !g.gateOwner[i] && (!shoreMask || shoreMask[i])) spots.push({ x: (tx + 0.5) * TS, y: (ty + 0.5) * TS });
     }
   }
   if (!spots.length) { g.msg(sh.owner, t('No shore nearby to unload.'), 'warn'); sh.order = { type: 'idle' }; return; }

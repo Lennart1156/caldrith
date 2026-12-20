@@ -587,15 +587,24 @@ export function findLandingSpot(g, pid, st, geo, targetX, targetY, opts = {}) {
     if (g.costLand[i] <= 0 || landCost[i] <= 0 || g.gateOwner[i]) continue;
     if (fog[i] === 0) continue; // never plan a landing on unexplored ground
     const cx = (x + 0.5) * TS, cy = (y + 0.5) * TS;
-    // free water tile next to the shore for the ships (check small rings)
+    // free water tile right next to the landing tile for the ships. Every land tile that touches the
+    // mooring tile must belong to the target land mass: when troops go ashore, the nearest shore to the
+    // ship has to be the chosen beach and never a different islet across a channel.
     let park = null, pd = 1e9;
-    for (let r = 1; r <= 3 && !park; r++) {
+    for (let r = 1; r <= 1 && !park; r++) {
       for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        if (nx < 1 || ny < 1 || nx >= w - 1 || ny >= h - 1) continue;
         const j = ny * w + nx;
         if (g.costShip[j] <= 0 || !geo.water[j]) continue;
+        let clean = true;
+        for (let ay = -1; ay <= 1 && clean; ay++) for (let ax = -1; ax <= 1; ax++) {
+          if (!ax && !ay) continue;
+          const li = (ny + ay) * w + (nx + ax);
+          if (g.costLand[li] > 0 && !land.mask[li]) { clean = false; break; }
+        }
+        if (!clean) continue;
         if (dx * dx + dy * dy < pd) { pd = dx * dx + dy * dy; park = { x: (nx + 0.5) * TS, y: (ny + 0.5) * TS }; }
       }
     }
@@ -845,7 +854,7 @@ export function updateNaval(g, pid, st, p, pers, d, base, plan) {
         if (dx * dx + dy * dy <= (11 * TS) ** 2) { enemyPow += unitPower(u); enemyNear = true; }
       }
       let tgt = as.tid ? g.byId.get(as.tid) : null;
-      if (tgt && (tgt.dead || tgt.owner !== tpid || !g.isEnemy(pid, tgt.owner))) tgt = null;
+      if (tgt && (tgt.dead || tgt.owner !== tpid || !g.isEnemy(pid, tgt.owner))) { tgt = null; as.hpId = 0; }
       if (tgt) {
         // a building that takes no damage for a while is out of reach: remember it and go elsewhere
         if (as.hpId !== tgt.id) { as.hpId = tgt.id; as.hp = tgt.hp; as.hpT = time; }
@@ -868,11 +877,22 @@ export function updateNaval(g, pid, st, p, pers, d, base, plan) {
           if (ex) { as.tx = ex.x; as.ty = ex.y; } else if (!as.tx && !as.ty) { as.tx = nv.tx; as.ty = nv.ty; }
         }
       }
+      // A landing force that cannot move and has nothing to fight for a long time is stranded (for
+      // example on a sealed pocket of the coast): give that landing up so the next, bigger wave can sail.
+      if (time - (as.chkT || 0) > 30) {
+        if (as.chkT && Math.hypot(cx - (as.chkX || 0), cy - (as.chkY || 0)) < 1.5 * TS) as.stuckN = (as.stuckN || 0) + 1;
+        else as.stuckN = 0;
+        as.chkT = time; as.chkX = cx; as.chkY = cy;
+        if ((as.stuckN || 0) >= 2 && !tgt && !as.hpId && !enemyNear) {
+          nv.stats.fails = (nv.stats.fails || 0) + 1;
+          as.ids.length = 0; as.tid = 0; as.tx = 0; as.ty = 0; as.stuckN = 0; as.chkT = 0;
+        }
+      }
       const regroup = time < (as.holdUntil || 0) || (enemyNear && enemyPow > myPow * 1.35);
       const goalX = regroup ? (nv.landX || as.tx) : as.tx;
       const goalY = regroup ? (nv.landY || as.ty) : as.ty;
       const interval = regroup ? 4 : 7;
-      if (time - (as.orderT ?? -999) > interval) {
+      if (as.ids.length && time - (as.orderT ?? -999) > interval) {
         let order;
         if (!regroup && tgt) {
           const reach = (tgt.size || 2) * TS * 0.5 + 8 * TS;
@@ -1031,24 +1051,26 @@ export function updateNaval(g, pid, st, p, pers, d, base, plan) {
         else if (inv.stgX) { destX = inv.stgX; destY = inv.stgY; }
         else { destX = cx; destY = cy; }
         inv.mx = destX; inv.my = destY;
-        const arrived = loaded.every(s => Math.hypot(s.x - destX, s.y - destY) <= 3.4 * TS);
+        // Unload only when every loaded ship really sits at the mooring tile: a loose check could make
+        // the troops go ashore on the opposite bank of a narrow channel.
+        const arrived = loaded.every(s => Math.hypot(s.x - destX, s.y - destY) <= 1.7 * TS);
         if (nv.landX && arrived && time - inv.sailT > 2) {
           // beachhead: unload the whole wave, then organise on the shore
           for (const s of ships) {
             if (!s.cargo.length) continue;
             const cargo = s.cargo.slice();
-            g.act(pid, { type: 'order', units: [s.id], order: { type: 'unload' }, silent: true });
+            g.act(pid, { type: 'order', units: [s.id], order: { type: 'unload', ax: nv.landX, ay: nv.landY }, silent: true });
             for (const id of cargo) if (!as.ids.includes(id)) as.ids.push(id);
             delete inv.ships[s.id]; delete inv.spot[s.id];
           }
-          as.holdUntil = time + 4; as.t0 = time; as.orderT = -999; as.tid = 0; as.tx = 0; as.ty = 0; as.hpId = 0;
+          as.holdUntil = time + 4; as.t0 = time; as.orderT = -999; as.tid = 0; as.tx = 0; as.ty = 0; as.hpId = 0; as.chkT = 0; as.stuckN = 0;
           nv.stats.landings = (nv.stats.landings || 0) + 1;
           nv.lastLandingT = time;
           inv.stage = 'none';
           inv.orderT = -999; inv.stgX = 0; inv.stgY = 0;
         } else if (time - inv.orderT > prof.orderEvery) {
           for (const s of ships) {
-            if (Math.hypot(s.x - destX, s.y - destY) > 1.5 * TS) g.act(pid, { type: 'order', units: [s.id], order: { type: 'move', x: destX, y: destY }, silent: true });
+            if (Math.hypot(s.x - destX, s.y - destY) > 1.05 * TS) g.act(pid, { type: 'order', units: [s.id], order: { type: 'move', x: destX, y: destY }, silent: true });
           }
           inv.orderT = time;
         }

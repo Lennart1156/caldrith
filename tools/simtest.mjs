@@ -626,6 +626,7 @@ const NAVAL_MATCHES = [
     initAllAI(gm);
     let simSeconds = 0, bothAge2 = false;
     const seenDock = [false, false], landingOnEnemy = [false, false], firstLand = [0, 0];
+    const landWaves = [0, 0], landWrong = [0, 0];
     const prevLand = [0, 0];
     for (let i = 0; i < 45 * 60 * 30 && !gm.finished; i++) {
       updateAI(gm, 0, DT); updateAI(gm, 1, DT); updateGame(gm, DT); simSeconds += DT;
@@ -645,6 +646,16 @@ const NAVAL_MATCHES = [
                 const u = gm.byId.get(id);
                 if (u && es[Math.floor(u.y / TS) * gm.w + Math.floor(u.x / TS)]) { landingOnEnemy[pid] = true; break; }
               }
+              // regression: a wave that has come ashore must stand on the enemy home island only, never on a
+              // stray islet across a channel (unloaded troops then stand still and the wave is lost)
+              let ashore = 0, wrongShore = 0;
+              for (const id of st.assault.ids) {
+                const u = gm.byId.get(id);
+                if (!u || u.garrison) continue;
+                ashore++;
+                if (!es[Math.floor(u.y / TS) * gm.w + Math.floor(u.x / TS)]) wrongShore++;
+              }
+              if (ashore) { landWaves[pid]++; if (wrongShore) landWrong[pid]++; }
             }
           }
         }
@@ -660,6 +671,7 @@ const NAVAL_MATCHES = [
     check(`${tag}: no AI errors`, errs === 0, `errors=${errs}`);
     check(`${tag}: both sides reached Age II and built a dock`, bothAge2 && seenDock[0] && seenDock[1], `age2=${bothAge2}, docks=${seenDock.join('/')}`);
     check(`${tag}: both sides launched invasions and the winner landed on the enemy island`, (sts[0].invasions || 0) > 0 && (sts[1].invasions || 0) > 0 && winPid >= 0 && (sts[winPid].landings || 0) > 0 && landingOnEnemy[winPid], `landingOnEnemy=${landingOnEnemy.join('/')}, firstLand=${firstLand.map(t => Math.round(t)).join('/')}s`);
+    check(`${tag}: every landed wave goes ashore on the enemy island`, landWaves[winPid] > 0 && landWrong[0] + landWrong[1] === 0, `waves=${landWaves.join('/')}, wrongShore=${landWrong.join('/')}`);
     // fleet bookkeeping invariant: every passenger belongs to a live ship of its owner and every cargo slot points back
     let cargoBad = 0;
     for (const u of gm.units) {

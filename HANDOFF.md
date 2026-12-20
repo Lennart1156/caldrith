@@ -12,7 +12,7 @@ Made by Lennart1156 and Freebuff 🤞.
 
 ```
 node tools/server.mjs 3000      # http://localhost:3000  (landing page; press Play or open /game.html)
-node tools/simtest.mjs          # headless checks, about a minute, 126 checks
+node tools/simtest.mjs          # headless checks, about a minute, 130 checks
 node tools/langcheck.mjs        # German and Polish dictionaries (--emit rebuilds tools/langkeys.json)
 ```
 
