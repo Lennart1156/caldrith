@@ -9,13 +9,13 @@ Found a settlement, gather and build, raise armies through four ages, and win la
 
 Made by **Lennart1156** and **Freebuff** 🤞
 
-[![Play in browser](https://img.shields.io/badge/Play_in_browser-lennart1156.github.io-e8b84a?style=for-the-badge&logo=googlechrome&logoColor=white)](https://lennart1156.github.io/ember-crown/game.html)
-[![Project page](https://img.shields.io/badge/Project_page-Caldrith-2f7ee6?style=for-the-badge&logo=githubpages&logoColor=white)](https://lennart1156.github.io/ember-crown/)
+[![Play in browser](https://img.shields.io/badge/Play_in_browser-lennart1156.github.io-e8b84a?style=for-the-badge&logo=googlechrome&logoColor=white)](https://lennart1156.github.io/caldrith/game.html)
+[![Project page](https://img.shields.io/badge/Project_page-Caldrith-2f7ee6?style=for-the-badge&logo=githubpages&logoColor=white)](https://lennart1156.github.io/caldrith/)
 [![License MIT](https://img.shields.io/badge/License-MIT-3fa34d?style=for-the-badge)](LICENSE)
 [![No dependencies](https://img.shields.io/badge/Dependencies-none-9a4fd0?style=for-the-badge)](package.json)
 [![Languages](https://img.shields.io/badge/Languages-EN_%C2%B7_DE_%C2%B7_PL-d8579b?style=for-the-badge)](#languages)
 
-[Play now](https://lennart1156.github.io/ember-crown/game.html) · [Project page](https://lennart1156.github.io/ember-crown/) · [Features](#features) · [Screenshots](#screenshots) · [How to play](#how-to-play) · [Run it locally](#run-it-locally)
+[Play now](https://lennart1156.github.io/caldrith/game.html) · [Project page](https://lennart1156.github.io/caldrith/) · [Features](#features) · [Screenshots](#screenshots) · [How to play](#how-to-play) · [Run it locally](#run-it-locally)
 
 </div>
 
@@ -126,16 +126,16 @@ On a touch screen: drag with one finger to pan, tap to select or order, pinch to
 
 ## Play online
 
-- **In your browser:** [lennart1156.github.io/ember-crown/game.html](https://lennart1156.github.io/ember-crown/game.html) — single player, campaign, editor and local two-tab matches work everywhere.
-- **Project page:** [lennart1156.github.io/ember-crown](https://lennart1156.github.io/ember-crown/) — screenshots, features, civilizations and controls.
+- **In your browser:** [lennart1156.github.io/caldrith/game.html](https://lennart1156.github.io/caldrith/game.html) — single player, campaign, editor and local two-tab matches work everywhere.
+- **Project page:** [lennart1156.github.io/caldrith](https://lennart1156.github.io/caldrith/) — screenshots, features, civilizations and controls.
 
 ## Run it locally
 
 You only need [Node.js](https://nodejs.org/) (version 18 or newer). There is nothing to install and nothing to build.
 
 ```bash
-git clone https://github.com/Lennart1156/ember-crown.git
-cd ember-crown
+git clone https://github.com/Lennart1156/caldrith.git
+cd caldrith
 node tools/server.mjs 3000
 ```
 
