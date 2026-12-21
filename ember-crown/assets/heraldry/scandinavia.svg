@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 146" role="img">
+  <defs>
+    <clipPath id="sh"><path d="M10 8 H110 V76 C110 106 86 126 60 136 C34 126 10 106 10 76 Z"/></clipPath>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9c08a"/><stop offset=".5" stop-color="#9c7b42"/><stop offset="1" stop-color="#6f5529"/></linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".14"/><stop offset=".45" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".34"/></linearGradient>
+  </defs>
+  <path d="M9 7 H112 V76 C112 107 87 128 60 138 C33 128 8 107 8 76 Z" fill="#17120d" stroke="#0c0906" stroke-width="2"/>
+  <g clip-path="url(#sh)"><rect x="8" y="7" width="104" height="130" fill="#2f6f6c"/>
+    <g transform="translate(58 68) scale(1.12)" fill="#1a1c1d">
+  <path d="M-38 8 C-28-6-14-8-4-2 C2-16 16-22 28-16 L22-8 L32-4 L21 1 C23 12 15 24 4 30 L4 22 C-8 24-20 20-28 12 L-14 8 L-38 8 Z"/>
+  <path d="M4-18 C14-28 26-27 36-22 L24-18 L34-13 L18-12 Z"/>
+  <circle cx="20" cy="-13" r="2.2" fill="#e9dfc8"/>
+</g>
+    <path d="M14 121 C34 111 86 111 106 121" fill="none" stroke="#d8c08a" stroke-width="3"/><rect x="0" y="0" width="120" height="146" fill="url(#shade)"/></g>
+  <path d="M10 8 H110 V76 C110 106 86 126 60 136 C34 126 10 106 10 76 Z" fill="none" stroke="url(#rim)" stroke-width="5"/>
+  <path d="M15 14 H105 V76 C105 101 84 119 60 128 C36 119 15 101 15 76 Z" fill="none" stroke="#f1dca4" stroke-opacity=".32" stroke-width="1"/>
+</svg>

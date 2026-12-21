@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 146" role="img">
+  <defs>
+    <clipPath id="sh"><path d="M10 8 H110 V76 C110 106 86 126 60 136 C34 126 10 106 10 76 Z"/></clipPath>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9c08a"/><stop offset=".5" stop-color="#9c7b42"/><stop offset="1" stop-color="#6f5529"/></linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".14"/><stop offset=".45" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".34"/></linearGradient>
+  </defs>
+  <path d="M9 7 H112 V76 C112 107 87 128 60 138 C33 128 8 107 8 76 Z" fill="#17120d" stroke="#0c0906" stroke-width="2"/>
+  <g clip-path="url(#sh)"><rect x="8" y="7" width="104" height="130" fill="#2f568f"/>
+    <g transform="translate(38 40) scale(0.82)" fill="#d8b76a">
+  <path d="M0-26 C11-16 10-5 4 0 L13-7 C16 2 10 10 3 10 L3 19 H10 V25 H-10 V19 H-3 V10 C-10 10-16 2-13-7 L-4 0 C-10-5-11-16 0-26 Z"/>
+  <path d="M-17 17 C-24 10-24 0-19-6 C-14 2-14 10-9 15 Z M17 17 C24 10 24 0 19-6 C14 2 14 10 9 15 Z"/>
+</g><g transform="translate(82 40) scale(0.82)" fill="#d8b76a">
+  <path d="M0-26 C11-16 10-5 4 0 L13-7 C16 2 10 10 3 10 L3 19 H10 V25 H-10 V19 H-3 V10 C-10 10-16 2-13-7 L-4 0 C-10-5-11-16 0-26 Z"/>
+  <path d="M-17 17 C-24 10-24 0-19-6 C-14 2-14 10-9 15 Z M17 17 C24 10 24 0 19-6 C14 2 14 10 9 15 Z"/>
+</g><g transform="translate(60 86) scale(1.05)" fill="#d8b76a">
+  <path d="M0-26 C11-16 10-5 4 0 L13-7 C16 2 10 10 3 10 L3 19 H10 V25 H-10 V19 H-3 V10 C-10 10-16 2-13-7 L-4 0 C-10-5-11-16 0-26 Z"/>
+  <path d="M-17 17 C-24 10-24 0-19-6 C-14 2-14 10-9 15 Z M17 17 C24 10 24 0 19-6 C14 2 14 10 9 15 Z"/>
+</g>
+    <path d="M14 13 H106 V126 H14 Z" fill="none" stroke="#d8b76a" stroke-width="4" stroke-dasharray="1 0"/><rect x="0" y="0" width="120" height="146" fill="url(#shade)"/></g>
+  <path d="M10 8 H110 V76 C110 106 86 126 60 136 C34 126 10 106 10 76 Z" fill="none" stroke="url(#rim)" stroke-width="5"/>
+  <path d="M15 14 H105 V76 C105 101 84 119 60 128 C36 119 15 101 15 76 Z" fill="none" stroke="#f1dca4" stroke-opacity=".32" stroke-width="1"/>
+</svg>

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14110d">
+<title>Caldrith — Grand Strategy</title>
+<link rel="icon" type="image/svg+xml" href="assets/brand/favicon.svg">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="strategy.css">
+</head>
+<body>
+<div id="gsApp" class="gs-mode-2d">
+  <!-- Start and country selection screen -->
+  <div id="gsStart" class="gs-start"></div>
+
+  <!-- In-game layout -->
+  <div id="gsGame" class="gs-game hidden">
+    <header id="gsTopbar" class="gs-topbar"></header>
+    <div class="gs-main">
+      <aside class="gs-left">
+        <div class="gs-nav-brand"><img src="assets/brand/caldrith-mark.svg" alt="" width="40" height="40"><div><b>CALDRITH</b><span id="gsNavSub">Grand Strategy</span></div></div>
+        <nav id="gsNav" class="gs-nav" aria-label="Realm council"></nav>
+        <div id="gsLegend" class="gs-legend"></div>
+      </aside>
+      <section id="gsMapArea" class="gs-map-area">
+        <!-- 2D canvas is kept as a complete fallback map if WebGL2 is unavailable or lost. -->
+        <canvas id="gsMap" class="gs-map2d hidden" aria-label="Grand Strategy 2D political map (fallback)"></canvas>
+        <!-- The unified world map: one WebGL2 view that moves smoothly between 2D political map and 3D world. -->
+        <canvas id="gsMap3d" class="gs-map3d" aria-label="Caldrith dynamic world map"></canvas>
+        <canvas id="gs3dLabels" class="gs-3d-labels" aria-hidden="true"></canvas>
+        <div class="gs-map-tools">
+          <div class="tool-row tool-primary">
+            <label class="tool-field"><span id="gsMapModeLabel" class="tool-cap">Map mode</span><select id="gsMapMode" class="gs-select"></select></label>
+          </div>
+          <div class="tool-row">
+            <button class="map-btn" id="gsToggleBorders" title="Show or hide province borders (B)"><i class="gsi gsi-borders" aria-hidden="true"></i><span>Borders</span></button>
+            <button class="map-btn" id="gsToggleLabels" title="Show or hide map labels (L)"><i class="gsi gsi-tag" aria-hidden="true"></i><span>Labels</span></button>
+          </div>
+          <div class="tool-row tool-search">
+            <span class="search-wrap"><i class="gsi gsi-search" aria-hidden="true"></i><input id="gsSearch" class="gs-input" list="gsSearchList" placeholder="Search province or kingdom…" autocomplete="off"></span>
+            <datalist id="gsSearchList"></datalist>
+          </div>
+        </div>
+        <div class="gs-zoom-tools">
+          <button class="map-btn icon-btn" id="gsZoomIn" title="Zoom in (+)"><i class="gsi gsi-plus" aria-hidden="true"></i></button>
+          <button class="map-btn icon-btn" id="gsZoomOut" title="Zoom out (−)"><i class="gsi gsi-minus" aria-hidden="true"></i></button>
+          <button class="map-btn icon-btn" id="gsFocusCap" title="Focus your capital (F)"><i class="gsi gsi-focus" aria-hidden="true"></i></button>
+        </div>
+        <!-- Compact view controls: smooth presets and a continuous tilt slider. -->
+        <div id="gsViewBar" class="gs-view-bar">
+          <div class="view-state-row"><span class="view-dot"></span><span id="gsViewState">2D political map</span></div>
+          <div class="view-bar-row">
+            <button class="map-btn" id="gsView2D" title="Smoothly return to the top-down 2D political map"><i class="gsi gsi-map2d" aria-hidden="true"></i><span>Top-down 2D</span></button>
+            <button class="map-btn" id="gsView3D" title="Smoothly move the camera to the 3D world view"><i class="gsi gsi-map3d" aria-hidden="true"></i><span>3D view</span></button>
+          </div>
+          <div class="view-bar-row tilt-row">
+            <label class="tool-field tilt-field" title="Tilt the camera; combine with zoom to enter the 3D world"><span id="gsTiltLabel">Tilt</span><input id="gsTilt" type="range" min="0" max="100" step="1" value="0" aria-label="Camera tilt"></label>
+          </div>
+        </div>
+        <!-- Collapsible view settings: no disabled placeholder controls. -->
+        <div id="gs3dHud" class="gs-3d-hud hidden">
+          <button class="hud-toggle" id="gs3dHudToggle" aria-expanded="false"><span class="hud-toggle-label"><i class="gsi gsi-compass" aria-hidden="true"></i><span id="gsHudTitle">View settings</span></span><i class="gsi gsi-chevronDown hud-caret" id="gs3dHudCaret" aria-hidden="true"></i></button>
+          <div class="hud-body hidden" id="gs3dHudBody">
+            <label class="tool-field"><span id="gsQualityLabel">Graphics</span><select id="gs3dQuality" class="gs-select"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="custom">Custom</option></select></label>
+            <label class="tool-field"><span id="gsWaterLabel">Water quality</span><input id="gs3dWater" type="range" min="0.2" max="1" step="0.1" value="0.7"></label>
+            <label class="tool-field tool-check"><span id="gsEffectsLabel">Effects</span><input id="gs3dEffects" type="checkbox" checked></label>
+            <label class="tool-field"><span id="gsDistLabel">Render distance</span><input id="gs3dDist" type="range" min="0.5" max="1.5" step="0.1" value="0.9"></label>
+            <label class="tool-field"><span id="gsLabelDensityLabel">Label density</span><input id="gs3dLabelsRange" type="range" min="0.3" max="1" step="0.1" value="0.8"></label>
+            <label class="tool-field"><span id="gsResLabel">Resolution scale</span><input id="gs3dRes" type="range" min="0.5" max="1" step="0.05" value="0.9"></label>
+            <label class="tool-field tool-check"><span id="gsRoutesLabel">Trade and movement lines</span><input id="gs3dRoutes" type="checkbox" checked></label>
+            <label class="tool-field tool-check"><span id="gsShadowsLabel">Shadows</span><input id="gs3dShadows" type="checkbox" checked></label>
+            <label class="tool-field tool-check"><span id="gsCloudsLabel">Clouds and daylight</span><input id="gs3dClouds" type="checkbox" checked></label>
+            <div class="hud-help" id="gsHudHelp">Left-drag pans in 2D and tilts/orbits in 3D. Right-drag or Shift-drag pans. Ctrl-drag also tilts in 2D. Wheel or pinch zooms. W A S D pans, Q / E rotates, R returns to the top-down map, V switches 2D/3D view, F focuses the selected province or capital.</div>
+            <div class="hud-actions">
+              <button class="map-btn" id="gs3dReset">Top-down map</button>
+              <button class="map-btn" id="gs3dDebugToggle">Debug panel</button>
+            </div>
+          </div>
+        </div>
+        <div id="gs3dDebug" class="gs-debug hidden"></div>
+        <div id="gs3dFallback" class="gs-fallback hidden"></div>
+        <div class="gs-minimap-wrap">
+          <div class="minimap-frame"><canvas id="gsMinimap" width="220" height="138"></canvas></div>
+          <div class="minimap-cap"><i class="gsi gsi-compass" aria-hidden="true"></i><span>Minimap</span></div>
+        </div>
+        <div id="gsTip" class="gs-tip hidden"></div>
+      </section>
+      <aside id="gsSidebar" class="gs-sidebar">
+        <div id="gsContent" class="gs-content"></div>
+      </aside>
+    </div>
+  </div>
+  <div id="gsModal" class="gs-modal hidden"></div>
+  <div id="gsToasts" class="gs-toasts"></div>
+</div>
+<script type="module" src="src/gs_main.js"></script>
+</body>
+</html>
