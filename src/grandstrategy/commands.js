@@ -6,7 +6,7 @@ import {
   getCountry, getProvince, countryProvinces, addHistory, notify, clampNum, dateKey, addEstateLoyalty, haveMilitaryAccess,
 } from './state.js';
 import { canPayCost, payCost, buildingCostFor, doMarketTrade, addResource, developProvince, setBudgetPriority } from './economy.js';
-import { changeLaw, changePolicy, enactDecision, decisionAvailable, appointAdvisor, dismissAdvisor, resolveEventChoice } from './politics.js';
+import { changeLaw, changePolicy, reformGovernment, enactDecision, decisionAvailable, appointAdvisor, dismissAdvisor, resolveEventChoice } from './politics.js';
 import {
   signTreaty, cancelTreaty, improveRelations, sendGift, declareWar as diploDeclareWar, proposePeace, respondPeaceOffer, respondTreatyOffer,
   evaluateTreaty, validatePeaceTerms, haveWar, TREATY_TYPES, TREATY_NAMES, setRival as diploSetRival, declareIndependence as diploDeclareIndependence,
@@ -76,7 +76,7 @@ export function dispatchCommand(state, playerId, command) {
       const p = getProvince(state, command.provinceId);
       const def = GS_BUILDING_BY_ID[command.buildingId];
       const err = validateBuild(state, c, p, def); if (err) return fail(err);
-      const cost = buildingCostFor(state, c, def);
+      const cost = buildingCostFor(state, c, def, p);
       if (!canPayCost(c, cost)) return fail('Not enough resources for this construction.');
       payCost(state, c, cost);
       c.construction = c.construction || [];
@@ -122,23 +122,8 @@ export function dispatchCommand(state, playerId, command) {
       return res.ok ? res : fail(res.reason);
     }
     case 'changeGovernment': {
-      const gov = GS_GOVERNMENTS[command.government];
-      if (!gov) return fail('Unknown form of government.');
-      if (c.government === command.government) return fail('That is already the form of government.');
-      if (c.lastGovChange && state.dayCount - c.lastGovChange < 365) return fail('A reform of government needs at least a year to settle.');
-      const cost = { influence: 35, prestige: 10 };
-      if (!canPayCost(c, cost)) return fail('Not enough influence or prestige.');
-      payCost(state, c, cost);
-      c.government = command.government; c.lastGovChange = state.dayCount;
-      c.stability = clampNum(c.stability - 6, 0, 100);
-      c.legitimacy = clampNum(c.legitimacy - 4, 0, 100);
-      if (['republic', 'constitutional_monarchy', 'oligarchy'].includes(command.government)) { c.estates.merchants.loyalty += 8; c.estates.nobility.loyalty -= 6; }
-      if (command.government === 'theocracy') c.estates.clergy.loyalty += 12;
-      if (command.government === 'military_government') c.estates.military.loyalty += 12;
-      if (command.government === 'absolute_monarchy') { c.estates.nobility.loyalty -= 4; c.estates.peasantry.loyalty -= 4; }
-      if (['republic', 'constitutional_monarchy'].includes(command.government)) { if (c.estates.burghers) c.estates.burghers.loyalty += 8; if (c.estates.officials) c.estates.officials.loyalty += 4; }
-      addHistory(state, { type: 'government', countryId: c.id, text: `${c.name} reformed its government into a ${gov.name}.`, importance: 3 });
-      return { ok: true };
+      const res = reformGovernment(state, c, command.government);
+      return res.ok ? res : fail(res.reason);
     }
     case 'startResearch': {
       const tech = GS_TECH_BY_ID[command.techId];

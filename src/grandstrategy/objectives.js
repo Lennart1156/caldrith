@@ -1,5 +1,6 @@
 // National objectives: three long-term goals per realm, shaped by personality and real state values.
 import { getCountry, countryProvinces, clampNum, addHistory, notify } from './state.js';
+import { GS_COUNTRY_BY_ID } from './data_countries.js';
 import { addResource } from './economy.js';
 
 function controlledProvs(state, cid) {
@@ -84,11 +85,15 @@ function buildObjective(state, c, kind) {
 export function initializeObjectives(state, c) {
   if (!c) return [];
   if (Array.isArray(c.objectives) && c.objectives.length >= 3 && c.objectives.every(o => o && o.kind && o.id && o.title)) return c.objectives;
-  const primary = PERSONALITY_OBJECTIVE[c.personality] || 'prosperity';
-  const kinds = [primary];
-  const second = primary === 'prosperity' ? 'development' : 'prosperity';
-  kinds.push(second);
-  kinds.push('dynasty');
+  const def = GS_COUNTRY_BY_ID[c.id];
+  const preferred = def?.start?.objectives;
+  let kinds;
+  if (Array.isArray(preferred) && preferred.length >= 3) {
+    kinds = preferred.slice(0, 3);
+  } else {
+    const primary = PERSONALITY_OBJECTIVE[c.personality] || 'prosperity';
+    kinds = [primary, primary === 'prosperity' ? 'development' : 'prosperity', 'dynasty'];
+  }
   c.objectives = kinds.map(k => buildObjective(state, c, k));
   return c.objectives;
 }

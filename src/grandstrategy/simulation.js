@@ -3,7 +3,7 @@ import { GS_SCENARIO_BY_ID, GS_SCENARIOS } from './data_world.js';
 import { getWorld } from './worldmap.js';
 import {
   getCountry, countryProvinces, controlledProvinces, addHistory, notify, advanceDate, dateKey, formatDate, recordYearlyStats,
-  countryScore, eraOf, getRankings, clampNum,
+  countryScore, eraOf, getRankings, clampNum, addProvinceHistory, normalizeDifficulty,
 } from './state.js';
 import { processConstruction, processMonth } from './economy.js';
 import { processResearchFocus, processPoliticsMonth, processRulerLifecycle } from './politics.js';
@@ -57,6 +57,7 @@ export function initializeState(state, worldOverride = null) {
   }
   state.settings = state.settings || { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false };
   if (state.settings.historyYear === undefined) state.settings.historyYear = null;
+  state.settings.difficulty = normalizeDifficulty(state.settings.difficulty);
   if (state.worldTension === undefined) state.worldTension = 0;
   state.observer = state.observer || state.playerId === null;
   if (state.scenarioId && !GS_SCENARIO_BY_ID[state.scenarioId]) state.scenarioId = GS_SCENARIOS[0].id;
@@ -74,6 +75,10 @@ export function initializeState(state, worldOverride = null) {
     c.traits = c.traits || [];
     c.intel = c.intel || { network: 20, counter: 20 };
     c.achievements = c.achievements || [];
+    c.achievementDates = c.achievementDates || {};
+    c.ai.difficulty = state.settings.difficulty;
+    c.ai.lastPlan = c.ai.lastPlan || null;
+    c.region = c.region || '';
     c.policies = c.policies || { culture: 'cultural_autonomy', religion: 'established_faith' };
     c.economy = c.economy || { lastMonth: null, history: [] };
     c.economy.history = c.economy.history || [];
@@ -101,6 +106,7 @@ export function initializeState(state, worldOverride = null) {
   }
   for (const p of Object.values(state.provinces || {})) {
     p.buildings = p.buildings || {};
+    p.history = p.history || [];
     p.devastation = p.devastation || 0;
     p.stability = p.stability ?? 55;
     p.buildingsQueue = p.buildingsQueue || [];
@@ -146,7 +152,6 @@ export function advanceDay(state) {
   const d = state.date;
   // --- monthly budget and politics on the first day of each month
   if (d.day === 1) {
-    const prevPaused = state.paused; void prevPaused;
     processMonth(state);
     processPoliticsMonth(state);
     processRulerLifecycle(state);
@@ -180,7 +185,10 @@ export function collapseCountry(state, c) {
   const owned = countryProvinces(state, c.id);
   for (const p of owned) {
     const ctrl = state.countries[p.controller];
-    if (ctrl && ctrl.id !== c.id && !ctrl.defeated) { p.owner = ctrl.id; p.controller = ctrl.id; p.occupiedSince = null; }
+    if (ctrl && ctrl.id !== c.id && !ctrl.defeated) {
+      p.owner = ctrl.id; p.controller = ctrl.id; p.occupiedSince = null;
+      addProvinceHistory(state, p, 'collapse', `${p.name} passed to ${ctrl.name} after ${c.name} collapsed.`);
+    }
   }
   for (const w of state.wars) {
     if (w.ended) continue;
@@ -232,7 +240,11 @@ export function checkVictory(state) {
     const provs = controlledProvinces(state, c.id);
     const owned = countryProvinces(state, c.id);
     if (!c.achievements) c.achievements = [];
-    const add = (id) => { if (!c.achievements.includes(id)) { c.achievements.push(id); achieved.push({ id, countryId: c.id }); } };
+    const add = (id) => {
+      if (!c.achievementDates) c.achievementDates = {};
+      if (!c.achievementDates[id]) c.achievementDates[id] = formatDate(state.date);
+      if (!c.achievements.includes(id)) { c.achievements.push(id); achieved.push({ id, countryId: c.id }); }
+    };
     // Victory conditions follow the GS_VICTORIES descriptions: each needs a leading position, not one raw number.
     const allyIds = new Set(state.diplomacy.treaties.filter(t => (t.type === 'alliance' || t.type === 'federation') && (t.a === c.id || t.b === c.id)).map(t => t.a === c.id ? t.b : t.a));
     const sideControl = Object.values(state.provinces).filter(p => p.controller === c.id || allyIds.has(p.controller)).length;

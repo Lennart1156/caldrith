@@ -78,7 +78,7 @@ Environment: Cloud preview Chromium through the chat preview hostname, `strategy
 
 ## 7. Test coverage (Node / headless)
 
-`tools/gstest.mjs` (223 passed, 0 failed) covers:
+`tools/gstest.mjs` (311 passed, 0 failed) covers:
 
 - 2D preset is flat orthographic (`heightScale = 0`, blend 0); 3D preset is tilted perspective with full relief.
 - Mid-blend produces a projection matrix different from both pure ortho and pure perspective.

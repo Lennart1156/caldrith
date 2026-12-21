@@ -1,11 +1,11 @@
 // Grand Strategy economy: monthly budget, resources, trade, construction, prices and population changes.
 import {
-  GS_RESOURCE_IDS, GS_RESOURCE_BY_ID, GS_BUILDING_BY_ID, GS_TEMPLATE_BY_ID, GS_SCENARIOS,
+  GS_RESOURCE_IDS, GS_RESOURCE_BY_ID, GS_BUILDING_BY_ID, GS_TEMPLATE_BY_ID, GS_SCENARIOS, GS_TERRAINS,
 } from './data_world.js';
 import { GS_TECH_BY_ID, GS_ESTATES, GS_ESTATE_KEYS, GS_LAWS, GS_GOVERNMENTS } from './data_politics.js';
 import {
   getCountry, getProvince, countryProvinces, countryProvinceIds, effectiveModifiers, provinceOutput, addHistory, notify,
-  clampNum, dateKey, formatDate, provinceWeather, hashStr, seasonIndex,
+  clampNum, dateKey, formatDate, provinceWeather, hashStr, seasonIndex, addProvinceHistory,
 } from './state.js';
 
 export const BUDGET_AREAS = ['army', 'works', 'court'];
@@ -361,6 +361,7 @@ export function finishBuilding(state, country, proj) {
   applyBuildingEffects(state, p, def);
   if (proj.type === 'port') p.port = true;
   addHistory(state, { type: 'construction', countryId: country.id, text: `${def.name} completed in ${p.name}.`, importance: 1 });
+  addProvinceHistory(state, p, 'building', `${def.name} completed in ${p.name}.`);
   if (state.playerId === country.id) notify(state, country.id, 'good', `${def.name} completed in ${p.name}.`);
 }
 export function applyBuildingEffects(state, p, def) {
@@ -389,22 +390,31 @@ export function developProvince(state, country, province) {
   if (!p || p.owner !== country.id || p.controller !== country.id) return { ok: false, reason: 'You can only develop your own, unoccupied provinces.' };
   if (p.development >= 10) return { ok: false, reason: 'The province is already fully developed.' };
   const mods = effectiveModifiers(state, country.id);
+  const terrainBuild = GS_TERRAINS[p.terrain]?.build ?? 1;
   const cost = {
-    gold: Math.round((70 + p.development * 45) * (1 - Math.min(0.35, mods.devDiscount || 0))),
-    stone: Math.round(12 + p.development * 4),
+    gold: Math.round((70 + p.development * 45) * (1 - Math.min(0.35, mods.devDiscount || 0)) * terrainBuild),
+    stone: Math.round((12 + p.development * 4) * terrainBuild),
   };
   if (!canPayCost(country, cost)) return { ok: false, reason: 'Not enough gold or stone.' };
   payCost(state, country, cost);
   p.development = Math.min(10, p.development + 1);
   p.economy = Math.min(2.8, p.economy + 0.08); p.agriculture = Math.min(3.5, p.agriculture + 0.05); p.infrastructure = Math.min(6, p.infrastructure + 0.04); p.strategicValue += 0.2;
   addHistory(state, { type: 'development', countryId: country.id, text: `Development expanded in ${p.name}.`, importance: 1 });
+  addProvinceHistory(state, p, 'development', `Development expanded to level ${p.development} in ${p.name}.`);
   return { ok: true, development: p.development, cost };
 }
 
-export function buildingCostFor(state, country, def) {
+export function buildingCostFor(state, country, def, province = null) {
   const mods = effectiveModifiers(state, country.id);
+  // Mountains and forests make every public work more expensive; plains and coasts are cheaper.
+  const terrainBuild = province ? (GS_TERRAINS[province.terrain]?.build ?? 1) : 1;
   const cost = {};
-  for (const [k, v] of Object.entries(def.cost || {})) cost[k] = Math.round(v * (k === 'gold' ? 1 - Math.min(0.25, (mods.devDiscount || 0) * 0.5) : 1));
+  for (const [k, v] of Object.entries(def.cost || {})) {
+    let mult = 1;
+    if (k === 'gold') mult = 1 - Math.min(0.25, (mods.devDiscount || 0) * 0.5);
+    if (k === 'gold' || k === 'timber' || k === 'stone') mult *= terrainBuild;
+    cost[k] = Math.round(v * mult);
+  }
   return cost;
 }
 

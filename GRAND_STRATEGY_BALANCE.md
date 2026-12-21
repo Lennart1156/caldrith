@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy Balance Notes
 
-Version 1.4.0 · save schema 2 · seed 1066 unless stated · scenario *The Fractured Kingdoms*
+Version 1.6.0 (refinement pass) · save schema 2 · seed 1066 unless stated · scenario *The Fractured Kingdoms*
 
 ## 1. Goals
 
@@ -12,15 +12,15 @@ Version 1.4.0 · save schema 2 · seed 1066 unless stated · scenario *The Fract
 
 ## 2. Starting position (seed 1066, 1.4.0)
 
-Each realm in *The Fractured Kingdoms* now starts with **12 provinces** (96 in total, up from 8 / 64 in 1.3.0), one army and one fleet. Because the economy is symmetric in structure, differences come from terrain, resources, government, ruler, laws, traits, climate zones, provincial industry and society values. The opening budget tables in earlier versions (measured for 64 provinces and 8 provinces per realm) are no longer representative and must be re-measured for 1.4.0; no fresh per-realm opening-budget table has been compiled yet.
+Each realm in *The Fractured Kingdoms* starts with **12 provinces** (96 in total, up from 8 / 64 in 1.3.0), one army and one fleet, but the realms are no longer symmetric. Country identity data now gives each realm its own government, three traits (first unique), starting laws, resource stockpiles, treasury, development extras, army template/scale, fleet and three objectives; terrain, climate and the three new provinces per realm add further differences. The earlier opening-budget tables (64 provinces, 8 per realm, symmetric starts) are obsolete and no fresh measured per-realm opening-budget table is reproduced here yet.
 
 Player and AI realms can influence their economy with the new systems:
 
 - **Provincial society:** `livingStandard`, `unemployment`, `literacy` and `industry` start at generated values, drift each month toward targets supported by local economy, urbanisation, markets, workshops, schools, granaries and stability, and feed population growth. Poor living standards and high unemployment reduce growth and push small migration flows toward neighbouring same-realm provinces with better conditions.
 - **Climate and weather:** every province has a climate zone derived from latitude/longitude, with season- and weather-adjusted temperature. Weather and season affect food output and army movement; climate affects living-standard targets and birth rates.
 - **Industry:** workshops, mines, markets and ports raise provincial `industry`, which feeds tools and cloth output in `provinceOutput`.
-- **New buildings:** **Bridges and Culverts** require a road level and add infrastructure, supply capacity and trade; **Public Granaries** add supply capacity, food multiplier and agriculture, and raise living-standard targets slightly.
-- **New technologies:** six era-2 technologies (Land Reclamation, Chartered Companies, Military Academy, Road Engineering, State Archive, Shipbuilding Yards) cost 230–250 gold and take 540 days. Technologies that sit behind the leader gain a bounded catch-up bonus (`techLag`, at most +15% research speed) so the gap does not widen without limit.
+- **Buildings:** **Bridges and Culverts** require a road level and add infrastructure, supply capacity and trade; **Public Granaries** add supply capacity, food multiplier and agriculture and raise living-standard targets slightly; **Sawmills** turn forest/timber provinces into real timber output. Build and development costs now depend on terrain (plains cheaper, mountains and dense forests more expensive), and terrain also changes defence, supply and trade output.
+- **Technologies:** the six 1.4.0 era-2 technologies (Land Reclamation, Chartered Companies, Military Academy, Road Engineering, State Archive, Shipbuilding Yards) cost 230–250 gold and take 540 days; the refinement pass adds four more (Watermills, Royal Post, Printing Workshops, Banking Houses), for 34 technologies in total. Technologies behind the leader gain a bounded catch-up bonus (`techLag`, at most +15% research speed).
 
 Existing balance levers kept from 1.3.0:
 
@@ -29,7 +29,7 @@ Existing balance levers kept from 1.3.0:
 - Building effect values use percentage/local-modifier scale; `effectiveModifiers` aggregates local building modifiers and `provinceOutput` caps them (production +35%, trade +30%, local tax +25%).
 - Research durations: era 1 technologies 320 days, era 2 technologies 540 days (costs roughly 120–270 gold).
 - Bankruptcy: treasury below −800 triggers default (debt cleared, −12 stability, −8 prestige) instead of an unrecoverable debt spiral.
-- AI development: realms with treasury ≥ 230 invest surplus gold and stone in provincial development (up to development 10).
+- AI development: realms above their difficulty-dependent treasury threshold invest surplus gold and stone in provincial development (up to development 10). Rich realms also buy missing construction goods and keep a difficulty-scaled reserve.
 
 ## 3. Military, war and peace balance
 
@@ -51,12 +51,12 @@ Existing balance levers kept from 1.3.0:
 
 - **Estates:** eight estates now exist (burghers and administration added). Each law, decision and event shifts several estates; `convene_estates` improves burghers, officials, nobility, clergy and peasantry at a gold cost with a 240-day cooldown, while `war_taxes` funds a war with gold but hurts peasants and burghers and pleases the military.
 - **Ruler alignment and succession:** every ruler has one of five alignments that adds modest modifiers (for example Militarist +4% attack/+2% defence, Reformer +5% research/+4% administration, Trader +6% trade/+2% tax). Child rulers start a regency (−4% administration, slower legitimacy) until age 16; elective or weak successions can start a two-year dispute (−stability/legitimacy). These are periodic costs, not permanent penalties, and are cleared by `processRulerLifecycle`.
-- **Research catch-up:** `techLag` grants `min(0.15, techLag × 0.015)` extra research speed daily. With 30 technologies the maximum bonus is reached around a 10-technology gap.
+- **Research catch-up:** `techLag` grants `min(0.15, techLag × 0.015)` extra research speed daily. With 34 technologies the maximum bonus is reached around a 10-technology gap.
 - **Events:** 17 event families exist, including disease outbreaks in crowded or poor provinces, migration waves, dynastic marriages, military discontent and toll disputes. Triggers read real state (urbanisation, living standards, war exhaustion, estate loyalty, trade agreements, ruler tenure), so events do not fire purely at random.
 
 ## 5. Observed long simulations (`tools/gstest.mjs`)
 
-The 1.4.0 headless suite (223 passed, 0 failed) runs these long simulations on the 96-province world:
+The current headless suite (311 passed, 0 failed) runs these long simulations on the 96-province world:
 
 | Simulation | Simulated span | Checks |
 |---|---:|---|
@@ -65,7 +65,7 @@ The 1.4.0 headless suite (223 passed, 0 failed) runs these long simulations on t
 | Observer, all eight realms (seed 2004) | 15 years from 1066 | no crash, most realms develop research/economies, population changes gradually, no realm loses all provinces without defeat record |
 | Observer, eight realms short run (history/snapshot test seed 3110) | 370 days | yearly map snapshots and statistics recorded |
 
-No fresh exact long-run per-realm tech/province/treasury table for 1.4.0 is reproduced here; the earlier 1.3.0 table (64 provinces, 24 technologies) is obsolete and was removed. The suite prints the 15-year AI report when run, and `GRAND_STRATEGY_BALANCE.md` should receive a full measured table after the next dedicated balance pass.
+The suite prints a 15-year AI report when run. A separate manual 15-year observer run on seed 1066, Standard difficulty, after the refinement-pass AI tuning (24 concurrent works, market buying, larger armies) ended with: Iberia 187 gold / 12 provinces; Francia 9,455 / 15; Britannia 20,508 / 5; Germania 529 / 5; Italia 116,588 / 20; Byzantium 16,313 / 12; Scandinavia 387 / 11; Rus 8,013 / 16. All eight realms were still alive, and Italia held 20 of 96 provinces, so no realm was close to unstoppable. However, this is one seed: Germania and Britannia had lost provinces while Italia and Francia grew, and Italia's treasury shows that late-game gold accumulation is still not solved.
 
 Reading the checks:
 
@@ -80,10 +80,18 @@ Reading the checks:
 - `collapseCountry` and `processCollapse` are covered through the fully-occupied/no-army rule.
 - Defensive pacts call partners into war; a vassal can declare independence and start a war; breaking vassalage leaves a memory; rivalries can be declared/ended and raise world tension; broken-treaty memories lower acceptance.
 
-## 7. Known balance limits and next steps
+## 7. Refinement-pass checks (2026-12-21)
 
-1. No full multi-seed, all-country balance matrix for Grand Strategy (96 provinces, 30 technologies, 17 events) yet; current evidence is unit scenarios plus the long simulations listed above.
-2. Re-measure the opening budget per realm for 12 provinces each and record a fresh 15-year observer table.
-3. Provide late-game gold sinks / diminishing returns for rich AI economies and review tight feudal openings after the province-count change.
-4. `GS_VICTORIES` text and `checkVictory` thresholds should be aligned (for example territorial dominance says half the provinces while the code awards at 24 controlled provinces; economic supremacy says 2000 gold while the code uses 1600 gold and income ≥ 180). These thresholds were written for an 8-realm, lower-province world and should be reviewed for 96 provinces.
-5. Classic RTS balance is separate and unchanged; its 57-match study lives in `BALANCE_REPORT.md` (run again for 1.4.0; report written, determinism PASS).
+- **Difficulty is competence-only:** a unit test starts Easy and Expert states with the same seed/scenario and asserts identical starting treasury and resource stockpiles; difficulty only changes think interval, sloppiness, foresight, extra-project threshold, war caution, reserve buffer and development threshold.
+- **Long simulations still pass:** `gstest` includes the 25-year two-country, 12-year four-country observer, 15-year eight-realm observer (seed 2004) and short history runs; AI plan/threat checks pass for every AI realm.
+- **Country starts differ by identity:** test verifies all 8 realms have 3 traits with unique first traits, 8 distinct personalities, at least 5 governments and at least 6 distinct start treasuries/populations; dossier statistics match a real preview state.
+- **Victory thresholds** now match `GS_VICTORIES` text and are tested for all eight victory paths; the old mismatch (24 provinces instead of half the map, 1600 instead of 2000 gold) is fixed.
+- **Late-game gold:** still the weakest observed area; see the 15-year observer table above. Extra sinks remain future work.
+
+## 8. Known balance limits and next steps
+
+1. No full multi-seed, all-country balance matrix for Grand Strategy (96 provinces, 34 technologies, 22 events) yet; current evidence is unit scenarios, one manual 15-year seed and the long simulations in the suite.
+2. Compile a fresh measured opening budget and multi-seed 15-year observer table per realm, now that starts are asymmetric.
+3. Provide stronger late-game gold sinks / diminishing returns for rich AI economies and check whether Germania/Britannia's early province losses on seed 1066 are typical or a tight-opening problem.
+4. Test whether Easy/Standard/Hard/Expert produce visibly different outcomes without income bonuses, across several countries and seeds.
+5. Classic RTS balance is separate and unchanged; its 57-match study lives in `BALANCE_REPORT.md` (written for 1.4.0, determinism PASS).

@@ -3,7 +3,7 @@ import { GS_TERRAINS, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID, GS_GEN
 import { GS_TECH_BY_ID, GS_DOCTRINES } from './data_politics.js';
 import {
   getCountry, getProvince, countryProvinces, areAtWar, warBetween, haveMilitaryAccess, addHistory, notify, effectiveModifiers,
-  clampNum, dateKey, formatDate, provinceWeather, seasonIndex, nextRandom, hashStr, countryScore,
+  clampNum, dateKey, formatDate, provinceWeather, seasonIndex, nextRandom, hashStr, countryScore, addProvinceHistory,
 } from './state.js';
 import { canPayCost, payCost, marketPrice, addResource } from './economy.js';
 import { recomputeWarScore, updateWarScores, declareWar } from './diplomacy.js';
@@ -214,6 +214,7 @@ export function occupyProvince(state, cid, p, silent = false) {
   p.controller = cid;
   p.occupiedSince = p.owner === cid ? null : state.dayCount;
   p.controlSince = state.dayCount;
+  addProvinceHistory(state, p, p.owner === cid ? 'liberation' : 'occupation', p.owner === cid ? `${country.name} retook ${p.name}.` : `${country.name} occupied ${p.name}.`);
   p.devastation = Math.min(100, (p.devastation || 0) + (p.owner === cid ? 0 : 8));
   p.stability = clampNum(p.stability - (p.owner === cid ? 0 : 8), 0, 100);
   if (p.owner !== cid) {

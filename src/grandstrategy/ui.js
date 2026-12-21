@@ -6,7 +6,7 @@ registerDict('de', de); registerDict('pl', pl);
 
 import { GS_COUNTRIES } from './data_countries.js';
 import { GS_SCENARIOS, GS_MAP_MODES, GS_HELP_TOPICS } from './data_world.js';
-import { GS_FOCUS_BY_ID, GS_TECH_BY_ID, GS_GOVERNMENTS, GS_EVENTS, GS_EVENT_BY_ID } from './data_politics.js';
+import { GS_FOCUS_BY_ID, GS_TECH_BY_ID, GS_GOVERNMENTS, GS_EVENTS, GS_EVENT_BY_ID, GS_AI_DIFFICULTY_IDS } from './data_politics.js';
 import { Map2D, mapLegend } from './ui_map2d.js';
 import {
   PANELS, renderTopbar, renderNav, renderLegend, renderPanel, renderHelp, renderEventModal, renderStartScreen, renderSavesModal, renderSettingsModal, renderNotifications,
@@ -43,9 +43,10 @@ export class GrandStrategyUI {
       startScenario: (q.get('scenario') && GS_SCENARIOS.some(s => s.id === q.get('scenario'))) ? q.get('scenario') : 'fractured_kingdoms',
       startCountry: (q.get('country') && GS_COUNTRIES.some(c => c.id === q.get('country'))) ? q.get('country') : 'iberia',
       startSeed: Number(q.get('seed')) || 1066, startObserver: q.get('observer') === '1',
+      startDifficulty: GS_AI_DIFFICULTY_IDS.includes(q.get('difficulty')) ? q.get('difficulty') : 'standard',
       panel: 'overview', viewCountry: null, selProvince: null, selArmy: null, mapMode: q.get('mapmode') || 'political',
       histFilter: '', histType: 'all', histCountry: 'all', statCat: 'population', chartCat: 'population',
-      modal: null, helpQuery: '', saves: [], legend: [], tutorialStep: 0,
+      modal: null, helpQuery: '', saves: [], legend: [],
     };
     this.game = null; this.map2d = null; this.renderer3d = null;
     this.raf = 0; this.lastFrame = 0; this.lastTopUpdate = 0; this.lastPanelUpdate = 0; this.liveDirty = true;
@@ -109,8 +110,7 @@ export class GrandStrategyUI {
     this.applyChromeLabels();
     this.syncHudToggle();
     if (this.autoParam) {
-      this.ui.startScenario = qOr('scenario', this.ui.startScenario); // already parsed above
-      this.startGame({ scenarioId: this.ui.startScenario, countryId: this.ui.startCountry, seed: this.ui.startSeed, observer: this.ui.startObserver });
+      this.startGame({ scenarioId: this.ui.startScenario, countryId: this.ui.startCountry, seed: this.ui.startSeed, observer: this.ui.startObserver, difficulty: this.ui.startDifficulty });
     } else {
       this.renderStart();
     }
@@ -128,6 +128,10 @@ export class GrandStrategyUI {
     this.$('gsGame').classList.add('hidden');
     const st = this.$('gsStart'); st.classList.remove('hidden');
     st.innerHTML = renderStartScreen(this.game?.state || null, this.ui);
+  }
+  readStartInputs() {
+    const seedEl = this.$('gsStartSeed'); if (seedEl) this.ui.startSeed = Number(seedEl.value) || 1066;
+    const obsEl = this.$('gsStartObserver'); if (obsEl) this.ui.startObserver = !!obsEl.checked;
   }
 
   bindStatic() {
@@ -254,15 +258,18 @@ export class GrandStrategyUI {
   }
 
   // ================================================================ start and load game
-  startGame({ scenarioId, countryId, seed, observer, state = null }) {
+  startGame({ scenarioId, countryId, seed, observer, difficulty, state = null }) {
     this.teardownRenderer();
     this.ui.fallback3d = false; this.ui.fallbackReason = '';
+    const diff = GS_AI_DIFFICULTY_IDS.includes(difficulty) ? difficulty : (GS_AI_DIFFICULTY_IDS.includes(this.ui.startDifficulty) ? this.ui.startDifficulty : 'standard');
     if (state) {
       this.game = new GrandStrategyGame({ state, storage: localStorage, autoSave: this.settings.autosave });
     } else {
-      this.game = new GrandStrategyGame({ scenarioId, seed, playerId: observer ? null : countryId, observer, storage: localStorage, autoSave: this.settings.autosave });
+      this.game = new GrandStrategyGame({ scenarioId, seed, playerId: observer ? null : countryId, observer, difficulty: diff, storage: localStorage, autoSave: this.settings.autosave });
     }
     const s = this.game.state;
+    if (!GS_AI_DIFFICULTY_IDS.includes(s.settings.difficulty)) s.settings.difficulty = state ? 'standard' : diff;
+    this.ui.startDifficulty = s.settings.difficulty;
     s.settings.showBorders = this.settings.showBorders !== false;
     s.settings.showLabels = this.settings.showLabels !== false;
     s.settings.colorblind = !!this.settings.colorblind;
@@ -598,12 +605,10 @@ export class GrandStrategyUI {
   }
   refreshModal() {
     if (!this.modalOpen) return;
-    const ctx = this.ctx();
     if (this.ui.modal === 'saves') this.openSaves(true);
     else if (this.ui.modal === 'settings') this.openSettings(true);
     else if (this.ui.modal === 'help') this.openHelp(this.ui.helpQuery, true);
     else if (this.ui.modal === 'notifications') this.openNotifications(true);
-    void ctx;
   }
   ctx() { return { game: this.game, state: this.game?.state, ui: this.ui, lang: this.lang, langs: LANGS }; }
   handleAct(act, el, e) {
@@ -617,12 +622,12 @@ export class GrandStrategyUI {
       case 'map-mode': this.applyMapMode(d.mode); break;
       case 'stats-cat': this.ui.statCat = d.id; this.renderContent(); break;
       case 'chart-cat': this.ui.chartCat = d.id; this.renderContent(); break;
-      case 'start-scenario': this.ui.startScenario = d.id; this.renderStart(); break;
-      case 'start-country': this.ui.startCountry = d.id; this.ui.startObserver = false; this.renderStart(); break;
+      case 'start-scenario': this.readStartInputs(); this.ui.startScenario = d.id; this.renderStart(); break;
+      case 'start-country': this.readStartInputs(); this.ui.startCountry = d.id; this.ui.startObserver = false; this.renderStart(); break;
+      case 'start-difficulty': this.readStartInputs(); this.ui.startDifficulty = GS_AI_DIFFICULTY_IDS.includes(d.id) ? d.id : 'standard'; this.renderStart(); break;
       case 'start-game': {
-        const seedEl = this.$('gsStartSeed'); const obsEl = this.$('gsStartObserver');
-        this.ui.startSeed = Number(seedEl?.value) || 1066; this.ui.startObserver = !!obsEl?.checked;
-        this.startGame({ scenarioId: this.ui.startScenario, countryId: this.ui.startCountry, seed: this.ui.startSeed, observer: this.ui.startObserver });
+        this.readStartInputs();
+        this.startGame({ scenarioId: this.ui.startScenario, countryId: this.ui.startCountry, seed: this.ui.startSeed, observer: this.ui.startObserver, difficulty: this.ui.startDifficulty });
         break;
       }
       case 'load-modal': this.openSaves(); break;
@@ -788,6 +793,7 @@ export class GrandStrategyUI {
       if (key === 'uiScale' || key === 'textScale') this.settings = { ...this.settings, [key]: val };
       return;
     }
+    if (el.id === 'gsStartObserver') { this.ui.startObserver = !!el.checked; }
     if (!this.game) return;
     const value = el.value;
     switch (kind) {
@@ -811,6 +817,8 @@ export class GrandStrategyUI {
       this.settings[key] = el.type === 'checkbox' ? el.checked : Number(el.value) / div; this.saveSettings(); this.applySettings();
       return;
     }
+    if (el.id === 'gsStartSeed') { this.ui.startSeed = Number(el.value) || 1066; return; }
+    if (el.id === 'gsStartObserver') { this.ui.startObserver = !!el.checked; return; }
     if (el.id === 'gsHistSearch') { this.ui.histFilter = el.value; const pos = el.selectionStart; this.renderContent(); const n = this.$('gsHistSearch'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
     else if (el.id === 'gsHelpSearch') { this.ui.helpQuery = el.value; this.openHelp(el.value, true); }
   }
@@ -896,4 +904,3 @@ export class GrandStrategyUI {
   }
 }
 
-function qOr(name, fallback) { try { const q = new URLSearchParams(location.search); return q.get(name) || fallback; } catch { return fallback; } }

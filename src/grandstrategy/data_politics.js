@@ -42,6 +42,27 @@ export const GS_AI_RISK = {
   opportunistic: 0.7, traditionalist: 0.3, ambitious: 0.65, balanced: 0.45, technological: 0.3, stability: 0.15, militaristic: 0.9,
 };
 
+// AI difficulty changes decision quality and planning, never resources or combat bonuses.
+export const GS_AI_DIFFICULTIES = {
+  easy: {
+    name: 'Easy', desc: 'The AI thinks less often, plans less deeply and often settles for its second-best choice. It gets no bonuses.',
+    thinkEvery: 20, sloppiness: 0.45, doubleProject: false, foresight: 0.2, warCaution: 0.3, diplomacySkill: 0.6, reserveBuffer: -15, devThreshold: 300,
+  },
+  standard: {
+    name: 'Standard', desc: 'The AI uses sound judgement, keeps reserves and responds to wars and shortages in good time. It gets no bonuses.',
+    thinkEvery: 12, sloppiness: 0.12, doubleProject: true, foresight: 0.5, warCaution: 0, diplomacySkill: 0.85, reserveBuffer: 0, devThreshold: 230,
+  },
+  hard: {
+    name: 'Hard', desc: 'The AI plans further ahead, weighs threats carefully, starts extra public works and reacts faster. It gets no bonuses.',
+    thinkEvery: 8, sloppiness: 0.03, doubleProject: true, foresight: 0.8, warCaution: -0.08, diplomacySkill: 0.95, reserveBuffer: 25, devThreshold: 200,
+  },
+  expert: {
+    name: 'Expert', desc: 'The AI checks every option every few days, predicts shortages, weighs alliances and acts only when the odds are strong. It gets no bonuses.',
+    thinkEvery: 5, sloppiness: 0, doubleProject: true, foresight: 1, warCaution: -0.15, diplomacySkill: 1, reserveBuffer: 45, devThreshold: 170,
+  },
+};
+export const GS_AI_DIFFICULTY_IDS = Object.keys(GS_AI_DIFFICULTIES);
+
 // Military doctrines shape how a realm fights. Each realm can maintain one doctrine at a time.
 export const GS_DOCTRINES = {
   feudal_host: { name: 'Feudal Host', desc: 'Retinues and levies fight for land and lord; cheap to keep and steady on defence.', effects: { recruitment: 0.08, armyDef: 0.06, orgMult: 0.02 }, cost: { influence: 10 } },
@@ -133,6 +154,14 @@ export const GS_LAWS = [
 export const GS_LAW_BY_ID = Object.fromEntries(GS_LAWS.map(l => [l.id, l]));
 
 export const GS_TRAITS = {
+  reconquista_spirit: { name: 'Reconquest Spirit', desc: 'Frontier levies and crusading nobles fight with zeal and win prestige.', mods: { recruitment: 0.08, armyAtk: 0.05, prestigePerTurn: 0.06 } },
+  chivalric_court: { name: 'Chivalric Court', desc: 'Knights and courtly culture raise royal prestige and martial pride.', mods: { prestigePerTurn: 0.14, armyAtk: 0.04, stability: 1 } },
+  island_arbiters: { name: 'Island Arbiters', desc: 'Sea power and diplomacy let the island crown balance its neighbours.', mods: { navalCap: 0.15, diploMult: 0.06, tradeMult: 0.04 } },
+  imperial_diets: { name: 'Imperial Diets', desc: 'Princes and towns bargain in common assemblies, slowing decisions but easing rule.', mods: { adminMult: 0.06, stability: 1, taxMult: -0.02 } },
+  merchant_league: { name: 'Merchant League', desc: 'Banks, ships and trade fairs bind the cities together and fill the treasury.', mods: { tradeMult: 0.12, navalCap: 0.1, recruitment: -0.04 } },
+  imperial_bureaucracy: { name: 'Imperial Bureaucracy', desc: 'Trained clerks and a long imperial tradition sustain the state.', mods: { adminMult: 0.1, taxMult: 0.04, legitimacyPerTurn: 0.04 } },
+  northern_seafarers: { name: 'Northern Seafarers', desc: 'Longships and hard winters breed tough sailors and soldiers.', mods: { navalCap: 0.16, recruitment: 0.06, marchSpeed: 0.04 } },
+  river_trade: { name: 'River Trade', desc: 'Great rivers carry furs, grain and timber to distant markets.', mods: { tradeMult: 0.08, buildSpeed: 0.04, foodMult: 0.03 } },
   maritime_tradition: { name: 'Maritime Tradition', desc: 'Shipbuilders and sailors are part of daily life.', mods: { navalCap: 0.2, tradeMult: 0.06 } },
   mountain_defenders: { name: 'Mountain Defenders', desc: 'Highlanders defend narrow passes with ease.', mods: { armyDef: 0.12, supplyMult: 0.04 } },
   skilled_merchants: { name: 'Skilled Merchants', desc: 'Counting houses and fairs enrich the realm.', mods: { tradeMult: 0.1, taxMult: 0.04 } },

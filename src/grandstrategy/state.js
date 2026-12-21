@@ -1,8 +1,9 @@
 // Grand Strategy state, calendar, deterministic RNG, scenario setup and shared derived-value helpers.
 import { GS_COUNTRIES, GS_COUNTRY_BY_ID, GS_PROVINCE_SEEDS, GS_PROVINCE_BY_ID, GS_NAMES } from './data_countries.js';
+import { t } from '../i18n.js';
 import {
   GS_TECH_BY_ID, GS_GOVERNMENTS, GS_ESTATES, GS_ESTATE_KEYS, GS_LAWS, GS_LAW_BY_ID, GS_TRAITS, GS_ADVISOR_ROLES,
-  GS_ADVISOR_TRAITS, GS_FOCUSES, GS_EVENTS, GS_DOCTRINES,
+  GS_ADVISOR_TRAITS, GS_FOCUSES, GS_EVENTS, GS_DOCTRINES, GS_AI_DIFFICULTIES,
 } from './data_politics.js';
 import {
   GS_RESOURCES, GS_RESOURCE_IDS, GS_BUILDINGS, GS_BUILDING_BY_ID, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_GENERAL_TRAITS,
@@ -17,9 +18,14 @@ export const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'];
 
 // ------------------------------------------------------------------ calendar
 export function parseDate(s) { const [y, m, d] = String(s).split('-').map(Number); return { year: y, month: m, day: d }; }
+export const GS_MONTH_KEYS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export function formatDate(date) {
-  const m = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  return `${date.day} ${m[date.month - 1]} ${date.year}`;
+  const key = GS_MONTH_KEYS[(Number(date.month) || 1) - 1] || GS_MONTH_KEYS[0];
+  return `${date.day} ${t(key)} ${date.year}`;
+}
+export function normalizeDifficulty(value) {
+  const id = typeof value === 'string' ? value.toLowerCase() : '';
+  return GS_AI_DIFFICULTIES[id] ? id : 'standard';
 }
 export function dateKey(date) { return `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`; }
 export function daysInMonth(year, month) {
@@ -133,6 +139,30 @@ export function addEstateLoyalty(country, changes = {}) {
   }
 }
 export function clampNum(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+// Derived society figures used by province and population panels. They come from stored province data, not guesses.
+export function provinceWorkforce(p) {
+  if (!p) return { workforce: 0, employed: 0, unemployed: 0, education: 0, urban: 0, rural: 0 };
+  const pop = Math.max(0, Number(p.population) || 0);
+  const urbanShare = Math.max(0, Math.min(1, Number(p.urbanShare) || 0));
+  const unemployment = Math.max(0, Math.min(0.6, Number(p.unemployment) || 0));
+  const literacy = Math.max(0, Math.min(1, Number(p.literacy) || 0));
+  const b = p.buildings || {};
+  const workforce = Math.round(pop * (0.32 + urbanShare * 0.25));
+  const employed = Math.round(workforce * (1 - unemployment));
+  const education = Math.round(Math.max(0, Math.min(1, 0.12 + literacy * 0.72 + (b.school || 0) * 0.025 + (b.university || 0) * 0.05)) * 100);
+  return { workforce, employed, unemployed: Math.max(0, workforce - employed), education, urban: Math.round(pop * urbanShare), rural: Math.round(pop * (1 - urbanShare)) };
+}
+
+// Every province keeps a short local chronicle: founding, buildings, development, occupation and ownership changes.
+export function addProvinceHistory(state, p, type, text, extra = {}) {
+  if (!p) return null;
+  if (!Array.isArray(p.history)) p.history = [];
+  const item = { day: state?.dayCount || 0, date: formatDate(state?.date || { day: 1, month: 1, year: 1066 }), year: state?.date?.year || 0, type, text, ...extra };
+  p.history.push(item);
+  if (p.history.length > 30) p.history.splice(0, p.history.length - 30);
+  return item;
+}
 
 // Effective modifiers combine national ideas, government, laws, technology, active focus, advisors and events.
 export function effectiveModifiers(state, cid) {
@@ -252,7 +282,9 @@ export function provinceOutput(state, p) {
   const local = p.localMods || {};
   const prodMult = 1 + Math.min(0.5, (local.production || 0) + (mods.production || 0));
   const food = popK * 0.55 * p.agriculture * ter.food * seasonFood * weatherFood * dev * stab * (1 + Math.min(0.7, mods.foodMult || 0) + Math.min(0.3, local.foodMult || 0)) + (b.farm || 0) * 2.4;
-  const timber = ((b.lumber || 0) * 1.8 + (def.resource === 'grain' ? 1.2 : 0.8) * (1 + Math.min(0.5, mods.buildSpeed || 0)) + (b.market || 0) * 0.1) * prodMult;
+  // Timber follows real woodland: timber provinces and forests outproduce open grain country.
+  const timberBase = def.resource === 'timber' ? 1.7 : def.terrain === 'forest' ? 0.95 : def.resource === 'grain' ? 0.45 : 0.35;
+  const timber = ((b.lumber || 0) * 1.8 + timberBase * (def.terrain === 'forest' ? 1.15 : 1) * (1 + Math.min(0.5, mods.buildSpeed || 0)) + (b.market || 0) * 0.08) * prodMult;
   const stone = ((b.mine || 0) * 1.1 + (def.resource === 'stone' ? 2.2 : 0.35)) * prodMult;
   const iron = ((b.mine || 0) * 0.8 + (def.resource === 'iron' ? 1.9 : 0.2)) * prodMult;
   const horses = (def.resource === 'horses' ? 1.8 : 0.35) * (0.8 + p.development * 0.06) * prodMult;
@@ -263,13 +295,18 @@ export function provinceOutput(state, p) {
   // Multipliers are capped so long campaigns cannot compound without limit.
   const tradeBonus = 1 + Math.min(0.5, (mods.tradeMult || 0) * 0.45);
   const localTrade = 1 + Math.min(0.3, local.tradeMult || 0);
-  const economy = popK * 0.11 * p.economy * dev * stab * tradeBonus + (b.market || 0) * 1.8 + (b.workshop || 0) * 1.4 + (b.port || 0) * 1.3;
+  // Workforce and learning shape output: high unemployment wastes labour and literacy lifts productivity.
+  const labourFactor = 1 - Math.max(0, (p.unemployment ?? 0.06) - 0.06) * 0.8;
+  const learningFactor = Math.max(0.9, Math.min(1.12, 0.94 + (p.literacy ?? 0.12) * 0.5));
+  const baseEconomy = (popK * 0.11 * p.economy * dev * stab * tradeBonus + (b.market || 0) * 1.8 + (b.workshop || 0) * 1.4 + (b.port || 0) * 1.3) * labourFactor * learningFactor;
+  const economy = baseEconomy;
+  const terrainTrade = { coast: 1.12, plains: 1.05, hills: 0.98, forest: 0.94, mountains: 0.86 }[def.terrain] ?? 1;
   const taxBonus = 1 + Math.min(0.6, mods.taxMult || 0);
   const taxRateBonus = 1 + Math.max(-0.2, Math.min(0.45, mods.taxRate || 0));
   const adminBonus = 1 + Math.min(0.3, (mods.adminMult || 0) * 0.25);
   const localTax = 1 + Math.min(0.25, local.taxMult || 0);
   const tax = economy * 0.94 * taxBonus * taxRateBonus * adminBonus * localTax;
-  const trade = economy * 0.18 * (1 + Math.min(0.45, (mods.tradeMult || 0) * 0.4)) * localTrade;
+  const trade = economy * 0.18 * (1 + Math.min(0.45, (mods.tradeMult || 0) * 0.4)) * localTrade * terrainTrade;
   const supplyCap = 8 + (p.infrastructure - 1) * 1.1 + (b.warehouse || 0) * 3 + (b.road || 0) * 1.2 + (b.port || 0) * 1.5;
   return { food, timber, stone, iron, horses, tools, cloth, salt, luxury, economy, tax, trade, supplyCap, seasonFood, weather, climate };
 }
@@ -356,47 +393,51 @@ export function createState(opts = {}) {
   const scenario = GS_SCENARIO_BY_ID[opts.scenarioId || 'fractured_kingdoms'] || GS_SCENARIOS[0];
   const seed = (Number(opts.seed) || 1066) >>> 0;
   const world = getWorld(seed);
+  const difficulty = normalizeDifficulty(opts.difficulty || opts.aiDifficulty || 'standard');
+  const requestedPlayer = opts.playerId === undefined ? 'iberia' : opts.playerId;
+  const playerId = (opts.observer || requestedPlayer === null || requestedPlayer === -1) ? null : requestedPlayer;
+  const observer = playerId === null;
   const state = {
     schema: GS_SCHEMA, scenarioId: scenario.id, scenarioVersion: 1, gameVersion: GS_GAME_VERSION, gameId: 'gs_' + seed + '_' + Date.now().toString(36),
     seed, rng: (hashStr(String(seed) + scenario.id, 17) >>> 0) || 1,
     date: parseDate(scenario.startDate), startDate: parseDate(scenario.startDate), endDate: parseDate(scenario.endDate), dayCount: 0,
-    speed: 1, paused: false, playerId: opts.playerId === undefined ? 'iberia' : opts.playerId, observer: opts.playerId === null || opts.playerId === -1,
+    speed: 1, paused: false, playerId, observer,
     countries: {}, provinces: {}, diplomacy: { relations: {}, trust: {}, treaties: [], wars: [], vassals: {}, offers: [], marriages: [], rivals: [], memories: [] }, wars: [],
     armies: [], fleets: [], battles: [], battleReports: [], victory: { achieved: false, winner: null, condition: null, continued: false },
     trade: { prices: {}, agreements: [] }, events: { queue: [], cooldowns: {} }, history: [], notifications: [],
     stats: { yearly: [] }, mapHistory: [], nextId: { army: 1, fleet: 1, war: 1, battle: 1, treaty: 1, trade: 1, history: 1, notification: 1, event: 1, front: 1 },
-    settings: { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false, historyYear: null },
+    settings: { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false, historyYear: null, difficulty },
   };
-  if (opts.playerId === undefined) { state.playerId = opts.playerId === undefined ? 'iberia' : opts.playerId; state.observer = false; }
-  if (opts.observer) { state.playerId = null; state.observer = true; }
   Object.defineProperty(state, 'world', { value: world, enumerable: false, writable: true, configurable: true });
   for (const r of GS_RESOURCES) state.trade.prices[r.id] = r.basePrice;
 
   const startYear = state.date.year;
   for (const def of GS_COUNTRIES) {
+    const startDef = def.start || {};
     const traitMods = def.traits.map(id => GS_TRAITS[id]).filter(Boolean);
     const c = {
-      id: def.id, name: def.name, short: def.short, color: def.color, color2: def.color2, capital: def.capital,
+      id: def.id, name: def.name, short: def.short, color: def.color, color2: def.color2, capital: def.capital, region: def.region || '',
       government: def.government, culture: def.culture, religion: def.religion, personality: def.personality,
       traits: def.traits.slice(), traitDefs: traitMods,
       ruler: { ...def.ruler, birthYear: startYear - def.ruler.age, deathYear: null, reignStart: startYear, history: [], alignment: rulerAlignment(def.ruler, def) },
       heir: { ...def.heir, birthYear: startYear - def.heir.age, traits: def.heir.traits.slice() },
       rulerLineage: [], regency: null, doctrine: defaultDoctrineFor(def), lastDoctrineChange: -999, libertyDesire: 0, techLag: 0,
       dynasty: def.ruler.dynasty, family: [], history: [],
-      treasury: scenario.playerTreasury || 260,
-      resources: { food: 360, timber: 240, stone: 140, iron: 60, horses: 45, tools: 26, cloth: 28, salt: 18, luxury: 12 },
-      manpower: 6500 + traitMods.reduce((n, t) => n + (t.mods && t.mods.recruitment ? 1200 : 0), 0),
-      stability: 58, legitimacy: 60, approval: 55, unity: 55, authority: 52, corruption: 14, adminEfficiency: 52,
-      unrest: 18, influence: 20, prestige: 15, warExhaustion: 0, cultureInfluence: 10, religiousInfluence: 12, tolerance: 52,
-      taxRate: 0.5, laws: {}, policies: { culture: 'cultural_autonomy', religion: 'established_faith' },
-      techs: {}, research: null, focus: null, focusDone: [], modifiers: [], decisions: {}, estates: {},
+      treasury: startDef.treasury ?? 260,
+      resources: { food: 360, timber: 240, stone: 140, iron: 60, horses: 45, tools: 26, cloth: 28, salt: 18, luxury: 12, ...(startDef.resources || {}) },
+      manpower: startDef.manpower ?? (6500 + traitMods.reduce((n, t) => n + (t.mods && t.mods.recruitment ? 1200 : 0), 0)),
+      stability: startDef.stability ?? 58, legitimacy: startDef.legitimacy ?? 60, approval: startDef.approval ?? 55, unity: startDef.unity ?? 55,
+      authority: startDef.authority ?? 52, corruption: startDef.corruption ?? 14, adminEfficiency: startDef.adminEfficiency ?? 52,
+      unrest: 18, influence: startDef.influence ?? 20, prestige: startDef.prestige ?? 15, warExhaustion: 0, cultureInfluence: 10, religiousInfluence: 12, tolerance: 52,
+      taxRate: startDef.taxRate ?? 0.5, laws: {}, policies: { culture: 'cultural_autonomy', religion: 'established_faith', ...(startDef.policies || {}) },
+      techs: { ...(startDef.techs || {}) }, research: null, focus: null, focusDone: [], modifiers: [], decisions: {}, estates: {},
       court: { active: {}, candidates: {}, history: [] }, generals: [], admirals: [],
-      ai: { personality: def.personality, lastThink: -999, lastWarT: -999, aim: null, goals: [], lastGoalDay: -999 },
+      ai: { personality: def.personality, lastThink: -999, lastWarT: -999, aim: null, goals: [], lastGoalDay: -999, difficulty: state.settings.difficulty, lastPlan: null },
       economy: { income: {}, expense: {}, lastMonth: null, history: [] },
       budget: { army: 1, works: 1, court: 1 },
       cycle: { phase: 'Stable', momentum: 0, outputIndex: 100, sinceYear: startYear, badMonths: 0, goodMonths: 0, ema: null, history: [] },
       diplomaticReputation: 50,
-      tradeIncome: 0, taxIncome: 0, warExhaustion: 0, scenarioMods: scenario.bonus || {}, objectives: [], construction: [], intel: { network: 20, counter: 20 }, achievements: [],
+      tradeIncome: 0, taxIncome: 0, warExhaustion: 0, scenarioMods: {}, objectives: [], construction: [], intel: { network: 20, counter: 20 }, achievements: [], achievementDates: {},
       score: 0,
     };
     c.ruler.age = Math.max(18, c.ruler.age || 30);
@@ -406,14 +447,17 @@ export function createState(opts = {}) {
     c.laws.military_obligations = def.government === 'feudal_monarchy' ? 'feudal_levy' : 'militia_service';
     c.laws.land_ownership = def.government === 'tribal_confederation' ? 'free_peasantry' : 'noble_estates';
     c.laws.trade_regulation = def.id === 'italia' || def.id === 'britannia' ? 'free_trade' : 'guild_charters';
-    c.laws.admin = undefined; delete c.laws.admin;
     c.laws.administration = def.government === 'absolute_monarchy' || def.government === 'feudal_monarchy' ? 'royal_officials' : 'local_lords';
     c.laws.regional_autonomy = def.government === 'tribal_confederation' ? 'federal_compact' : 'autonomous_duchies';
-    c.laws.succession_law = def.government === 'absolute_monarchy' ? 'primogeniture' : 'primogeniture';
+    c.laws.succession_law = 'primogeniture';
     c.laws.court_policy = ['italia', 'byzantium'].includes(def.id) ? 'splendid_court' : 'modest_court';
     c.laws.infrastructure_investment = 'traditional_works';
     c.laws.religious_tolerance = 'strict_faith';
     c.laws.education = 'church_schools';
+    for (const [cat, opt] of Object.entries(startDef.laws || {})) {
+      if (GS_LAW_BY_ID[cat] && GS_LAW_BY_ID[cat].options.some(o => o.id === opt)) c.laws[cat] = opt;
+    }
+    delete c.laws.admin;
     for (const k of GS_ESTATE_KEYS) {
       const base = GS_ESTATES[k];
       c.estates[k] = { influence: base.influence + (k === 'nobility' && ['feudal_monarchy', 'absolute_monarchy'].includes(def.government) ? 5 : 0), loyalty: base.loyalty + (k === 'clergy' && ['byzantium', 'rus'].includes(def.id) ? 6 : 0), wealth: base.wealth };
@@ -425,17 +469,11 @@ export function createState(opts = {}) {
       const female = i === 0 && nextRandom(state) > 0.35;
       c.family.push({ name: makeRulerName(state, def.id, female), age: randInt(state, 8, 22), gender: female ? 'female' : 'male', ability: { adm: randInt(state, 2, 6), dip: randInt(state, 2, 6), mil: randInt(state, 2, 6) }, dynasty: def.ruler.dynasty });
     }
-    // Apply scenario one-off bonuses.
-    if (scenario.bonus) {
-      if (scenario.bonus.gold) c.treasury += scenario.bonus.gold;
-      if (scenario.bonus.food) c.resources.food += scenario.bonus.food;
-      if (scenario.bonus.timber) c.resources.timber += scenario.bonus.timber;
-      if (scenario.bonus.stability) c.stability = clampNum(c.stability + scenario.bonus.stability, 0, 100);
-      if (scenario.bonus.prestige) c.prestige += scenario.bonus.prestige;
-      if (scenario.bonus.legitimacy) c.legitimacy = clampNum(c.legitimacy + scenario.bonus.legitimacy, 0, 100);
-      if (scenario.bonus.timber) c.resources.timber += scenario.bonus.timber;
-    }
-    if (state.date.year < 1000) { c.resources.food = 260; c.resources.timber = 300; c.treasury = 180; }
+    // Scenario treasury level shifts every realm by the same amount so realm identities stay distinct.
+    c.treasury += (Number(scenario.playerTreasury) || 260) - 260;
+    // The scenario bonus belongs to the human player's realm. Optional scenario.countryBonus can target any realm.
+    const scenarioBonus = (state.playerId === def.id && !state.observer) ? (scenario.bonus || {}) : ((scenario.countryBonus && scenario.countryBonus[def.id]) || {});
+    applyScenarioBonus(state, c, scenarioBonus);
     state.countries[c.id] = c;
   }
 
@@ -467,9 +505,20 @@ export function createState(opts = {}) {
       livingStandard: 42 + Math.round(hf * 18) + (def.capital ? 5 : 0), unemployment: 0.05 + hf2 * 0.05,
       literacy: 0.1 + hf * 0.12 + (def.capital ? 0.06 : 0), climate: climateZone(def.lat, def.lon),
       buildings, port: !!(buildings.port > 0 && geo && geo.coastal), devastation: 0, occupiedSince: null, controlSince: null,
-      buildingsQueue: [], events: [],
+      buildingsQueue: [], events: [], history: [],
     };
-    p.supplyCapacity = 8 + (p.infrastructure - 1) * 1.1 + (buildings.warehouse || 0) * 3 + (buildings.port || 0) * 1.5;
+    // Apply realm-specific starting buildings and development from the country identity profile.
+    const cdef = GS_COUNTRY_BY_ID[def.country];
+    const extra = cdef?.start?.provinces?.[def.id];
+    if (extra) {
+      if (extra.development) p.development = Math.min(10, p.development + extra.development);
+      for (const [bid, lv] of Object.entries(extra.buildings || {})) {
+        p.buildings[bid] = Math.max(p.buildings[bid] || 0, lv);
+        if (bid === 'port' && geo && geo.coastal) p.port = true;
+      }
+    }
+    p.supplyCapacity = 8 + (p.infrastructure - 1) * 1.1 + (p.buildings.warehouse || 0) * 3 + (p.buildings.port || 0) * 1.5;
+    p.history.push({ day: 0, date: formatDate(state.date), year: state.date.year, type: 'founding', text: `${def.name} is part of ${country.name}.` });
     state.provinces[def.id] = p;
   }
   // Make sure every coastal realm starts with at least one harbour.
@@ -499,13 +548,14 @@ export function createState(opts = {}) {
   for (const c of Object.values(state.countries)) {
     const gen = c.generals[0];
     gen.skill = Math.max(2, gen.skill);
-    const army = createArmy(state, c.id, c.capital, 'balanced', 0.65, gen, '1st Army');
+    const cdefStart = GS_COUNTRY_BY_ID[c.id]?.start || {};
+    const army = createArmy(state, c.id, c.capital, cdefStart.armyTemplate || 'balanced', cdefStart.armyScale ?? 0.65, gen, '1st Army');
     if (army) { gen.assignedArmy = army.id; army.general = gen.id; c.generals[0] = gen; }
     const ports = countryProvinces(state, c.id).filter(p => p.buildings.port > 0);
     if (ports.length) {
       const adm = c.admirals[0];
       const fleet = {
-        id: 'F' + (state.nextId.fleet++), name: '1st Fleet', country: c.id, province: ports[0].id, ships: 2, transports: 3, admiral: adm ? adm.id : null,
+        id: 'F' + (state.nextId.fleet++), name: '1st Fleet', country: c.id, province: ports[0].id, ships: cdefStart.fleet?.ships ?? 2, transports: cdefStart.fleet?.transports ?? 3, admiral: adm ? adm.id : null,
         org: 85, morale: 85, order: null, moveProgress: 0, moveTo: null,
       };
       if (adm) adm.assignedFleet = fleet.id;
@@ -517,6 +567,23 @@ export function createState(opts = {}) {
   for (const c of Object.values(state.countries)) addHistory(state, { type: 'founding', countryId: c.id, text: `${c.name} is ruled by ${c.ruler.name} of the ${c.dynasty} dynasty.`, importance: 1 });
   recordYearlyStats(state, true);
   return state;
+}
+
+// Apply a scenario's one-off bonus to one realm. Resource, treasury and political keys are applied directly;
+// any other numeric key becomes a persistent scenario modifier (for example armyAtk or tradeMult).
+function applyScenarioBonus(state, c, bonus = {}) {
+  const resourceKeys = ['food', 'timber', 'stone', 'iron', 'horses', 'tools', 'cloth', 'salt', 'luxury'];
+  for (const [k, v] of Object.entries(bonus || {})) {
+    if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+    if (k === 'gold') { c.treasury += v; continue; }
+    if (k === 'stability') { c.stability = clampNum(c.stability + v, 0, 100); continue; }
+    if (k === 'prestige') { c.prestige += v; continue; }
+    if (k === 'legitimacy') { c.legitimacy = clampNum(c.legitimacy + v, 0, 100); continue; }
+    if (k === 'manpower') { c.manpower += v; continue; }
+    if (k === 'taxRate') { c.taxRate = clampNum(c.taxRate + v, 0.2, 0.8); continue; }
+    if (resourceKeys.includes(k)) { c.resources[k] = (c.resources[k] || 0) + v; continue; }
+    c.scenarioMods[k] = (c.scenarioMods[k] || 0) + v;
+  }
 }
 
 export function createArmy(state, cid, provinceId, templateId, scale = 1, general = null, name = null) {

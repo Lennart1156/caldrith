@@ -50,7 +50,7 @@ src/
 tools/
   server.mjs     (static file host + WebSocket relay for online rooms; no dependencies)
   simtest.mjs    (headless Classic RTS simulation checks, 245 checks)
-  gstest.mjs     (Grand Strategy headless suite, 223 checks)
+  gstest.mjs     (Grand Strategy headless suite, 311 checks)
   modtest.mjs    (modding layer suite, 244 checks)
   balance.mjs    (deterministic 57-match Classic RTS balance study; writes BALANCE_REPORT.md)
   langcheck.mjs  (translation coverage and placeholder check; --emit rebuilds tools/langkeys.json)
@@ -63,7 +63,7 @@ BALANCE_REPORT.md  (latest balance findings, unique-unit/economy/tech/age studie
 ```
 node tools/server.mjs        # serves the site at http://localhost:3000 (optional port: node tools/server.mjs 8080)
 node tools/simtest.mjs       # Classic RTS headless checks (economy, combat, AI, save/load, market, ages, research, balance)
-node tools/gstest.mjs        # Grand Strategy headless checks (world, systems, AI, saves, unified 2D/3D map, 223 checks)
+node tools/gstest.mjs        # Grand Strategy headless checks (world, systems, AI, saves, unified 2D/3D map, 311 checks)
 node tools/modtest.mjs       # modding layer checks (validation, rollback, boot loading, 244 checks)
 node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # deterministic Classic RTS balance study
 node tools/langcheck.mjs     # checks the German and Polish dictionaries against every text in the code and data
@@ -176,8 +176,10 @@ The Grand Strategy mode lives beside Classic RTS without changing its simulation
 | Module | Role |
 |---|---|
 | `data_countries.js` | 8 realms, **96 province seeds** (12 per realm; all 64 earlier seeds kept), names, ruler/heir seeds |
-| `data_world.js` | 9 resources, 5 terrains, **14 buildings** (`bridge` requires a road, `granary`), 7 army templates, 11 scenarios, **23 map modes** (incl. `research`, `influence`), 8 victory conditions, help topics, cultures, religions, policies |
-| `data_politics.js` | **30 technologies**, 4 military doctrines, 8 governments, **8 estates**, 12 law categories, 10 traits, 8 advisor roles, **37 focuses**, **13 decisions**, **17 events** |
+| `data_world.js` | 9 resources, 5 terrains, **15 buildings** (`bridge` requires a road, `granary`, `lumber`), 7 army templates, 11 scenarios, **23 map modes** (incl. `research`, `influence`), 8 victory conditions, **9 achievements**, country difficulty ratings, 15 help topics, cultures, religions, policies |
+| `data_politics.js` | **34 technologies**, 4 military doctrines, 8 governments, **8 estates**, **11 law categories**, **18 traits**, 8 advisor roles, **37 focuses**, **13 decisions**, **22 events**, **4 AI difficulty levels** |
+| `data_countries.js` | 8 realms with location, government, three traits (first unique), advantage/drawback, diplomatic interest, identity start (treasury, resources, laws, development, army/fleet, objectives) |
+| `dossier.js` | country dossier from a real preview state (population, economy, army, resources, neighbours, geography, traits, objectives, country difficulty), cached per scenario/country/seed/difficulty |
 | `worldmap.js` | Deterministic 160×100 Europe raster built on `europeLandAt` from `src/mapgen.js`; grows provinces from seed cells, builds polygonal provinces, adjacency, coasts, islands and sea crossings; `validateWorld` |
 | `state.js` | Date/calendar, seeded RNG, lookups, modifiers (`effectiveModifiers` incl. doctrine, ruler alignment and regency), `provinceOutput`, climate/weather, ruler alignment/lineage helpers, `mapSnapshotAt`/`effectiveMapOwner`, `createState`, `createArmy`, yearly stats and `mapHistory` snapshots |
 | `economy.js` | Monthly province output and national budget, upkeep, bankruptcy, construction, development, market trade, food, manpower, **population society drift (living standard, unemployment, literacy) and migration** |
@@ -191,7 +193,7 @@ The Grand Strategy mode lives beside Classic RTS without changing its simulation
 | `modding.js` | JSON mod schema `caldrith-gs-mod/1`, validation, transactional apply/rollback, loaded-mod registry, `loadBootMods()` from `localStorage.gs_mods` / `window.CALDRITH_MODS` |
 | `game.js` | `GrandStrategyGame` facade: real-time accumulator, speed table, autosave every 365 days, `dispatchCommand`, `save`/`load`, subscribe |
 | `ui.js` | App controller: start screen, map/panel rendering, input, modals, unified 2D/3D view methods, settings, language, toasts, history-map and mod-loader actions |
-| `ui_panels.js` | 20 realm panels, province inspector, topbar/nav/legend, start/saves/settings/help/notifications/event modals, mod loader UI |
+| `ui_panels.js` | 21 realm panels (adds Achievements), province inspector with workforce/education/history, topbar/nav/legend, start dossier + difficulty + country cards, saves/settings/help/notifications/event modals, mod loader UI |
 | `ui_map2d.js` | 2D map layer: province fills, borders, occupation stripes, labels, markers, routes, deterministic rivers/lakes, selection/hover, minimap, 23 colour modes, legend, history-year note |
 | `renderer3d/*` | Unified WebGL2 world renderer: blended ortho/perspective camera, shaders/materials, terrain mesh, water/clouds/shadows, province layers, rivers/roads, picking, effects and frame stats |
 
@@ -243,9 +245,9 @@ The 3D presentation (`src/renderer3d/`) is a real WebGL2 renderer over the same 
 
 ### Tests
 
-- `tools/gstest.mjs` uses Node only (no browser) and runs **223 checks (223 passed, 0 failed)**: 96-province world and geometry, economy, politics, diplomacy, military, long AI simulations (25-year two-country, 12-year observer, 15-year eight-country), rulers/regencies/succession disputes, society values, research catch-up and tech effects, decisions and requirements, doctrines/generals/frontlines, pacts/federations/rivalries/memories/tension/independence, events and triggers, AI goals/personalities, historical map snapshots and styles, unified camera blend/hysteresis/limits/presets/picking, rivers/roads, mod bundle integration, save/load/migration/camera persistence, shared 2D–3D state and all 20 panels plus province panel and map legends/modes.
+- `tools/gstest.mjs` uses Node only (no browser) and runs **311 checks (311 passed, 0 failed)**: 96-province world and geometry, economy, politics, diplomacy, military, long AI simulations (25-year two-country, 12-year observer, 15-year eight-country), rulers/regencies/succession disputes, society values, research catch-up and tech effects, decisions and requirements, doctrines/generals/frontlines, pacts/federations/rivalries/memories/tension/independence, events and triggers, AI goals/personalities, AI difficulty (no starting bonuses), explainable plans and threat assessment, country identities/starts/dossier, start screen HTML, runtime date localisation, province history/workforce/terrain costs/sawmills, achievements, reform cooldown, save difficulty, historical map snapshots and styles, unified camera blend/hysteresis/limits/presets/picking, rivers/roads, mod bundle integration, save/load/migration/camera persistence, shared 2D–3D state and all 21 panels plus province panel and map legends/modes.
 - `tools/modtest.mjs`: **244 checks (244 passed, 0 failed)** covering schema validation, id safety, section rules, transactional rollback with zero registry mutation on failure, stored-only sections, boot loading via mock window/storage and removal.
-- `tools/langcheck.mjs` scans both modes recursively (data registries, command error reasons and UI strings) and verifies DE/PL dictionaries and placeholders. Current total: **2,311 keys, 0 missing, 0 extra, 0 placeholder mismatches**.
+- `tools/langcheck.mjs` scans both modes recursively (data registries, command error reasons and UI strings) and verifies DE/PL dictionaries and placeholders. Current total: **2,531 keys, 0 missing, 39 unused/dynamic extra keys, 0 placeholder mismatches**. Dynamic narrative sentences in history, notifications and province history remain English-only.
 - Classic RTS checks remain separate: `tools/simtest.mjs` (245 checks, ALL CHECKS PASSED) and `tools/balance.mjs` (57-match study, writes `BALANCE_REPORT.md`; a 1.4.0 run wrote the report with determinism PASS, verify marker not captured in the log).
 - Browser checks for 1.4.0 (narrow ~386 px preview viewport, Cloud Chromium): boot, 96 provinces, no console errors, all panels, 2D↔3D switching with observed camera modes/blends, historical map legend and reset, DE/PL panel strings, mod loader with persistence after reload. Details in [WORLD_MAP_STATUS.md](WORLD_MAP_STATUS.md).
 

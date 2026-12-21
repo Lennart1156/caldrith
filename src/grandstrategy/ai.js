@@ -1,14 +1,14 @@
 // Grand Strategy AI: independent utility-based government for every AI kingdom.
 import { GS_COUNTRIES } from './data_countries.js';
-import { GS_TECHS, GS_FOCUSES, GS_FOCUS_BY_ID, GS_DECISIONS, GS_DECISION_BY_ID, GS_EVENT_BY_ID, GS_LAWS, GS_LAW_BY_ID, GS_ESTATE_KEYS, GS_AI_RISK } from './data_politics.js';
-import { GS_BUILDINGS, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_RESOURCE_IDS } from './data_world.js';
+import { GS_TECHS, GS_FOCUSES, GS_FOCUS_BY_ID, GS_DECISIONS, GS_DECISION_BY_ID, GS_EVENT_BY_ID, GS_LAWS, GS_LAW_BY_ID, GS_ESTATE_KEYS, GS_AI_RISK, GS_AI_DIFFICULTIES } from './data_politics.js';
+import { GS_BUILDINGS, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_RESOURCE_IDS, GS_TERRAINS } from './data_world.js';
 import {
   getCountry, getProvince, countryProvinces, controlledProvinces, areAtWar, addHistory, notify, effectiveModifiers,
   clampNum, hashStr, seasonIndex, provinceOutput,
 } from './state.js';
 import { canPayCost, payCost, buildingCostFor, doMarketTrade, developProvince, setBudgetPriority } from './economy.js';
-import { chooseAIEvent, resolveEventChoice, changeLaw, enactDecision, decisionAvailable, appointAdvisor, applyEffects } from './politics.js';
-import { aiDiplomacy, declareWar, militaryStrength, alliancePartners } from './diplomacy.js';
+import { chooseAIEvent, resolveEventChoice, changeLaw, reformGovernment, enactDecision, decisionAvailable, appointAdvisor, applyEffects } from './politics.js';
+import { aiDiplomacy, declareWar, militaryStrength, alliancePartners, aiThreatAssessment } from './diplomacy.js';
 import {
   recruitArmy, orderArmyMove, findArmyPath, findGeneral, assignGeneral, createFrontline, buildFleet, canEnterProvince, setDoctrine, templateCost,
 } from './military.js';
@@ -43,6 +43,33 @@ for (const [id, p] of Object.entries(PERSONALITY)) { p.risk = GS_AI_RISK[id] ?? 
 export const AI_PERSONALITIES = Object.keys(PERSONALITY);
 export const AI_PROFILES = PERSONALITY;
 export const AI_RISK_TOLERANCE = GS_AI_RISK;
+
+// Difficulty affects how well an AI realm thinks, never its resources, combat power or income.
+export function aiDifficulty(state) {
+  const id = state?.settings?.difficulty;
+  return GS_AI_DIFFICULTIES[id] || GS_AI_DIFFICULTIES.standard;
+}
+
+// A compact, debuggable snapshot of why an AI realm is doing what it is doing. Shown in Intelligence.
+export function aiExplain(state, c) {
+  if (!c) return null;
+  const diff = aiDifficulty(state);
+  const goals = ((c.ai && c.ai.goals) || []).map(g => g.id);
+  const threat = aiThreatAssessment(state, c.id);
+  const warCount = state.wars.filter(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id))).length;
+  const project = (c.construction || [])[0] || null;
+  const prov = project ? state.provinces[project.provinceId] : null;
+  const budget = c.budget || { army: 1, works: 1, court: 1 };
+  const budgetReason = warCount > 0 ? 'war_footing' : (goals.includes('economic_recovery') ? 'recovery' : (goals.includes('industrialize') || goals.includes('develop_homeland') ? 'development' : 'balanced'));
+  return {
+    day: state.dayCount, year: state.date.year, difficultyId: state.settings?.difficulty || 'standard', difficultyName: diff.name,
+    goals, primaryGoal: goals[0] || 'develop_homeland', budget, budgetReason, warCount,
+    cycle: c.cycle?.phase || 'Stable', threat: { level: threat.level, score: threat.score, top: threat.threats[0] || null },
+    construction: project ? { provinceId: project.provinceId, provinceName: prov?.name || '', buildingId: project.type, progress: Math.round(project.progress || 0), days: project.days } : null,
+    researchId: c.research?.id || null, focusId: c.focus?.id || null,
+    treasury: Math.round(c.treasury || 0), balance: c.economy?.lastMonth ? Math.round(c.economy.lastMonth.balance * 10) / 10 : null,
+  };
+}
 
 // Long-term national goals are chosen from the realm's situation and personality, then kept for two years.
 export function aiUpdateGoals(state, c) {
@@ -85,6 +112,7 @@ export function aiThink(state, c) {
   if (!c || c.defeated) return;
   const p = PERSONALITY[c.personality] || PERSONALITY.balanced;
   c.ai = c.ai || { personality: c.personality || 'balanced' };
+  c.ai.difficulty = state.settings?.difficulty || 'standard';
   aiUpdateGoals(state, c);
   aiResolveEvents(state, c);
   aiBudget(state, c, p);
@@ -96,13 +124,16 @@ export function aiThink(state, c) {
   aiCourt(state, c, p);
   aiMilitary(state, c, p);
   aiDiplomacy(state, c);
+  c.ai.lastPlan = aiExplain(state, c);
 }
 export function aiTickAll(state) {
+  const diff = aiDifficulty(state);
+  const interval = Math.max(1, diff.thinkEvery || 12);
   for (const c of Object.values(state.countries)) {
     if (c.defeated) continue;
     if (state.observer || state.playerId !== c.id) {
-      const stagger = hashStr(c.id, 3) % 12;
-      if ((state.dayCount + stagger) % 12 === 0) {
+      const stagger = hashStr(c.id, 3) % interval;
+      if ((state.dayCount + stagger) % interval === 0) {
         c.ai.lastThink = state.dayCount;
         aiThink(state, c);
       }
@@ -148,6 +179,20 @@ function aiFinance(state, c, p) {
     const amount = Math.min(300, need, Math.floor((c.treasury - 20) / (price * 1.08) / 10) * 10);
     if (amount >= 10) doMarketTrade(state, c, 'food', 'buy', amount);
   }
+  // Wealthy realms buy missing building materials instead of letting gold pile up unused.
+  const diffFin = aiDifficulty(state);
+  const reserveGold = 420 + Math.max(0, diffFin.reserveBuffer || 0);
+  if (c.treasury > reserveGold + 180) {
+    const scale = c.treasury > 3000 ? 2 : 1;
+    for (const [r, baseTarget] of [['stone', 180], ['timber', 150], ['tools', 60]]) {
+      const target = baseTarget * scale;
+      if ((c.resources[r] || 0) >= target * 0.65) continue;
+      const price = state.trade.prices[r] || 2;
+      const amount = Math.min(80 * scale, target - (c.resources[r] || 0), Math.floor((c.treasury - reserveGold) / (price * 1.08) / 10) * 10);
+      if (amount >= 10) doMarketTrade(state, c, r, 'buy', amount);
+      if (c.treasury <= reserveGold + 180) break;
+    }
+  }
   // Sell a surplus resource for gold when the treasury is tight.
   if (c.treasury < 60) {
     for (const r of GS_RESOURCE_IDS) {
@@ -159,7 +204,8 @@ function aiFinance(state, c, p) {
   // Raise taxes in war or debt, lower them in prosperity and peace.
   if (state.dayCount - (c.ai.lastTaxDay || -999) > 240 && c.influence > 20) {
     const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
-    const desired = atWar && c.treasury < 120 ? 'high_tax' : (c.stability < 50 ? 'low_tax' : 'standard_tax');
+    const richPeace = !atWar && c.treasury > 2500 && c.cycle?.phase !== 'Depression';
+    const desired = atWar && c.treasury < 120 ? 'high_tax' : (richPeace || c.stability < 50 ? 'low_tax' : 'standard_tax');
     if (c.laws.taxation !== desired && c.stability > 32) {
       const res = changeLaw(state, c, 'taxation', desired, true);
       if (res.ok) { c.ai.lastTaxDay = state.dayCount; aiLawCooldown(c, state); }
@@ -170,16 +216,22 @@ function aiLawCooldown(c, state) { c.ai.lastLawDay = state.dayCount; }
 
 function aiConstruction(state, c, p) {
   c.construction = c.construction || [];
-  if (c.construction.length >= 2) return;
+  const diff = aiDifficulty(state);
+  // Rich and capable realms run more public works at once, which also keeps their treasury from idling.
+  const wealthy = c.treasury > 900 + Math.max(0, diff.reserveBuffer || 0);
+  const maxConcurrent = diff.doubleProject ? Math.max(2, Math.min(24, 2 + Math.floor(Math.max(0, c.treasury - 500) / 350))) : 2;
+  if (c.construction.length >= maxConcurrent) return;
   const provs = countryProvinces(state, c.id).filter(pr => pr.controller === c.id);
   if (!provs.length) return;
   const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
   const border = borderProvinces(state, c.id);
   const goalIds = aiGoalIds(c);
   const armyNeed = state.armies.filter(a => a.country === c.id).reduce((n, a) => n + a.strength, 0) < 2;
+  const threat = diff.foresight >= 0.8 ? aiThreatAssessment(state, c.id) : null;
+  const threatened = new Set((threat?.threats || []).filter(x => x.score >= 35).map(x => x.id));
   const choices = [];
   for (const pr of provs) {
-    const geo = state.world.provinces.find(g => g.id === pr.id);
+    const geo = state.world.provinces[pr.index] || state.world.provinces.find(g => g.id === pr.id);
     const queued = c.construction.filter(x => x.provinceId === pr.id);
     if (queued.length >= 2) continue;
     for (const def of GS_BUILDINGS) {
@@ -191,7 +243,7 @@ function aiConstruction(state, c, p) {
       if (!allowed) continue;
       const lvl = (pr.buildings[def.id] || 0) + queued.filter(x => x.type === def.id).length;
       if (lvl >= (def.maxLevel || 1)) continue;
-      const cost = buildingCostFor(state, c, def);
+      const cost = buildingCostFor(state, c, def, pr);
       if (!canPayCost(c, cost)) continue;
       // Keep a gold reserve unless food or defence is urgent.
       let score = 10 + (p.build[def.id] || 0.8) * 10;
@@ -217,9 +269,16 @@ function aiConstruction(state, c, p) {
       if (goalIds.has('develop_homeland') && ['road', 'farm', 'market', 'granary', 'bridge'].includes(def.id)) score += 5;
       if (goalIds.has('war_economy') && ['workshop', 'mine', 'road', 'granary', 'fort', 'bridge'].includes(def.id)) score += 8;
       if (goalIds.has('stability') && ['church', 'granary', 'town_hall', 'farm'].includes(def.id)) score += 7;
+      if (def.id === 'lumber') score += (pr.terrain === 'forest' || pr.resource === 'timber') ? 14 : -12;
+      if (def.id === 'lumber' && (c.resources.timber || 0) < 80) score += 8;
+      if (diff.foresight >= 0.7 && !atWar && ['Recession', 'Depression'].includes(c.cycle?.phase) && !['granary', 'farm', 'lumber', 'warehouse'].includes(def.id)) score -= 8;
+      if (diff.foresight >= 0.7 && goalIds.has('food_security') && e.supplyCapacity) score += 4;
+      if (diff.foresight >= 0.7 && def.id === 'road') score += pr.population / 80000 + (border.has(pr.id) ? 4 : 0) + (pr.infrastructure || 1) * 1.5;
+      if (threatened.has(pr.id) && atWar && (e.fortification || e.defense)) score += 8 * diff.foresight;
+      if (diff.foresight >= 0.7 && pr.terrain === 'mountains' && !['road', 'bridge', 'fort', 'granary', 'farm'].includes(def.id)) score -= 4;
       score += (10 - pr.development) * 0.6 + pr.population / 120000;
       // Don't buy what the treasury cannot sustain. An almost unarmed realm saves for a garrison first.
-      const reserve = cost.gold + (atWar ? 25 : 70) + (armyNeed ? 210 : 0);
+      const reserve = cost.gold + (atWar ? 25 : 70) + (armyNeed ? 210 : 0) + (diff.reserveBuffer || 0);
       if (c.treasury < reserve) score -= 60;
       if (state.trade && pr.id === c.capital) score += 2;
       choices.push({ pr, def, cost, score: score + (hashStr(c.id + pr.id + def.id, state.dayCount) % 100) / 50 });
@@ -227,12 +286,26 @@ function aiConstruction(state, c, p) {
   }
   if (choices.length) {
     choices.sort((a, b) => b.score - a.score);
-    const best = choices[0];
+    // A sloppy AI sometimes settles for its second-best option. It pays the same price.
+    const sloppy = diff.sloppiness > 0 && choices.length > 1 && (hashStr(c.id + '|' + state.dayCount + '|build', 13) % 100) < diff.sloppiness * 100;
+    const best = sloppy ? choices[1] : choices[0];
     if (best.score >= 12 && canPayCost(c, best.cost) && aiBuildProject(state, c, best.pr, best.def, best.cost)) {
-      // Sometimes start a second project in another province when wealthy.
-      if (c.treasury > 300 && c.construction.length < 2) {
+      const startedProvs = new Set([best.pr.id]);
+      // Capable AI realms start a second project in another province when wealthy.
+      if (diff.doubleProject && c.treasury > 300 + Math.max(0, diff.reserveBuffer || 0) && c.construction.length < 2) {
         const second = choices.find(ch => ch.pr.id !== best.pr.id && ch.score >= 16);
-        if (second && canPayCost(c, second.cost) && c.treasury > second.cost.gold + 120) aiBuildProject(state, c, second.pr, second.def, second.cost);
+        if (second && canPayCost(c, second.cost) && c.treasury > second.cost.gold + 120) {
+          if (aiBuildProject(state, c, second.pr, second.def, second.cost)) startedProvs.add(second.pr.id);
+        }
+      }
+      // Very rich realms add further works while keeping a strong reserve.
+      if (diff.doubleProject && wealthy && c.construction.length < maxConcurrent) {
+        for (const extra of choices) {
+          if (c.construction.length >= maxConcurrent) break;
+          if (startedProvs.has(extra.pr.id) || extra.score < 16) continue;
+          if (!canPayCost(c, extra.cost) || c.treasury <= extra.cost.gold + 240 + Math.max(0, diff.reserveBuffer || 0)) continue;
+          if (aiBuildProject(state, c, extra.pr, extra.def, extra.cost)) startedProvs.add(extra.pr.id);
+        }
       }
     }
   }
@@ -241,21 +314,23 @@ function aiConstruction(state, c, p) {
 
 // Rich realms invest surplus gold and stone in provincial development instead of hoarding it forever.
 function aiDevelopment(state, c) {
-  if (c.treasury < 230) return;
+  const diff = aiDifficulty(state);
+  if (c.treasury < (diff.devThreshold || 230)) return;
   const provs = countryProvinces(state, c.id)
     .filter(pr => pr.controller === c.id && pr.development < 10)
     .sort((a, b) => (b.population * (11 - b.development)) - (a.population * (11 - a.development)));
   for (const pr of provs.slice(0, 3)) {
     const mods = effectiveModifiers(state, c.id);
-    const gold = Math.round((70 + pr.development * 45) * (1 - Math.min(0.35, mods.devDiscount || 0)));
-    const stone = Math.round(12 + pr.development * 4);
+    const terrainBuild = GS_TERRAINS[pr.terrain]?.build ?? 1;
+    const gold = Math.round((70 + pr.development * 45) * (1 - Math.min(0.35, mods.devDiscount || 0)) * terrainBuild);
+    const stone = Math.round((12 + pr.development * 4) * terrainBuild);
     if (c.treasury < gold + 140 || (c.resources.stone || 0) < stone) continue;
     const res = developProvince(state, c, pr);
     if (res.ok) return;
   }
 }
 function aiBuildProject(state, c, pr, def, cost) {
-  if ((c.construction || []).length >= 6) return false;
+  if ((c.construction || []).length >= 30) return false;
   if (!canPayCost(c, cost)) return false;
   payCost(state, c, cost);
   c.construction = c.construction || [];
@@ -279,6 +354,7 @@ function borderProvinces(state, cid) {
 
 function aiResearch(state, c, p) {
   if (c.research) return;
+  const atWarNow = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
   const options = GS_TECHS.filter(t => !c.techs[t.id] && (t.prereq || []).every(x => c.techs[x]));
   if (!options.length) return;
   const goalIds = aiGoalIds(c);
@@ -297,9 +373,14 @@ function aiResearch(state, c, p) {
     if (goalIds.has('self_sufficiency') && /agriculture|construction|medicine/.test(br)) s += 8;
     if (goalIds.has('naval_dominance') && /maritime|navigation/.test(br)) s += 10;
     if (goalIds.has('stability') && /government|medicine|architecture/.test(br)) s += 8;
+    const diff = aiDifficulty(state);
+    if (diff.foresight >= 0.8 && ['trade', 'administration', 'education', 'agriculture'].includes(br)) s += c.cycle?.phase === 'Recession' || c.cycle?.phase === 'Depression' ? 8 : 3;
+    if (diff.foresight >= 0.8 && atWarNow && /military|logistics|metallurgy/.test(br)) s += 4;
     return { t, s };
   }).sort((a, b) => b.s - a.s);
-  const pick = scores[0].t;
+  const diffR = aiDifficulty(state);
+  const sloppy = diffR.sloppiness > 0 && scores.length > 1 && (hashStr(c.id + '|' + state.dayCount + '|research', 17) % 100) < diffR.sloppiness * 100;
+  const pick = (sloppy ? scores[1] : scores[0]).t;
   const cost = { gold: Math.round(pick.cost * 0.4) };
   if (!canPayCost(c, cost)) return;
   payCost(state, c, cost);
@@ -319,7 +400,9 @@ function aiFocus(state, c, p) {
     if (!canPayCost(c, f.cost || {})) s -= 100;
     return { f, s };
   }).sort((a, b) => b.s - a.s);
-  const best = scores[0];
+  const diffF = aiDifficulty(state);
+  const sloppyF = diffF.sloppiness > 0 && scores.length > 1 && (hashStr(c.id + '|' + state.dayCount + '|focus', 19) % 100) < diffF.sloppiness * 100;
+  const best = sloppyF ? scores[1] : scores[0];
   if (best.s < 8) return;
   const cost = best.f.cost || {};
   if (!canPayCost(c, cost)) return;
@@ -370,19 +453,21 @@ function aiPolitics(state, c, p) {
   if (state.dayCount > 1500 && state.dayCount - (c.ai.lastGovDay || -999) > 3000 && c.influence >= 40 && c.prestige >= 20 && c.stability > 55) {
     const target = { economic: 'constitutional_monarchy', diplomatic: 'constitutional_monarchy', traditionalist: 'theocracy', opportunistic: 'military_government', expansionist: 'absolute_monarchy', ambitious: 'absolute_monarchy', militaristic: 'military_government', defensive: 'feudal_monarchy', technological: 'constitutional_monarchy', stability: 'feudal_monarchy' }[c.personality];
     if (target && c.government !== target) {
-      c.government = target; c.influence -= 35; c.prestige -= 10; c.stability = clampNum(c.stability - 5, 0, 100); c.ai.lastGovDay = state.dayCount;
-      addHistory(state, { type: 'government', countryId: c.id, text: `${c.name} reformed its government.`, importance: 2 });
+      const res = reformGovernment(state, c, target, { silent: true });
+      if (res.ok) c.ai.lastGovDay = state.dayCount;
     }
   }
 }
 
 function aiCourt(state, c, p) {
   if (c.treasury < 110) return;
+  const diff = aiDifficulty(state);
   for (const role of Object.keys(c.court.candidates || {})) {
     if (c.court.active[role]) continue;
     const pool = c.court.candidates[role];
     if (!pool || !pool.length) continue;
-    pool.sort((a, b) => (b.effectiveness * b.loyalty + b.experience * 4) - (a.effectiveness * a.loyalty + a.experience * 4));
+    // A sloppy AI appoints the first candidate it sees instead of comparing them.
+    if (diff.sloppiness < 0.3) pool.sort((a, b) => (b.effectiveness * b.loyalty + b.experience * 4) - (a.effectiveness * a.loyalty + a.experience * 4));
     if (c.treasury > 100) {
       const res = appointAdvisor(state, c, role, pool[0].id);
       if (res.ok) break;
@@ -422,7 +507,8 @@ function aiMilitary(state, c, p) {
   // Fleets: maintain a fleet, especially for naval realms and coastal war.
   const ports = countryProvinces(state, c.id).filter(pr => pr.buildings.port > 0 && pr.controller === c.id);
   const myFleets = state.fleets.filter(f => f.country === c.id);
-  if (ports.length && !weakEco && c.treasury > 190 && (c.personality === 'naval' ? myFleets.length < 2 : (enemyIds.length > 0 && myFleets.length < 1))) {
+  const richNaval = c.personality === 'naval' && c.treasury > 2500 && !weakEco;
+  if (ports.length && !weakEco && c.treasury > 190 && (c.personality === 'naval' ? myFleets.length < (richNaval ? 3 : 2) : (enemyIds.length > 0 && myFleets.length < 1))) {
     const ships = c.personality === 'naval' ? 3 : 2, transports = 2;
     if (canPayCost(c, { gold: ships * 70 + transports * 42, timber: ships * 25 + transports * 18 })) buildFleet(state, c.id, ports[0].id, ships, transports);
   }
@@ -430,7 +516,7 @@ function aiMilitary(state, c, p) {
   const provs = countryProvinces(state, c.id);
   const atWar = wars.length > 0;
   const goalArmy = (goalIds.has('survive') ? 3 : 0) + ((goalIds.has('expand') || goalIds.has('exploit_weakness')) ? 2 : 0) + (goalIds.has('stability') ? -1 : 0) + (goalIds.has('fortify_border') ? 0.4 : 0) + (goalIds.has('military_readiness') ? 3 : 0);
-  let desired = Math.max(4, (6 + provs.length * 0.4 + (atWar ? 4 : 0)) * p.military + goalArmy + Math.min(10, Math.floor(Math.max(0, c.treasury - 500) / 400)));
+  let desired = Math.max(4, (6 + provs.length * 0.4 + (atWar ? 4 : 0)) * p.military + goalArmy + Math.min(18, Math.floor(Math.max(0, c.treasury - 500) / 350)));
   const current = myArmies.reduce((n, a) => n + a.strength, 0);
   const needArmy = current < 2;
   // Weak economies keep only a token garrison; an unarmed realm still raises one cheap garrison force first.
@@ -489,7 +575,7 @@ function frontierPost(state, c, enemyIds) {
   const own = countryProvinces(state, c.id).filter(pr => pr.controller === c.id);
   let best = null, bestScore = -1;
   for (const pr of own) {
-    const geo = state.world.provinces.find(g => g.id === pr.id);
+    const geo = state.world.provinces[pr.index] || state.world.provinces.find(g => g.id === pr.id);
     if (!geo) continue;
     let adjacentEnemy = false, enemyStrength = 0;
     for (const nb of geo.neighbors) {

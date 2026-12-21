@@ -115,9 +115,14 @@ async function registryKeys() {
     const gsP = await import('../src/grandstrategy/data_politics.js');
     const gsW = await import('../src/grandstrategy/data_world.js');
     const gsUI = await import('../src/grandstrategy/ui_panels.js');
+    const gsS = await import('../src/grandstrategy/state.js');
     const list = (arr, fs2, where) => { for (const x of arr || []) fields(x, fs2, where); };
     const dict = (obj, fs2, where) => { for (const x of Object.values(obj || {})) if (x && typeof x === 'object') fields(x, fs2, where); };
-    list(gsC.GS_COUNTRIES, ['name', 'short', 'desc'], 'gs-countries');
+    list(gsC.GS_COUNTRIES, ['name', 'short', 'desc', 'region', 'advantage', 'drawback', 'interest'], 'gs-countries');
+    for (const m of gsS.GS_MONTH_KEYS || []) add(m, 'gs-state');
+    const diffBak = gsP.GS_AI_DIFFICULTIES || {}; dict(diffBak, ['name', 'desc'], 'gs-politics');
+    dict(gsW.GS_COUNTRY_DIFFICULTY || {}, ['name', 'desc'], 'gs-world');
+    list(gsW.GS_ACHIEVEMENTS || [], ['name', 'desc'], 'gs-world');
     for (const p of Object.values(gsW.GS_POLICIES || {})) list(p, ['name', 'desc'], 'gs-world');
     list(gsC.GS_PROVINCE_SEEDS, ['name'], 'gs-countries');
     for (const k of ['expansionist', 'diplomatic', 'defensive', 'economic', 'industrial', 'naval', 'isolationist', 'opportunistic', 'traditionalist', 'ambitious', 'balanced', 'technological', 'stability']) add(k, 'gs-ai');

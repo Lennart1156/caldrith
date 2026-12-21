@@ -22,6 +22,7 @@ export const GS_TERRAINS = {
 };
 
 export const GS_BUILDINGS = [
+  { id: 'lumber', name: 'Sawmills', desc: 'Water-driven saws and forestclearance raise local timber output.', cost: { gold: 75, timber: 15, tools: 8 }, days: 65, maxLevel: 3, effects: { economy: 0.05, production: 0.02 }, icon: 'workshop' },
   { id: 'farm', name: 'Farmsteads', desc: 'Clearance, drainage and tenant farms raise food output.', cost: { gold: 70, timber: 30 }, days: 60, maxLevel: 4, effects: { agriculture: 0.18, foodMult: 0.03 }, icon: 'farm' },
   { id: 'road', name: 'Dirt Roads', desc: 'Better tracks speed trade, supply and army movement.', cost: { gold: 55, timber: 20, stone: 15 }, days: 50, maxLevel: 4, effects: { infrastructure: 0.7, supplyCapacity: 2.1 }, icon: 'road' },
   { id: 'market', name: 'Market Town', desc: 'A chartered market raises local tax and trade income.', cost: { gold: 110, timber: 35 }, days: 80, maxLevel: 3, effects: { economy: 0.16, taxMult: 0.015, tradeMult: 0.015 }, icon: 'market' },
@@ -91,6 +92,27 @@ export const GS_SCENARIOS = [
 ];
 export const GS_SCENARIO_BY_ID = Object.fromEntries(GS_SCENARIOS.map(s => [s.id, s]));
 
+// Country difficulty describes how hard a realm is to govern from day one. It is shown on the country cards.
+export const GS_COUNTRY_DIFFICULTY = {
+  easy: { name: 'Easy', desc: 'A wealthy realm with safe borders and room to learn the game.' },
+  moderate: { name: 'Moderate', desc: 'A stable realm with real rivals and pressure on one or two borders.' },
+  hard: { name: 'Hard', desc: 'A poorer or exposed realm with dangerous neighbours and little margin for error.' },
+};
+
+// Achievements are stored on each realm by checkVictory and shown in the Achievements panel.
+export const GS_ACHIEVEMENTS = [
+  { id: 'territorial_dominance', name: 'Territorial Dominance', desc: 'Control half of all provinces directly or through your alliance.' },
+  { id: 'economic_supremacy', name: 'Economic Supremacy', desc: 'Have the largest economy and a treasury of at least 2000 gold.' },
+  { id: 'diplomatic_influence', name: 'Diplomatic Influence', desc: 'Have three alliances and the highest prestige.' },
+  { id: 'cultural_influence', name: 'Cultural Influence', desc: 'Have the highest culture influence and stability above 65.' },
+  { id: 'technological_leadership', name: 'Technological Leadership', desc: 'Research 14 technologies before any rival.' },
+  { id: 'religious_influence', name: 'Religious Influence', desc: 'Have the highest religious influence and tolerance above 60.' },
+  { id: 'dynastic_prestige', name: 'Dynastic Prestige', desc: 'Reach 150 prestige with a secure succession.' },
+  { id: 'endurance', name: 'Historical Survival', desc: 'Reach the scenario end date as an independent realm.' },
+  { id: 'national_objectives', name: 'National Destiny', desc: 'Complete all three national objectives of your realm.' },
+];
+export const GS_ACHIEVEMENT_BY_ID = Object.fromEntries(GS_ACHIEVEMENTS.map(a => [a.id, a]));
+
 export const GS_MAP_MODES = [
   { id: 'political', name: 'Political', desc: 'Realms and their political borders.' },
   { id: 'terrain', name: 'Terrain', desc: 'Plains, hills, mountains, forests and coasts.' },
@@ -142,5 +164,6 @@ export const GS_HELP_TOPICS = [
   { id: 'peace', title: 'Peace Negotiations', text: 'Open the Diplomacy panel during a war and choose Negotiate Peace. You may demand occupied provinces, reparations or independence for vassals. AI realms accept only fair offers that match the war score.' },
   { id: 'save', title: 'Saves and World View', text: 'Grand Strategy saves use their own slots and never touch Classic RTS saves. The 2D top-down and 3D tilted views show the same save, the same provinces, armies and simulation; changing the camera never changes the game state. Camera position, map mode and settings are saved with each campaign. If WebGL2 is unavailable or lost, the game continues on a 2D canvas map without data loss.' },
   { id: 'history', title: 'Chronicle and Historical Maps', text: 'The World Chronicle lists successions, wars, treaties, discoveries and disasters. The Statistics panel compares realms over time. In the Chronicle you can pick a past year and show that year’s borders on the map; switch back to the live map when you want to give orders.' },
+  { id: 'difficulty', title: 'AI Difficulty and Realm Identity', text: 'AI difficulty changes how well computer realms plan: how often they think, how deeply they weigh options, how carefully they evaluate wars and how well they keep reserves. It never gives them extra gold, troops or combat bonuses. Each playable realm has its own government, laws, resources, economy, army, national traits, diplomatic interests and long-term objectives. During the campaign, open Intelligence and the Achievements panel to see foreign goals and your own progress.' },
   { id: 'mods', title: 'Mods and Data Validation', text: 'Most content is data-driven: technologies, focuses, events, decisions, buildings, army templates and map modes can be added by validated JSON mod packs. A bad pack is rejected as a whole and cannot damage a campaign. See MODDING.md in the repository for the bundle format.' },
 ];

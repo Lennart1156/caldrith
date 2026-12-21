@@ -1,29 +1,31 @@
 # Caldrith — Grand Strategy AI Design
 
-Version 1.4.0 · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
+Version 1.6.0 (refinement pass) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
 
 ## 1. Goals
 
 - Every non-player realm is an **independent governor**, not a puppet of the player: it collects taxes, builds, researches, passes laws, appoints advisors, recruits, fights, negotiates and resolves its own events.
-- The AI must be **cheap enough** to run eight realms for decades in Node tests and in real time in the browser (thinking is staggered; each AI realm thinks every 12 days).
+- The AI must be **cheap enough** to run eight realms for decades in Node tests and in real time in the browser (thinking is staggered; each AI realm thinks every 18/12/9/7 days depending on difficulty).
+- AI difficulty changes **decision quality and strategic competence only** (think interval, sloppiness, foresight, extra-project threshold, war caution, reserve buffer, development threshold); it never adds gold, resources, troops, research or combat bonuses.
 - The AI uses the **same validated command/helper surface** as the player wherever practical, and never gets free resources or information the realm could not have.
 - Personality and long-term strategy should be visible in behaviour: a naval realm builds ports and fleets, an economic realm invests in markets, an expansionist realm prepares and picks wars more readily, a defensive realm fortifies borders and prefers garrisons, a technological realm chases research, a stability-focused realm builds farms, granaries, churches and town halls.
 
 ## 2. Control and scheduling
 
 - `aiTickAll(state)` runs inside `advanceDay`. A realm is AI-controlled when `state.observer` is true **or** its id differs from `state.playerId`.
-- Each AI realm has a deterministic stagger `hashStr(c.id, 3) % 12`; it thinks on days where `(dayCount + stagger) % 12 === 0`. This spreads monthly spikes across the calendar.
+- Each AI realm has a deterministic stagger `hashStr(c.id, 3) % interval` derived from `GS_AI_DIFFICULTIES[state.settings.difficulty]` (Easy 18, Standard 12, Hard 9, Expert 7 days); it thinks on days where `(dayCount + stagger) % interval === 0`. This spreads monthly spikes across the calendar. Human-controlled realms are unaffected by the difficulty setting.
+- Towards the end of `aiThink`, `aiExplain(state, c)` stores `c.ai.lastPlan` with difficulty, goals, budget, threat entry, current construction, research, focus and day, so decisions can be inspected in the Intelligence panel and in tests.
 - `aiThink(state, c)` runs in this order:
   1. `aiUpdateGoals` — re-evaluates long-term national goals (kept for two years unless urgent conditions change; see §3);
   2. `aiResolveEvents` — auto-resolves queued events for the realm using `chooseAIEvent`;
   3. `aiFinance` — food security, emergency resource sales, tax law adjustments;
-  4. `aiConstruction` — scores province-building options, starts up to two projects, then `aiDevelopment`;
+  4. `aiConstruction` — scores province-building options (including Sawmills), starts projects up to the difficulty-dependent concurrent-work limit (up to 24, hard cap 30), then `aiDevelopment`;
   5. `aiResearch` — picks the next technology (goal-aware);
   6. `aiFocus` — starts a national focus;
   7. `aiPolitics` — law changes, decisions, government reform;
   8. `aiCourt` — appoints advisors;
   9. `aiMilitary` — war management, doctrine selection, generals, fleets, recruitment, frontlines, army orders;
-  10. `aiDiplomacy` — treaties, rivalries, war declarations, peace feelers, independence moves.
+  10. `aiDiplomacy` — treaties, rivalries, threat-assessed war declarations, peace feelers, independence moves. War decisions use the shared `aiThreatAssessment` score (borders, sea routes, relative armies, relations, rivalries, treaties, active wars, exhaustion), adjusted by difficulty diplomacy skill and caution.
 
 ## 3. Long-term goals
 
@@ -120,7 +122,9 @@ The eight starting realms cover expansionist, balanced, naval (two realms), defe
 
 ## 10. Tests and observed behaviour
 
-`tools/gstest.mjs` (223 passed, 0 failed) covers AI behaviour through:
+`tools/gstest.mjs` (311 passed, 0 failed in the refinement pass) covers AI behaviour through:
+
+- **Difficulty and explainability checks:** ordering of `GS_AI_DIFFICULTIES`, identical start resources across Easy and Expert, every AI realm has `lastPlan` with a valid difficulty and plan fields, threat scores are sorted, and a war raises threat and adds the `at_war` factor;
 
 - **12-year observer run** (sandbox, four-country): all realms AI-governed, no crash, AI actions present;
 - **15-year eight-realm observer run** (seed 2004, 96 provinces): no crash, at least five realms develop research and economies, realms remain recoverable with valid owners, AI wars do not run forever without peace attempts;
@@ -130,10 +134,10 @@ The eight starting realms cover expansionist, balanced, naval (two realms), defe
 
 ## 11. Known AI limits and ideas
 
-- Number of AI think cycles is fixed at every 12 days; major wars can feel slow to react compared with a human issuing orders daily.
+- Think intervals are 18/12/9/7 days by difficulty; major wars can still feel slow to react compared with a human issuing orders daily.
 - Peace offers are conservative (one province per war); this keeps realms alive and stable, but successful conquerors expand slowly.
-- Rich late-game economies still need more sinks (grand projects, larger fleets, gifts/subsidies, court splendour) to avoid gold hoarding.
-- No dedicated difficulty levels for Grand Strategy AI yet; Classic RTS difficulty/personality AI is separate and unchanged.
+- Rich late-game economies still need more sinks (grand projects, larger fleets, gifts/subsidies, court splendour) to avoid gold hoarding. The refinement pass adds market buying of missing stone/timber/tools, more concurrent works, larger armies and low taxes in long peace, but a 15-year observer seed still shows Italia with ~116k gold.
+- Four difficulty levels exist for Grand Strategy AI; they are competence-only by design and do not use bonuses. Classic RTS difficulty/personality AI is separate and unchanged.
 - No naval invasion planner equivalent to Classic RTS `ainaval.js`; sea crossings are used for army movement and fleets support them, but the AI does not plan multi-wave amphibious campaigns.
 - AI diplomacy uses numeric relations/trust plus explicit memory entries (type, weight, expiry) for broken treaties; it is not a full opinion ledger with per-province claims.
 - Long-run balance after the 64 → 96 province expansion has not yet been measured in a dedicated multi-seed Grand Strategy balance matrix.

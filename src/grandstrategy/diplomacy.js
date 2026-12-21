@@ -3,10 +3,10 @@ import { GS_COUNTRIES } from './data_countries.js';
 import { GS_RESOURCE_IDS, GS_RESOURCE_BY_ID, GS_RESOURCE_IDS as RES_IDS } from './data_world.js';
 import {
   getCountry, getProvince, countryProvinces, areAtWar, warBetween, getRelation, pairKey, getTreaty, hasTreaty, addHistory, notify,
-  clampNum, formatDate, dateKey,
+  clampNum, formatDate, dateKey, hashStr, addProvinceHistory,
 } from './state.js';
 import { canPayCost, payCost, marketPrice } from './economy.js';
-import { GS_AI_RISK } from './data_politics.js';
+import { GS_AI_RISK, GS_AI_DIFFICULTIES } from './data_politics.js';
 
 export const TREATY_TYPES = ['non_aggression', 'trade_agreement', 'alliance', 'defensive_pact', 'federation', 'military_access', 'royal_marriage', 'guarantee'];
 export const TREATY_NAMES = {
@@ -328,6 +328,7 @@ export function applyProvinceSale(state, buyerId, sellerId, pid, price) {
   if (buyer.treasury < ask) return { ok: false, reason: 'Not enough gold.' };
   buyer.treasury -= ask; seller.treasury += ask;
   p.owner = buyerId; p.controller = buyerId; p.occupiedSince = null; p.controlSince = state.dayCount;
+  addProvinceHistory(state, p, 'ownership', `${p.name} was sold by ${seller.name} to ${buyer.name} for ${ask} gold.`);
   setRelation(state, sellerId, buyerId, 8); setTrust(state, sellerId, buyerId, 5);
   changeReputation(state, seller, 1); changeReputation(state, buyer, 0.5);
   addFavor(state, buyerId, sellerId, 2);
@@ -553,6 +554,7 @@ export function applyPeace(state, war, proposer, accepter, terms = {}) {
       if (remaining.length) state.countries[oldOwner].capital = remaining.sort((a, b) => b.population - a.population)[0].id;
     }
     addHistory(state, { type: 'peace', countryId: proposer, text: `${p.name} was transferred from ${state.countries[oldOwner]?.name || oldOwner} to ${prop.name}.`, importance: 3 });
+    addProvinceHistory(state, p, 'peace', `${p.name} passed from ${state.countries[oldOwner]?.name || oldOwner} to ${prop.name} in a peace treaty.`);
   }
   if (valid.reparations > 0) {
     const paid = Math.min(acc.treasury, valid.reparations);
@@ -628,10 +630,64 @@ export function respondTreatyOffer(state, offerId, accept) {
   return { ...res, accepted: res.ok !== false };
 }
 
+// Threat assessment from the point of view of one realm: shared borders, sea routes, military balance, relations,
+// rivalries, wars and treaties. It powers AI war decisions and the Intelligence panel so both use the same logic.
+export function aiThreatAssessment(state, cid) {
+  const me = state.countries[cid];
+  if (!me) return { score: 0, level: 'low', threats: [], neighbours: 0 };
+  const ownStrength = militaryStrength(state, cid);
+  const allyPower = alliancePartners(state, cid).reduce((n, id) => n + militaryStrength(state, id), 0);
+  const total = ownStrength + allyPower * 0.5;
+  const threats = [];
+  for (const o of Object.values(state.countries)) {
+    if (o.id === cid || o.defeated) continue;
+    const land = shareBorder(state, cid, o.id);
+    const sea = !land && hasSeaRoute(state, cid, o.id);
+    if (!land && !sea) continue;
+    const rel = getRelation(state, cid, o.id);
+    const rival = areRivals(state, cid, o.id);
+    const war = areAtWar(state, cid, o.id);
+    const factors = [];
+    let score = 0;
+    if (land) { score += 18; factors.push('shared_border'); } else if (sea) { score += 6; factors.push('sea_route'); }
+    if (war) { score += 45; factors.push('at_war'); }
+    if (rival) { score += 14; factors.push('rival'); }
+    if (rel <= -25) { score += 12; factors.push('hostile'); } else if (rel >= 30) { score -= 10; factors.push('friendly'); }
+    if (hasTreaty(state, 'non_aggression', cid, o.id) || hasTreaty(state, 'alliance', cid, o.id) || hasTreaty(state, 'defensive_pact', cid, o.id) || hasTreaty(state, 'federation', cid, o.id) || hasTreaty(state, 'guarantee', cid, o.id)) { score -= 16; factors.push('treaty'); }
+    const otherStrength = militaryStrength(state, o.id);
+    const ratio = otherStrength / Math.max(1, total);
+    if (ratio > 1.4) { score += 22; factors.push('stronger_army'); } else if (ratio > 1) { score += 10; factors.push('larger_army'); } else if (ratio < 0.5) { score -= 8; factors.push('weaker_army'); }
+    if (['expansionist', 'opportunistic', 'militaristic', 'ambitious'].includes(o.personality)) { score += 6; factors.push('aggressive_ai'); }
+    if ((o.warExhaustion || 0) > 35) { score -= 8; factors.push('war_weary'); }
+    score = Math.round(clampNum(score, 0, 100));
+    const level = score >= 65 ? 'high' : score >= 38 ? 'elevated' : score >= 16 ? 'guarded' : 'low';
+    threats.push({ id: o.id, name: o.name, score, level, factors, landBorder: land, seaRoute: sea, relation: Math.round(rel), ratio: Math.round(ratio * 100) / 100 });
+  }
+  threats.sort((a, b) => b.score - a.score);
+  const top = threats[0] || null;
+  const score = top ? Math.round(Math.max(top.score, Math.min(100, threats.reduce((n, x) => n + x.score, 0) / 2))) : 0;
+  const level = score >= 65 ? 'high' : score >= 38 ? 'elevated' : score >= 16 ? 'guarded' : 'low';
+  return { score, level, threats: threats.slice(0, 4), neighbours: threats.length };
+}
+function hasSeaRoute(state, a, b) {
+  const w = state.world;
+  if (!w) return false;
+  const coastalIdx = (cid) => countryProvinces(state, cid).map(p => p.index).filter(i => w.provinces[i]?.coastal);
+  const seaIdx = new Set(coastalIdx(b));
+  for (const i of coastalIdx(a)) {
+    for (const ni of w.provinces[i]?.seaNeighbors || []) {
+      if (seaIdx.has(ni)) return true;
+      for (const nj of w.provinces[ni]?.seaNeighbors || []) if (seaIdx.has(nj)) return true;
+    }
+  }
+  return false;
+}
+
 // ------------------------------------------------------------------ AI diplomatic turn
 export function aiDiplomacy(state, c) {
   const others = Object.values(state.countries).filter(o => o.id !== c.id && !o.defeated);
   const goalIds = new Set(((c.ai && c.ai.goals) || []).map(g => g.id));
+  const diff = GS_AI_DIFFICULTIES[state.settings?.difficulty] || GS_AI_DIFFICULTIES.standard;
   // A vassal with strong liberty desire may break free when its overlord is weak or busy at war.
   const ovId = overlordOf(state, c.id);
   if (ovId && (c.libertyDesire || 0) >= 72) {
@@ -647,7 +703,8 @@ export function aiDiplomacy(state, c) {
   const cInWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
   // Wealthy realms sometimes buy a border province from a needy neighbour through peaceful negotiation.
   const buyerTypes = ['economic', 'expansionist', 'opportunistic', 'ambitious', 'balanced', 'militaristic'];
-  if (!cInWar && buyerTypes.includes(c.personality) && c.treasury > 520 && state.dayCount - (c.lastBuyDay || -999) > 720 && state.dayCount > 400) {
+  const skipBuy = diff.sloppiness > 0.2 && (hashStr(c.id + '|' + state.dayCount + '|buy', 29) % 100) < diff.sloppiness * 60;
+  if (!cInWar && !skipBuy && buyerTypes.includes(c.personality) && c.treasury > 520 && state.dayCount - (c.lastBuyDay || -999) > 720 && state.dayCount > 400) {
     const targets = others.filter(o => !areAtWar(state, c.id, o.id) && shareBorder(state, c.id, o.id) && getRelation(state, c.id, o.id) >= 15)
       .sort((a, b) => getRelation(state, c.id, b.id) - getRelation(state, c.id, a.id));
     for (const o of targets.slice(0, 2)) {
@@ -660,7 +717,7 @@ export function aiDiplomacy(state, c) {
     }
   }
   // Improve relations with neighbours and potential allies when gold allows.
-  if (c.treasury > 140 && state.dayCount - (c.lastDiplomacyDay || -999) > 45) {
+  if (c.treasury > 140 + Math.round((1 - diff.diplomacySkill) * 80) && state.dayCount - (c.lastDiplomacyDay || -999) > 45) {
     const sorted = others.filter(o => !areAtWar(state, c.id, o.id)).sort((a, b) => getRelation(state, c.id, b.id) - getRelation(state, c.id, a.id));
     const target = sorted[0];
     if (target && getRelation(state, c.id, target.id) < 70) {
@@ -668,8 +725,9 @@ export function aiDiplomacy(state, c) {
       if (res.ok) c.lastDiplomacyDay = state.dayCount;
     }
   }
-  // Propose treaties that fit the AI's position.
-  if (state.dayCount - (c.lastTreatyDay || -999) > 60) {
+  // Propose treaties that fit the AI's position. Sloppy AI realms skip some openings.
+  const skipTreaties = diff.sloppiness > 0.2 && (hashStr(c.id + '|' + state.dayCount + '|treaty', 23) % 100) < diff.sloppiness * 50;
+  if (!skipTreaties && state.dayCount - (c.lastTreatyDay || -999) > 60) {
     c.lastTreatyDay = state.dayCount;
     const inWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
     const sorted = others.filter(o => !areAtWar(state, c.id, o.id)).sort((a, b) => getRelation(state, c.id, b.id) - getRelation(state, c.id, a.id));
@@ -737,7 +795,7 @@ export function aiDiplomacy(state, c) {
       .filter(x => x.rel < 15 && x.defSide > 0)
       .map(x => {
         const baseRatio = (c.personality === 'opportunistic' || goalIds.has('exploit_weakness')) ? 1.25 : goalIds.has('expand') ? 1.3 : 1.45;
-        const required = baseRatio - risk * 0.35 + (x.rep > 62 ? 0.12 : 0) - (x.rep < 38 ? 0.1 : 0) + Math.min(0.2, x.favorsOwed * 0.025);
+        const required = baseRatio - risk * 0.35 + (x.rep > 62 ? 0.12 : 0) - (x.rep < 38 ? 0.1 : 0) + Math.min(0.2, x.favorsOwed * 0.025) + diff.warCaution - Math.max(0, diff.foresight - 0.5) * 0.08;
         return { ...x, required, margin: mySide / Math.max(1, x.defSide) - required };
       })
       .filter(x => mySide > x.defSide * x.required)

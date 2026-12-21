@@ -390,6 +390,29 @@ export function changeLaw(state, c, category, optionId, silent = false) {
   if (!silent) notify(state, c.id, 'info', `Law changed: ${opt.name}.`);
   return { ok: true, cost };
 }
+// Shared government reform helper used by both player commands and AI. It applies the same cost, cooldown and effects.
+export function reformGovernment(state, c, target, opts = {}) {
+  const gov = GS_GOVERNMENTS[target];
+  if (!gov) return { ok: false, reason: 'Unknown form of government.' };
+  if (!c) return { ok: false, reason: 'Unknown realm.' };
+  if (c.government === target) return { ok: false, reason: 'That is already the form of government.' };
+  if (c.lastGovChange != null && state.dayCount - c.lastGovChange < 365) return { ok: false, reason: 'A reform of government needs at least a year to settle.' };
+  const cost = { influence: 35, prestige: 10 };
+  if (!canPayCost(c, cost)) return { ok: false, reason: 'Not enough influence or prestige.' };
+  payCost(state, c, cost);
+  c.government = target; c.lastGovChange = state.dayCount;
+  c.stability = clampNum(c.stability - 6, 0, 100);
+  c.legitimacy = clampNum(c.legitimacy - 4, 0, 100);
+  if (['republic', 'constitutional_monarchy', 'oligarchy'].includes(target)) { if (c.estates?.merchants) c.estates.merchants.loyalty = clampNum(c.estates.merchants.loyalty + 8, 0, 100); if (c.estates?.nobility) c.estates.nobility.loyalty = clampNum(c.estates.nobility.loyalty - 6, 0, 100); }
+  if (target === 'theocracy' && c.estates?.clergy) c.estates.clergy.loyalty = clampNum(c.estates.clergy.loyalty + 12, 0, 100);
+  if (target === 'military_government' && c.estates?.military) c.estates.military.loyalty = clampNum(c.estates.military.loyalty + 12, 0, 100);
+  if (target === 'absolute_monarchy') { if (c.estates?.nobility) c.estates.nobility.loyalty = clampNum(c.estates.nobility.loyalty - 4, 0, 100); if (c.estates?.peasantry) c.estates.peasantry.loyalty = clampNum(c.estates.peasantry.loyalty - 4, 0, 100); }
+  if (['republic', 'constitutional_monarchy'].includes(target)) { if (c.estates?.burghers) c.estates.burghers.loyalty = clampNum(c.estates.burghers.loyalty + 8, 0, 100); if (c.estates?.officials) c.estates.officials.loyalty = clampNum(c.estates.officials.loyalty + 4, 0, 100); }
+  addHistory(state, { type: 'government', countryId: c.id, text: `${c.name} reformed its government into a ${gov.name}.`, importance: 3 });
+  if (!opts.silent) notify(state, c.id, 'info', `Government reformed: ${gov.name}.`);
+  return { ok: true, government: target, cost };
+}
+
 export function changePolicy(state, c, category, optionId) {
   const list = GS_POLICIES[category];
   if (!list) return { ok: false, reason: 'Unknown policy area.' };

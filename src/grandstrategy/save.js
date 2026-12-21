@@ -17,7 +17,7 @@ export function saveMeta(state) {
     playerId: state.playerId, observer: !!state.observer, country: player ? player.name : 'Observer',
     date: formatDate(state.date), dateKey: dateKey(state.date), year: state.date.year, dayCount: state.dayCount,
     seed: state.seed, savedAt: new Date().toISOString(), provinces: provs.length, treasury: player ? Math.round(player.treasury) : 0,
-    difficulty: 'Standard', camera: state.settings?.camera || null, mapMode: state.settings?.mapMode || 'political',
+    difficulty: state.settings?.difficulty || 'standard', camera: state.settings?.camera || null, mapMode: state.settings?.mapMode || 'political',
   };
 }
 

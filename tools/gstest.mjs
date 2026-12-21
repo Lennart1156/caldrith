@@ -1,21 +1,26 @@
 // Caldrith Grand Strategy test suite: world, economy, politics, diplomacy, military, AI, save/load, 3D modules and long simulations.
 // Run: node tools/gstest.mjs
 import { createGrandStrategy, GrandStrategyGame } from '../src/grandstrategy/game.js';
-import { createState, effectiveModifiers, countryProvinces, provinceOutput, pairKey, getRelation, formatDate, provinceWeather, seasonIndex, provinceClimate, climateZone, mapSnapshotAt, effectiveMapOwner, lineageEntry, RULER_ALIGNMENTS, GS_SCHEMA, GS_GAME_VERSION } from '../src/grandstrategy/state.js';
+import { createState, effectiveModifiers, countryProvinces, provinceOutput, pairKey, getRelation, formatDate, provinceWeather, seasonIndex, provinceClimate, climateZone, mapSnapshotAt, effectiveMapOwner, lineageEntry, RULER_ALIGNMENTS, GS_SCHEMA, GS_GAME_VERSION, addProvinceHistory, provinceWorkforce, normalizeDifficulty, GS_MONTH_KEYS } from '../src/grandstrategy/state.js';
+import { setLang, registerDict } from '../src/i18n.js';
+import deDict from '../src/lang/de.js';
+import plDict from '../src/lang/pl.js';
+registerDict('de', deDict); registerDict('pl', plDict);
 import { validateWorld, GRID_W, GRID_H, provinceAtCell } from '../src/grandstrategy/worldmap.js';
 import { GS_COUNTRIES, GS_PROVINCE_SEEDS } from '../src/grandstrategy/data_countries.js';
-import { GS_SCENARIOS, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID, GS_MAP_MODES, GS_BUILDINGS, GS_HELP_TOPICS, GS_TEMPLATES, GS_VICTORIES } from '../src/grandstrategy/data_world.js';
-import { GS_TECH_BY_ID, GS_GOVERNMENTS, GS_FOCUS_BY_ID, GS_EVENT_BY_ID, GS_ESTATE_KEYS, GS_TECHS, GS_FOCUSES, GS_EVENTS, GS_DOCTRINES, GS_DOCTRINE_KEYS, GS_ESTATES, GS_DECISIONS, GS_DECISION_BY_ID } from '../src/grandstrategy/data_politics.js';
-import { processMonth, processConstruction, buildingCostFor, marketPrice, getBudget, setBudgetPriority, updateEconomicCycle, cycleIncomeMultiplier, CYCLE_MULT, BUDGET_AREAS } from '../src/grandstrategy/economy.js';
+import { GS_SCENARIOS, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID, GS_MAP_MODES, GS_BUILDINGS, GS_HELP_TOPICS, GS_TEMPLATES, GS_VICTORIES, GS_ACHIEVEMENTS, GS_ACHIEVEMENT_BY_ID, GS_COUNTRY_DIFFICULTY, GS_TERRAINS } from '../src/grandstrategy/data_world.js';
+import { GS_TECH_BY_ID, GS_GOVERNMENTS, GS_FOCUS_BY_ID, GS_EVENT_BY_ID, GS_ESTATE_KEYS, GS_TECHS, GS_FOCUSES, GS_EVENTS, GS_DOCTRINES, GS_DOCTRINE_KEYS, GS_ESTATES, GS_DECISIONS, GS_DECISION_BY_ID, GS_AI_DIFFICULTIES, GS_AI_DIFFICULTY_IDS } from '../src/grandstrategy/data_politics.js';
+import { processMonth, processConstruction, buildingCostFor, marketPrice, getBudget, setBudgetPriority, updateEconomicCycle, cycleIncomeMultiplier, CYCLE_MULT, BUDGET_AREAS, developProvince } from '../src/grandstrategy/economy.js';
 import { initializeObjectives, processObjectives, objectiveProgress, objectivesSummary, economyStrengthOf } from '../src/grandstrategy/objectives.js';
-import { AI_PERSONALITIES, AI_PROFILES, AI_RISK_TOLERANCE, aiThink } from '../src/grandstrategy/ai.js';
-import { processResearchFocus, processPoliticsMonth, processRulerLifecycle, succeedRuler, applyEffects, eventCanTrigger, resolveEventChoice, decisionAvailable } from '../src/grandstrategy/politics.js';
-import { recomputeWarScore, updateWarScores, declareWar, validatePeaceTerms, evaluateTreaty, areRivals, getRivals, getMemories, worldTension, declareIndependence, setRival, addMemory, memoryPenalty, processDiplomacyMonth, TREATY_TYPES, aiDiplomacy, getReputation, changeReputation, addFavor, getFavor, favorBonus, provinceSalePrice, canSellProvince, evaluateProvincePurchase, applyProvinceSale, offerProvincePurchase, applyDiplomaticPressure, evaluatePressure, cancelTreaty } from '../src/grandstrategy/diplomacy.js';
+import { AI_PERSONALITIES, AI_PROFILES, AI_RISK_TOLERANCE, aiThink, aiExplain, aiDifficulty } from '../src/grandstrategy/ai.js';
+import { processResearchFocus, processPoliticsMonth, processRulerLifecycle, succeedRuler, applyEffects, eventCanTrigger, resolveEventChoice, decisionAvailable, reformGovernment } from '../src/grandstrategy/politics.js';
+import { recomputeWarScore, updateWarScores, declareWar, validatePeaceTerms, evaluateTreaty, areRivals, getRivals, getMemories, worldTension, declareIndependence, setRival, addMemory, memoryPenalty, processDiplomacyMonth, TREATY_TYPES, aiDiplomacy, getReputation, changeReputation, addFavor, getFavor, favorBonus, provinceSalePrice, canSellProvince, evaluateProvincePurchase, applyProvinceSale, offerProvincePurchase, applyDiplomaticPressure, evaluatePressure, cancelTreaty, aiThreatAssessment } from '../src/grandstrategy/diplomacy.js';
 import { processArmyUpkeepAndSupply, findArmyPath, canNavalInvade, findGeneral, orderArmyMove, stopArmy, setDoctrine, gainGeneralExperience, createFrontline, assignArmyToFrontline, deleteFrontline } from '../src/grandstrategy/military.js';
 import { advanceDay, simulateDays, checkVictory, initializeState, rebuildDerived } from '../src/grandstrategy/simulation.js';
 import { serializeState, deserializeState, migrateSave, saveToSlot, loadFromSlot, listSaves, deleteSlot } from '../src/grandstrategy/save.js';
 import { buildProvinceStyles, mapLegend } from '../src/grandstrategy/ui_map2d.js';
-import { renderPanel, PANELS } from '../src/grandstrategy/ui_panels.js';
+import { renderPanel, PANELS, renderStartScreen, UI_KEYS } from '../src/grandstrategy/ui_panels.js';
+import { countryDossier, clearDossierCache } from '../src/grandstrategy/dossier.js';
 import { buildTerrainMesh, buildWaterPlane, heightAtNorm, hexRgb } from '../src/renderer3d/terrain3d.js';
 import { OrbitCamera, CAMERA_LIMITS, VIEW_HYSTERESIS, VIEW_PRESETS, smoothstep01 } from '../src/renderer3d/camera.js';
 import { buildBorders, buildMarkers, buildProvinceHighlight, buildRoutes, buildLabels, getRiverNetwork, buildRiversAndLakes, buildRoads } from '../src/renderer3d/province3d.js';
@@ -89,7 +94,7 @@ section('Economy');
   check('resources are produced (timber, stone, iron)', c.resources.timber > 0 && c.resources.stone > 0 && c.resources.iron > 0);
   // construction costs and development
   const cap = s.provinces[c.capital]; const goldBefore = c.treasury; const timberBefore = c.resources.timber;
-  const def = GS_BUILDING_BY_ID.farm; const cost = buildingCostFor(s, c, def);
+  const def = GS_BUILDING_BY_ID.farm; const cost = buildingCostFor(s, c, def, cap);
   const res = cmd(g, { type: 'build', provinceId: cap.id, buildingId: 'farm' });
   check('player can fund a construction project', res.ok && c.construction.length === 1, res.reason || '');
   check('construction cost is deducted immediately', near(c.treasury, goldBefore - cost.gold, 0.02) && near(c.resources.timber, timberBefore - cost.timber, 0.02));
@@ -926,10 +931,118 @@ section('Save, load, shared state and 3D modules');
   check('colourblind palette produces a distinct political style set', JSON.stringify(buildProvinceStyles(s3d, 'political', 'iberia', true)) !== JSON.stringify(buildProvinceStyles(s3d, 'political', 'iberia', false)));
   // UI panel rendering smoke test (pure HTML strings, no DOM)
   const ctx = { game: null, state: s3d, ui: { panel: 'overview', viewCountry: 'iberia', selProvince: countryProvinces(s3d, 'iberia')[0].id, selArmy: null, mapMode: 'political', statCat: 'population', chartCat: 'population', histFilter: '', histType: 'all', histCountry: 'all' }, lang: 'en', langs: [] };
+  try { if (!renderPanel(ctx, 'achievements')) panelFails++; } catch { panelFails++; }
   let panelFails = 0;
   for (const p of PANELS) { try { const html = renderPanel(ctx, p.id); if (!html || html.length < 40) panelFails++; } catch { panelFails++; } }
   try { if (!renderPanel(ctx, 'province')) panelFails++; } catch { panelFails++; }
-  check('all 20 navigation panels and the province panel render', PANELS.length === 20 && panelFails === 0, 'panelFails=' + panelFails);
+  check('all 21 navigation panels and the province panel render', PANELS.length === 21 && panelFails === 0, 'panelFails=' + panelFails);
+}
+
+// =================================================================== 14. COUNTRY IDENTITIES, DIFFICULTY, DOSSIER, PROVINCE HISTORY
+section('Country identities, difficulty, dossiers and province history');
+{
+  const ids = GS_COUNTRIES.map(c => c.id);
+  const st0 = createState({ scenarioId: 'fractured_kingdoms', seed: 1066, playerId: 'iberia' });
+  const sums = ids.map(id => countryProvinces(st0, id).reduce((n, p) => n + p.population, 0));
+  check('eight countries have unique identity traits and full profiles', GS_COUNTRIES.length === 8 && new Set(GS_COUNTRIES.map(c => c.traits[0])).size === 8 && GS_COUNTRIES.every(c => c.traits.length === 3 && c.region && c.advantage && c.drawback && c.interest && c.start && c.start.objectives && c.start.objectives.length === 3));
+  check('starting conditions differ across countries', new Set(ids.map(id => st0.countries[id].treasury)).size >= 6 && new Set(sums).size >= 6 && new Set(GS_COUNTRIES.map(c => c.government)).size >= 5 && new Set(GS_COUNTRIES.map(c => c.personality)).size === 8);
+  check('every country has a difficulty rating and name', GS_COUNTRIES.every(c => GS_COUNTRY_DIFFICULTY[c.difficulty] && GS_COUNTRY_DIFFICULTY[c.difficulty].name && GS_COUNTRY_DIFFICULTY[c.difficulty].desc));
+  check('AI difficulty profiles change competence settings only', GS_AI_DIFFICULTY_IDS.length === 4 && GS_AI_DIFFICULTIES.easy.thinkEvery > GS_AI_DIFFICULTIES.standard.thinkEvery && GS_AI_DIFFICULTIES.standard.thinkEvery > GS_AI_DIFFICULTIES.hard.thinkEvery && GS_AI_DIFFICULTIES.hard.thinkEvery > GS_AI_DIFFICULTIES.expert.thinkEvery && GS_AI_DIFFICULTIES.easy.sloppiness > GS_AI_DIFFICULTIES.expert.sloppiness && GS_AI_DIFFICULTIES.easy.warCaution > GS_AI_DIFFICULTIES.expert.warCaution && GS_AI_DIFFICULTIES.easy.reserveBuffer < GS_AI_DIFFICULTIES.expert.reserveBuffer);
+  // difficulty must never alter starting resources
+  const sEasy = createState({ scenarioId: 'fractured_kingdoms', seed: 1066, playerId: 'iberia', difficulty: 'easy' });
+  const sExpert = createState({ scenarioId: 'fractured_kingdoms', seed: 1066, playerId: 'iberia', difficulty: 'expert' });
+  check('difficulty applies no resource or treasury bonuses to AI realms', normalizeDifficulty('unknown') === 'standard' && sEasy.settings.difficulty === 'easy' && sExpert.settings.difficulty === 'expert' && sEasy.countries.iberia.treasury === sExpert.countries.iberia.treasury && sEasy.countries.francia.treasury === sExpert.countries.francia.treasury && sEasy.countries.francia.resources.food === sExpert.countries.francia.resources.food && aiDifficulty(sEasy).thinkEvery === GS_AI_DIFFICULTIES.easy.thinkEvery && aiDifficulty(sExpert).thinkEvery === GS_AI_DIFFICULTIES.expert.thinkEvery);
+  // scenario bonus and flat treasury shift
+  const sandI = createState({ scenarioId: 'sandbox', seed: 1066, playerId: 'iberia', difficulty: 'standard' });
+  const sandF = createState({ scenarioId: 'sandbox', seed: 1066, playerId: 'francia', difficulty: 'standard' });
+  const sandObs = createState({ scenarioId: 'sandbox', seed: 1066, playerId: null, observer: true, difficulty: 'standard' });
+  const iberiaDef = GS_COUNTRIES.find(c => c.id === 'iberia'), franciaDef = GS_COUNTRIES.find(c => c.id === 'francia'), britDef = GS_COUNTRIES.find(c => c.id === 'britannia');
+  const sandBonus = GS_SCENARIOS.find(x => x.id === 'sandbox');
+  const flat = (Number(sandBonus.playerTreasury) || 260) - 260;
+  check('scenario treasury shift applies equally and the player bonus applies only to the human realm', sandI.countries.iberia.treasury === iberiaDef.start.treasury + flat + 150 && sandF.countries.francia.treasury === franciaDef.start.treasury + flat + 150 && sandI.countries.britannia.treasury === britDef.start.treasury + flat && sandObs.countries.iberia.treasury === iberiaDef.start.treasury + flat, `I=${sandI.countries.iberia.treasury} F=${sandF.countries.francia.treasury} B=${sandI.countries.britannia.treasury} O=${sandObs.countries.iberia.treasury}`);
+  const rival = createState({ scenarioId: 'rival_crowns', seed: 1066, playerId: 'iberia', difficulty: 'standard' });
+  check('non-one-off scenario bonuses become real player modifiers', near(rival.countries.iberia.scenarioMods.armyAtk || 0, 0.05, 0.0001) && !rival.countries.francia.scenarioMods.armyAtk);
+  // dossier uses real preview state
+  clearDossierCache();
+  const dos = countryDossier('fractured_kingdoms', 'iberia', 1066, 'standard');
+  const prev = createState({ scenarioId: 'fractured_kingdoms', seed: 1066, playerId: 'iberia', difficulty: 'standard' });
+  const prevPop = countryProvinces(prev, 'iberia').reduce((n, p) => n + p.population, 0);
+  const allDossiers = ids.map(id => countryDossier('fractured_kingdoms', id, 1066, 'standard'));
+  check('country dossier reports real preview population, treasury and army', dos && dos.population === prevPop && dos.resources.treasury === Math.round(prev.countries.iberia.treasury) && dos.military.regiments > 0 && dos.economy.strength > 0 && dos.capitalName === 'Toledo' && dos.neighbours.length >= 1 && dos.geography.provinces >= 1 && dos.objectives.length === 3, JSON.stringify({ pop: dos?.population, prevPop, treas: dos?.resources.treasury }));
+  check('all eight realms produce a complete dossier with traits, geography and neighbours', allDossiers.every(d => d && d.traits.length === 3 && d.advantage && d.drawback && d.interest && d.neighbours.length >= 1 && d.geography.avgDevelopment > 0 && d.conditions.stability >= 0 && d.conditions.legitimacy >= 0 && !!d.difficulty.name));
+  check('dossier cache returns the same object for the same inputs', countryDossier('fractured_kingdoms', 'iberia', 1066, 'standard') === dos && countryDossier('fractured_kingdoms', 'iberia', 1066, 'expert') !== dos);
+  // start screen
+  const startHtml = renderStartScreen(null, { startScenario: 'fractured_kingdoms', startCountry: 'iberia', startSeed: 1066, startDifficulty: 'expert' });
+  check('start screen shows dossier, difficulty picker, resources and neighbours', startHtml.includes('data-gs-act="start-difficulty"') && (startHtml.match(/data-gs-act="start-difficulty"/g) || []).length === 4 && startHtml.includes('Toledo') && !startHtml.includes('iberia_toledo') && startHtml.includes('Reconquest Spirit') && startHtml.includes('data-gs-act="start-country" data-id="francia"') && startHtml.includes('National objectives'));
+  check('start screen explains competence-only difficulty and drops the false translation claim', startHtml.includes('It never gives them extra gold, troops or combat strength.') && !startHtml.includes('Every visible text uses the translation system.'));
+  // runtime date localisation
+  const dObj = { day: 15, month: 3, year: 1066 };
+  setLang('de'); const deDate = formatDate(dObj);
+  setLang('pl'); const plDate = formatDate(dObj);
+  setLang('en'); const enDate = formatDate(dObj);
+  check('runtime dates use the active language', deDate.includes('März') && plDate.includes('Marzec') && enDate.includes('March') && GS_MONTH_KEYS.length === 12, `${deDate} | ${plDate} | ${enDate}`);
+  // AI explainability and threat assessment
+  const gAI = newGame({ seed: 1099, difficulty: 'hard' });
+  aiThink(gAI.state, gAI.state.countries.francia);
+  const plan = gAI.state.countries.francia.ai.lastPlan;
+  check('AI stores an explainable plan after thinking', plan && plan.difficultyId === 'hard' && plan.difficultyName === 'Hard' && Array.isArray(plan.goals) && plan.goals.length > 0 && plan.budget && typeof plan.budget.army === 'number' && typeof plan.threat.score === 'number' && plan.threat.level && plan.treasury >= 0);
+  const sT = newGame({ seed: 1068 }).state;
+  const ta0 = aiThreatAssessment(sT, 'iberia');
+  const taTarget = ta0.threats[0];
+  check('threat assessment produces sorted, explained neighbour scores', ta0.threats.length > 0 && ta0.threats.every((x, i, arr) => x.score >= 0 && x.score <= 100 && x.factors.length > 0 && (i === 0 || arr[i - 1].score >= x.score)) && ta0.score >= 0 && ta0.score <= 100 && !!taTarget);
+  if (taTarget) {
+    declareWar(sT, 'iberia', taTarget.id);
+    const taAfter = aiThreatAssessment(sT, 'iberia').threats.find(x => x.id === taTarget.id);
+    check('war raises the threat score and adds the at-war factor', taAfter && taAfter.score > taTarget.score && taAfter.factors.includes('at_war'), `${taTarget.score} -> ${taAfter?.score}`);
+  }
+  // government reform helper
+  const gGov = newGame({ seed: 1092 }); const cGov = gGov.state.countries.iberia;
+  cGov.influence = 100; cGov.prestige = 80; const oldGov = cGov.government; const newGov = Object.keys(GS_GOVERNMENTS).find(k => k !== oldGov);
+  const ref1 = reformGovernment(gGov.state, cGov, newGov);
+  const ref2 = reformGovernment(gGov.state, cGov, oldGov);
+  check('government reform costs influence and prestige and respects its cooldown', ref1.ok && cGov.government === newGov && near(cGov.influence, 65, 0.01) && near(cGov.prestige, 70, 0.01) && !ref2.ok && cGov.government === newGov);
+  // province history, workforce, terrain and sawmills
+  const gH = newGame({ seed: 1077 }); const sH = gH.state; const cH = sH.countries.iberia; const pH = sH.provinces[cH.capital];
+  check('provinces begin with a dated local history entry', Array.isArray(pH.history) && pH.history.length >= 1 && !!pH.history[0].date && !!pH.history[0].type);
+  const nHist = pH.history.length;
+  addProvinceHistory(sH, pH, 'founding', 'Test entry');
+  check('addProvinceHistory stores a dated event', pH.history.length === nHist + 1 && pH.history[pH.history.length - 1].type === 'founding' && pH.history[pH.history.length - 1].date === formatDate(sH.date));
+  cH.treasury = 800; cH.resources.stone = 300; cH.resources.timber = 400; cH.resources.tools = 100;
+  const devBefore = pH.development;
+  const devRes = developProvince(sH, cH, pH);
+  check('developing a province raises development and records local history', devRes.ok && pH.development === devBefore + 1 && pH.history[pH.history.length - 1].type === 'development');
+  const lumberRes = gH.dispatchCommand('iberia', { type: 'build', provinceId: pH.id, buildingId: 'lumber' });
+  gH.simulateDays(80);
+  check('sawmills exist as a real building and completion adds province history', !!GS_BUILDING_BY_ID.lumber && GS_BUILDING_BY_ID.lumber.maxLevel >= 1 && lumberRes.ok && pH.history.some(h => h.type === 'building' && /Sawmills/.test(h.text)), `res=${lumberRes.ok} history=${pH.history.map(h => h.type).join(',')}`);
+  const wf = provinceWorkforce(pH);
+  check('province workforce splits population into urban, rural and employed people', wf.workforce > 0 && wf.employed > 0 && wf.employed <= wf.workforce && wf.urban + wf.rural === Math.round(pH.population) && wf.education >= 0 && wf.education <= 100, JSON.stringify(wf));
+  // timber and terrain
+  const forestDef = GS_PROVINCE_SEEDS.find(d => d.terrain === 'forest' && d.resource === 'timber') || GS_PROVINCE_SEEDS.find(d => d.terrain === 'forest');
+  const grainDef = GS_PROVINCE_SEEDS.find(d => d.resource === 'grain' && d.terrain !== 'forest' && d.terrain !== 'mountains') || GS_PROVINCE_SEEDS.find(d => d.resource === 'grain');
+  const baseTest = { ...pH, owner: 'iberia', population: 50000, development: 3, stability: 70, agriculture: 1.5, economy: 1, infrastructure: 1, localMods: {}, populationDensity: 1, unemployment: 0.06, literacy: 0.2 };
+  const tForest = provinceOutput(sH, { ...baseTest, id: forestDef.id, terrain: forestDef.terrain, resource: forestDef.resource, buildings: { road: 1 } });
+  const tGrain = provinceOutput(sH, { ...baseTest, id: grainDef.id, terrain: grainDef.terrain, resource: grainDef.resource, buildings: { road: 1 } });
+  check('forest and timber provinces outproduce grain country in timber while plains grow more food', tForest.timber > tGrain.timber * 1.5 && tGrain.food > tForest.food, `timber F=${tForest.timber.toFixed(2)} G=${tGrain.timber.toFixed(2)} food F=${tForest.food.toFixed(1)} G=${tGrain.food.toFixed(1)}`);
+  const tSaw = provinceOutput(sH, { ...baseTest, id: forestDef.id, terrain: forestDef.terrain, resource: forestDef.resource, buildings: { road: 1, lumber: 1 } });
+  check('sawmills raise local timber output', tSaw.timber > tForest.timber, `${tForest.timber} -> ${tSaw.timber}`);
+  const farmDef = GS_BUILDING_BY_ID.farm;
+  const costPlain = buildingCostFor(sH, cH, farmDef, { terrain: 'plains' });
+  const costMount = buildingCostFor(sH, cH, farmDef, { terrain: 'mountains' });
+  check('terrain changes construction cost', costMount.gold > costPlain.gold && costMount.timber > costPlain.timber && near(GS_TERRAINS.mountains.build, 1.3, 0.001), `${JSON.stringify(costPlain)} vs ${JSON.stringify(costMount)}`);
+  // achievements and panel
+  const gAch = newGame({ seed: 1095 }); const sAch = gAch.state; const cAch = sAch.countries.iberia;
+  cAch.objectives.forEach(o => { o.done = true; });
+  checkVictory(sAch);
+  check('national objectives unlock an achievement with a recorded date', Array.isArray(cAch.achievements) && cAch.achievements.includes('national_objectives') && !!cAch.achievementDates.national_objectives, JSON.stringify(cAch.achievements));
+  const ctxAch = { game: null, state: sAch, ui: { panel: 'achievements', viewCountry: 'iberia', selProvince: null, selArmy: null, mapMode: 'political', statCat: 'population', chartCat: 'population', histFilter: '', histType: 'all', histCountry: 'all' }, lang: 'en', langs: [] };
+  const achHtml = renderPanel(ctxAch, 'achievements');
+  check('achievements panel lists all achievements and the unlocked date', GS_ACHIEVEMENTS.length >= 9 && achHtml.includes(GS_ACHIEVEMENT_BY_ID.national_objectives.name) && achHtml.includes('Unlocked') && achHtml.includes(cAch.achievementDates.national_objectives) && achHtml.includes(GS_ACHIEVEMENT_BY_ID.endurance.name));
+  // save metadata stores real difficulty
+  const gDiffSave = newGame({ seed: 1094, difficulty: 'hard' }); const memDiff = new MemStorage();
+  const savedDiff = saveToSlot(memDiff, 1, gDiffSave.state);
+  const loadedDiff = loadFromSlot(memDiff, 1);
+  check('saves store the real difficulty and restore it on load', savedDiff.ok && savedDiff.meta.difficulty === 'hard' && loadedDiff.ok && loadedDiff.state.settings.difficulty === 'hard');
+  check('difficulty, achievement and month data are complete and translated', GS_AI_DIFFICULTY_IDS.length === 4 && GS_AI_DIFFICULTY_IDS.every(id => !!(GS_AI_DIFFICULTIES[id].name && GS_AI_DIFFICULTIES[id].desc)) && GS_ACHIEVEMENTS.every(a => !!(a.name && a.desc)) && GS_MONTH_KEYS.length === 12 && deDict['January'] && plDict['January'] && Array.isArray(UI_KEYS.extra));
 }
 
 // =================================================================== SUMMARY
