@@ -905,6 +905,7 @@ export function declareWar(state, aggressor, target, opts = {}) {
     occupiedA: [], occupiedD: [], ended: false, endDate: null, peaceTerms: null, history: [],
   };
   state.wars.push(war);
+  revealSecretTreaties(state, aggressor, target);
   a.lastWarStartDay = state.dayCount; b.lastWarStartDay = state.dayCount;
   addHistory(state, { type: 'war', countryId: aggressor, text: `${a.name} declared war on ${b.name}: ${war.reason}.`, importance: 3, key: 'history.warDeclared', vars: { a: a.name, b: b.name, reason: war.reason } });
   notify(state, target, 'warn', `${a.name} declared war on you!`, { key: 'notify.warOnYou', vars: { a: a.name } });
@@ -1188,6 +1189,7 @@ function hasSeaRoute(state, a, b) {
 // ------------------------------------------------------------------ AI diplomatic turn
 export function aiDiplomacy(state, c) {
   const others = Object.values(state.countries).filter(o => o.id !== c.id && !o.defeated);
+  aiDiplomacyAdvanced(state, c);
   const goalIds = new Set(((c.ai && c.ai.goals) || []).map(g => g.id));
   const diff = GS_AI_DIFFICULTIES[state.settings?.difficulty] || GS_AI_DIFFICULTIES.standard;
   // A vassal with strong liberty desire may break free when its overlord is weak or busy at war.
@@ -1237,7 +1239,7 @@ export function aiDiplomacy(state, c) {
       const rel = getRelation(state, c.id, o.id);
       const candidates = [];
       if (rel >= 5 && !hasTreaty(state, 'trade_agreement', c.id, o.id) && (c.personality === 'economic' || c.personality === 'naval' || rel > 30)) candidates.push('trade_agreement');
-      if (rel >= 15 && !hasTreaty(state, 'non_aggression', c.id, o.id) && (inWar || c.personality === 'defensive' || c.personality === 'traditionalist')) candidates.push('non_aggression');
+      if (rel >= 18 && !areRivals(state, c.id, o.id) && !hasTreaty(state, 'non_aggression', c.id, o.id) && (c.personality === 'defensive' || c.personality === 'traditionalist')) candidates.push('non_aggression');
       if (rel >= 32 && !hasTreaty(state, 'royal_marriage', c.id, o.id) && c.personality !== 'isolationist') candidates.push('royal_marriage');
       const trust = state.diplomacy.trust[pairKey(c.id, o.id)] || 50;
       const friendly = !areRivals(state, c.id, o.id) && c.personality !== 'isolationist' && o.personality !== 'isolationist';
@@ -1345,7 +1347,10 @@ export function aiDiplomacy(state, c) {
       .filter(x => x.rel < 15 && x.defSide > 0)
       .map(x => {
         const baseRatio = (c.personality === 'opportunistic' || goalIds.has('exploit_weakness')) ? 1.25 : goalIds.has('expand') ? 1.3 : 1.45;
-        const required = baseRatio - risk * 0.35 + (x.rep > 62 ? 0.12 : 0) - (x.rep < 38 ? 0.1 : 0) + Math.min(0.2, x.favorsOwed * 0.025) + diff.warCaution - Math.max(0, diff.foresight - 0.5) * 0.08;
+        // A neighbour in crisis, under a regent or worn down by war is a tempting target; weakness lowers the bar.
+        const weakness = ((x.o.stability ?? 55) < 50 || (x.o.warExhaustion || 0) > 25 || !!x.o.regency || (x.o.crisis?.pressure || 0) >= 40) ? 0.14 : 0;
+        const revenge = (c.lastWarLostDay != null && state.dayCount - c.lastWarLostDay < 3650 && x.rel < -30) ? 0.08 : 0;
+        const required = baseRatio - risk * 0.35 + (x.rep > 62 ? 0.12 : 0) - (x.rep < 38 ? 0.1 : 0) + Math.min(0.2, x.favorsOwed * 0.025) + diff.warCaution - Math.max(0, diff.foresight - 0.5) * 0.08 - weakness - revenge;
         return { ...x, required, margin: mySide / Math.max(1, x.defSide) - required };
       })
       .filter(x => mySide > x.defSide * x.required)
@@ -1373,9 +1378,19 @@ export function aiDiplomacy(state, c) {
       const offered = occupiedByEnemy.find(pid => state.provinces[pid] && !state.provinces[pid].capital) || occupiedByEnemy[0];
       terms = { transfer: [offered], reparations: 0 }; proposer = enemy.id; accepter = c.id;
     } else if (margin > 5 && occupiedByMe.length) {
-      // I am winning: demand one occupied province from the enemy.
-      const demand = occupiedByMe.find(pid => state.provinces[pid] && !state.provinces[pid].capital) || occupiedByMe[0];
-      terms = { transfer: [demand], reparations: 0 }; proposer = c.id; accepter = enemy.id;
+      // I am winning: demand several occupied provinces when the victory is clear, plus reparations from a rich enemy.
+      const sorted = occupiedByMe.filter(pid => state.provinces[pid]).sort((a, b) => (Number(state.provinces[a].capital) - Number(state.provinces[b].capital)) || provinceSwapValue(state, b) - provinceSwapValue(state, a));
+      const want = margin > 14 ? 3 : margin > 9 ? 2 : 1;
+      let demand = sorted.filter(pid => !state.provinces[pid].capital).slice(0, want);
+      if (!demand.length) demand = [sorted[0]];
+      const rep = margin > 8 && enemy.treasury > 90 ? Math.min(150, Math.round(enemy.treasury * 0.2 / 10) * 10) : 0;
+      terms = { transfer: demand, reparations: rep }; proposer = c.id; accepter = enemy.id;
+      // A rival that is still strong refuses harsh terms; step the demand down to what it will sign.
+      if (!evaluatePeace(state, war, proposer, accepter, terms).accept) {
+        const adjusted = aiPeaceTerms(state, war, proposer, accepter, terms);
+        if (!adjusted) continue;
+        terms = adjusted;
+      }
     } else if (margin < -3 || c.warExhaustion > 45 || (warDays > 720 && margin < 4) || (warDays > 1080)) {
       terms = { transfer: [], reparations: 0 }; proposer = enemy.id, accepter = c.id;
       if (margin > 2) { proposer = c.id; accepter = enemy.id; }
@@ -1400,8 +1415,116 @@ export function aiDiplomacy(state, c) {
   }
 }
 
+// 1.8.0 AI diplomacy: strategic alliance reviews, secret pacts, war calls, sanctions, ultimatums and peace congresses.
+function aiDiplomacyAdvanced(state, c) {
+  if (!c || c.defeated) return;
+  const others = Object.values(state.countries).filter(o => o.id !== c.id && !o.defeated);
+  const isWar = areAtWarAny(state, c.id);
+  // Treaty review: pacts with hostile or rival courts are cancelled once they no longer serve the realm.
+  if (state.dayCount - (c.lastPactReviewDay || -999) > 240) {
+    c.lastPactReviewDay = state.dayCount;
+    for (const tr of (state.diplomacy.treaties || []).slice()) {
+      if (tr.a !== c.id && tr.b !== c.id) continue;
+      if (tr.secret || tr.harness) continue;
+      const otherId = tr.a === c.id ? tr.b : tr.a;
+      if (!state.countries[otherId] || state.countries[otherId].defeated) continue;
+      const rel = getRelation(state, c.id, otherId);
+      const rival = areRivals(state, c.id, otherId);
+      const hostile = rel <= -30 || rival;
+      if (!hostile) continue;
+      const light = ['non_aggression', 'trade_agreement', 'military_access', 'strategic_partnership', 'trade_company', 'infrastructure_pact'].includes(tr.type);
+      const heavy = ['alliance', 'defensive_pact', 'federation'].includes(tr.type) && rel <= -50;
+      if (!light && !heavy) continue;
+      if (c.personality === 'defensive' || c.personality === 'isolationist') continue;
+      cancelTreaty(state, c.id, otherId, tr.type);
+    }
+  }
+  // Dissolve a strategic alliance that has gone cold or hostile.
+  if (state.dayCount - (c.lastAllianceReviewDay || -999) > 540) {
+    for (const t of (state.diplomacy.treaties || []).slice()) {
+      if (!['alliance', 'defensive_pact', 'federation'].includes(t.type)) continue;
+      if (t.a !== c.id && t.b !== c.id) continue;
+      const otherId = t.a === c.id ? t.b : t.a;
+      const other = state.countries[otherId];
+      if (!other || other.defeated || other.isRebel || areAtWar(state, c.id, otherId)) continue;
+      const rel = getRelation(state, c.id, otherId), trust = state.diplomacy.trust[pairKey(c.id, otherId)] || 50;
+      if ((rel < -5 && trust < 42) || (t.secret && isWar && rel < 10)) {
+        c.lastAllianceReviewDay = state.dayCount;
+        cancelTreaty(state, c.id, otherId, t.type);
+        break;
+      }
+    }
+  }
+  if (c.civilWar) return;
+  // Secret treaties with a friendly court that is not yet an open ally.
+  if (state.dayCount - (c.lastSecretTreatyDay || -999) > 500 && !isWar && c.treasury > 90 && ['diplomatic', 'opportunistic', 'economic', 'traditionalist', 'defensive'].includes(c.personality)) {
+    const cands = others.filter(o => o.personality !== 'isolationist' && !areAtWar(state, c.id, o.id) && !areRivals(state, c.id, o.id))
+      .filter(o => !(state.diplomacy.treaties || []).some(t => !t.secret && t.type === 'alliance' && ((t.a === c.id && t.b === o.id) || (t.b === c.id && t.a === o.id))))
+      .filter(o => (state.diplomacy.trust[pairKey(c.id, o.id)] || 50) >= 46 && getRelation(state, c.id, o.id) >= 20)
+      .sort((a, b) => militaryStrength(state, b.id) - militaryStrength(state, a.id));
+    for (const o of cands.slice(0, 2)) {
+      let signed = false;
+      for (const type of ['defensive_pact', 'military_access', 'non_aggression']) {
+        if ((state.diplomacy.treaties || []).some(t => t.type === type && ((t.a === c.id && t.b === o.id) || (t.b === c.id && t.a === o.id)))) continue;
+        const res = signSecretTreaty(state, c.id, o.id, type, true);
+        if (res.ok) { c.lastSecretTreatyDay = state.dayCount; signed = true; break; }
+      }
+      if (signed) break;
+    }
+  }
+  // Call allies, defensive partners and vassals into an ongoing war.
+  if (isWar && state.dayCount - (c.lastWarCallDay || -999) > 90 && c.influence >= 5) {
+    for (const war of state.wars.filter(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)))) {
+      const foeId = (war.attackers.includes(c.id) ? war.defenders : war.attackers)[0];
+      if (!foeId) continue;
+      const partners = [...new Set([...alliancePartners(state, c.id), ...vassalsOf(state, c.id)])].filter(id => id !== state.playerId && !war.attackers.includes(id) && !war.defenders.includes(id));
+      let called = false;
+      for (const pid of partners.slice(0, 3)) {
+        if (!evaluateWarCall(state, c.id, pid, foeId).accept) continue;
+        const res = inviteToWar(state, c.id, pid, foeId, true);
+        if (res.ok) { called = true; break; }
+      }
+      if (called) { c.lastWarCallDay = state.dayCount; break; }
+    }
+  }
+  // Sanctions against rivals and hostile realms.
+  if (state.dayCount - (c.lastSanctionDay || -999) > 420 && c.influence >= 16 && c.personality !== 'isolationist' && state.dayCount > 180) {
+    const targets = others.filter(o => !areAtWar(state, c.id, o.id) && !hasSanctionBetween(state, c.id, o.id) && (areRivals(state, c.id, o.id) || getRelation(state, c.id, o.id) <= -18))
+      .sort((a, b) => getRelation(state, c.id, a.id) - getRelation(state, c.id, b.id));
+    if (targets.length) { imposeSanctions(state, c.id, targets[0].id, true); c.lastSanctionDay = state.dayCount; }
+  }
+  // Ultimatums from stronger aggressive courts.
+  if (state.dayCount - (c.lastUltimatumSentDay || -999) > 540 && state.dayCount > 300 && !isWar && c.influence >= 14 && ['expansionist', 'militaristic', 'opportunistic', 'ambitious'].includes(c.personality) && c.stability > 45 && (c.warExhaustion || 0) < 20) {
+    const neigh = others.filter(o => !areAtWar(state, c.id, o.id) && getRelation(state, c.id, o.id) < 12)
+      .filter(o => !['alliance', 'federation', 'defensive_pact', 'guarantee', 'non_aggression'].some(t => hasTreaty(state, t, c.id, o.id)))
+      .filter(o => shareBorder(state, c.id, o.id));
+    for (const o of neigh.slice(0, 3)) {
+      const provs = countryProvinces(state, o.id).filter(p => !p.capital && p.controller === o.id).filter(p => {
+        const pg = state.world?.provinces?.find(x => x.id === p.id); if (!pg) return false;
+        return countryProvinces(state, c.id).some(q => { const g = state.world?.provinces?.find(x => x.id === q.id); return g && (g.neighbors || []).some(ni => state.world.provinces[ni]?.id === p.id); });
+      });
+      if (!provs.length) continue;
+      if (evaluateUltimatum(state, c.id, o.id, { type: 'province', provinceId: provs[0].id }).accept) {
+        const res = sendUltimatum(state, c.id, o.id, { type: 'province', provinceId: provs[0].id }, true);
+        if (res.ok) { c.lastUltimatumSentDay = state.dayCount; break; }
+      } else if (o.treasury >= 40 && evaluateUltimatum(state, c.id, o.id, { type: 'gold', gold: 60 }).accept) {
+        const res = sendUltimatum(state, c.id, o.id, { type: 'gold', gold: Math.min(120, Math.round(o.treasury * 0.3)) }, true);
+        if (res.ok) { c.lastUltimatumSentDay = state.dayCount; break; }
+      }
+    }
+  }
+  // Respected neutral courts convene multi-party peace congresses when wars rage.
+  if (state.dayCount - (c.lastCongressHostDay || -999) > 800 && !isWar && c.treasury > 380 && c.influence >= 20 && ['diplomatic', 'balanced', 'traditionalist', 'economic'].includes(c.personality)) {
+    const foreignWars = state.wars.filter(w => !w.ended && !w.civil && !w.attackers.includes(c.id) && !w.defenders.includes(c.id));
+    if (foreignWars.length >= 1 && state.dayCount - (state.diplomacy.lastCongressDay ?? -999) >= 365) {
+      openPeaceCongress(state, c.id, true);
+      c.lastCongressHostDay = state.dayCount;
+    }
+  }
+}
+
 // True when two realms share a land border (used for AI war and purchase decisions).
-function shareBorder(state, a, b) {
+export function shareBorder(state, a, b) {
   for (const p of countryProvinces(state, a)) {
     const geo = state.world?.provinces?.find(g => g.id === p.id);
     if (!geo) continue;
@@ -1414,8 +1537,383 @@ function shareBorder(state, a, b) {
   return false;
 }
 
+// ------------------------------------------------------------------ 1.8.0: secret treaties, war calls, ultimatums, sanctions and peace congresses
+// Secret treaties are stored like normal treaties but stay hidden from third realms until exposed by spies or revealed by war.
+export const SECRET_TREATY_TYPES = ['non_aggression', 'military_access', 'defensive_pact', 'alliance']; 
+export function isTreatyVisible(state, treaty, viewerId) {
+  if (!treaty) return false;
+  if (!treaty.secret) return true;
+  if (!viewerId) return false;
+  return treaty.a === viewerId || treaty.b === viewerId || (treaty.revealedTo || []).includes(viewerId);
+}
+export function getSecretTreaties(state, cid) {
+  return (state.diplomacy.treaties || []).filter(t => t.secret && (t.a === cid || t.b === cid));
+}
+export function signSecretTreaty(state, from, to, type, silent = false) {
+  const a = getCountry(state, from), b = getCountry(state, to);
+  if (!a || !b || from === to) return { ok: false, reason: 'Invalid realm.' };
+  if (!SECRET_TREATY_TYPES.includes(type)) return { ok: false, reason: 'That treaty cannot be signed in secret.' };
+  if (haveWar(state, from, to)) return { ok: false, reason: 'We are at war.' };
+  if (state.diplomacy.treaties.some(t => (t.type === type || (type === 'alliance' && t.type === 'defensive_pact' && false)) && ((t.a === from && t.b === to) || (t.a === to && t.b === from)))) return { ok: false, reason: 'Already signed.' };
+  if (areRivals(state, from, to) || b.personality === 'isolationist') return { ok: false, reason: 'They will not treat in secret.' };
+  const rel = getRelation(state, from, to), trust = state.diplomacy.trust[pairKey(from, to)] || 50;
+  const needRel = type === 'alliance' ? 26 : type === 'defensive_pact' ? 22 : type === 'military_access' ? 18 : 8;
+  const needTrust = type === 'alliance' ? 50 : type === 'defensive_pact' ? 46 : type === 'military_access' ? 44 : 36;
+  const threatened = state.wars.some(w => !w.ended && w.defenders.includes(to));
+  const score = rel + (trust - 50) + favorBonus(state, from, to) + (threatened ? 14 : 0) + (getReputation(a) - 50) * 0.2 - memoryPenalty(state, from, to);
+  const accept = rel >= needRel && trust >= needTrust && score >= (type === 'alliance' ? 12 : 4) && (type !== 'alliance' || b.personality !== 'expansionist' || threatened || rel >= 40);
+  if (!accept) return { ok: false, reason: 'They decline a secret pact.' };
+  const cost = { gold: 30, influence: 8 };
+  if (!canPayCost(a, cost)) return { ok: false, reason: 'Not enough gold or influence.' };
+  payCost(state, a, cost);
+  const treaty = { id: 'T' + state.nextId.treaty++, type, a: from, b: to, since: dateKey(state.date), sinceDay: state.dayCount, secret: true, revealedTo: [from, to] };
+  state.diplomacy.treaties.push(treaty);
+  setRelation(state, from, to, 6); setTrust(state, from, to, 8);
+  if (!silent) {
+    if (state.playerId === to) notify(state, to, 'diplomacy', `${a.name} signed a secret ${TREATY_NAMES[type]} with your realm.`, { key: 'notify.secretTreatySigned', vars: { country: a.name, treaty: TREATY_NAMES[type] } });
+    if (state.playerId === from) notify(state, from, 'good', `A secret ${TREATY_NAMES[type]} with ${b.name} was signed.`, { key: 'notify.secretTreatyOwn', vars: { country: b.name, treaty: TREATY_NAMES[type] } });
+  }
+  return { ok: true, treaty, cost, secret: true };
+}
+// When war breaks out, secret treaties between the warring sides and their partners come to light.
+export function revealSecretTreaties(state, aId, bId) {
+  for (const t of state.diplomacy.treaties || []) {
+    if (!t.secret) continue;
+    if ((t.a === aId || t.b === aId) && (t.a === bId || t.b === bId)) { t.secret = false; addHistory(state, { type: 'diplomacy', countryId: aId, text: `A secret ${TREATY_NAMES[t.type]} between ${getCountry(state, t.a)?.name} and ${getCountry(state, t.b)?.name} was revealed.`, importance: 2, key: 'history.secretTreatyRevealed', vars: { a: getCountry(state, t.a)?.name, b: getCountry(state, t.b)?.name, treaty: TREATY_NAMES[t.type] } }); }
+  }
+}
+
+// Call an ally, defensive partner or federation member into an existing war.
+export function evaluateWarCall(state, inviterId, allyId, targetId) {
+  const inviter = getCountry(state, inviterId), ally = getCountry(state, allyId), target = getCountry(state, targetId);
+  if (!inviter || !ally || !target) return { accept: false, reason: 'Unknown realm.' };
+  if (allyId === targetId || allyId === inviterId) return { accept: false, reason: 'Invalid realm.' };
+  if (!areAtWar(state, inviterId, targetId)) return { accept: false, reason: 'You are not at war with that realm.' };
+  if (areAtWar(state, allyId, targetId)) return { accept: false, reason: 'They are already at war with that realm.' };
+  const tied = hasTreaty(state, 'alliance', inviterId, allyId) || hasTreaty(state, 'defensive_pact', inviterId, allyId) || hasTreaty(state, 'federation', inviterId, allyId);
+  if (!tied) return { accept: false, reason: 'Only an ally, defensive partner or federation member can be called to war.' };
+  if (['alliance', 'federation', 'defensive_pact', 'guarantee', 'non_aggression'].some(t => hasTreaty(state, t, allyId, targetId))) return { accept: false, reason: 'They are bound by a treaty to that realm.' };
+  if (isVassalOf(state, allyId, targetId) || isVassalOf(state, inviterId, allyId)) return { accept: false, reason: 'Oaths of vassalage forbid it.' };
+  const rel = getRelation(state, inviterId, allyId);
+  const favors = favorBonus(state, inviterId, allyId);
+  let score = 18 + rel * 0.4 + favors * 1.2 + (tied ? 10 : 0) + (areRivals(state, allyId, targetId) ? 12 : 0) - (ally.warExhaustion || 0) * 0.5 - (ally.personality === 'isolationist' ? 35 : 0) - (['defensive', 'traditionalist'].includes(ally.personality) ? 4 : 0);
+  if (['expansionist', 'militaristic', 'opportunistic'].includes(ally.personality)) score += 8;
+  if (areAtWarAny(state, allyId)) score -= 10;
+  if (getReputation(inviter) < 30) score -= 8;
+  if (memoryPenalty(state, inviterId, allyId) > 0) score -= 12;
+  const accept = score >= 16;
+  return { accept, score: Math.round(score * 10) / 10, reason: accept ? 'Accepted.' : 'They decline the call to arms.' };
+}
+export function joinWar(state, cid, warId, inviterId = null, silent = false) {
+  const war = state.wars.find(w => w.id === warId && !w.ended);
+  const c = getCountry(state, cid);
+  if (!war || !c) return { ok: false, reason: 'War not found.' };
+  if (war.attackers.includes(cid) || war.defenders.includes(cid)) return { ok: false, reason: 'Already in this war.' };
+  const useSide = inviterId && war.defenders.includes(inviterId) ? 'defenders' : inviterId && war.attackers.includes(inviterId) ? 'attackers' : (areRivals(state, cid, war.defenders[0]) ? 'attackers' : 'defenders');
+  war[useSide].push(cid);
+  c.lastWarStartDay = state.dayCount;
+  addHistory(state, { type: 'war', countryId: cid, text: `${c.name} entered the war on the side of the ${useSide === 'attackers' ? 'attackers' : 'defenders'}.`, importance: 3, key: 'history.joinedWar', vars: { country: c.name, side: useSide === 'attackers' ? 'attackers' : 'defenders' } });
+  const foe = useSide === 'attackers' ? war.defenders[0] : war.attackers[0];
+  const foeC = getCountry(state, foe);
+  if (foeC) notify(state, foeC.id, 'warn', `${c.name} joined the war against you.`, { key: 'notify.enemyJoinedWar', vars: { country: c.name } });
+  if (inviterId && inviterId !== state.playerId && !silent) notify(state, inviterId, 'good', `${c.name} answered your call to arms.`, { key: 'notify.allyJoinedWar', vars: { country: c.name } });
+  if (state.playerId === cid && !silent) notify(state, cid, 'info', `Your realm entered the war on the side of the ${useSide === 'attackers' ? 'attackers' : 'defenders'}.`, { key: 'notify.joinedWar', vars: { side: useSide === 'attackers' ? 'attackers' : 'defenders' } });
+  return { ok: true, war, side: useSide };
+}
+export function inviteToWar(state, inviterId, allyId, targetId, silent = false) {
+  const inviter = getCountry(state, inviterId), ally = getCountry(state, allyId), target = getCountry(state, targetId);
+  const war = warBetween(state, inviterId, targetId);
+  if (!war) return { ok: false, reason: 'You are not at war with that realm.' };
+  const ev = evaluateWarCall(state, inviterId, allyId, targetId);
+  if (!ev.accept) {
+    if (inviter && ally) { setRelation(state, inviterId, allyId, -3); if (state.playerId === inviterId && !silent) notify(state, inviterId, 'warn', `${ally.name} declined the call to arms.`, { key: 'notify.warCallDeclined', vars: { country: ally.name } }); }
+    return { ok: false, accepted: false, reason: ev.reason, score: ev.score };
+  }
+  if (allyId === state.playerId && !silent) {
+    state.diplomacy.offers = state.diplomacy.offers || [];
+    if (!state.diplomacy.offers.some(o => o.kind === 'war_call' && o.warId === war.id && o.from === inviterId)) {
+      state.diplomacy.offers.push({ id: 'O' + (state.nextId.notification++), kind: 'war_call', from: inviterId, to: allyId, warId: war.id, targetId, day: state.dayCount });
+      notify(state, allyId, 'diplomacy', `${inviter.name} calls you to war against ${target.name}. Open Diplomacy to answer.`, { key: 'notify.warCallOffer', vars: { country: inviter.name, target: target.name } });
+    }
+    return { ok: true, offered: true, warId: war.id };
+  }
+  return joinWar(state, allyId, war.id, inviterId, silent);
+}
+export function respondWarCall(state, offerId, accept) {
+  state.diplomacy.offers = state.diplomacy.offers || [];
+  const offer = state.diplomacy.offers.find(o => o.id === offerId && o.kind === 'war_call');
+  if (!offer) return { ok: false, reason: 'Offer not found.' };
+  state.diplomacy.offers = state.diplomacy.offers.filter(o => o.id !== offerId);
+  if (!accept) { setRelation(state, offer.from, offer.to, -6); setTrust(state, offer.from, offer.to, -8); return { ok: true, accepted: false }; }
+  return joinWar(state, offer.to, offer.warId, offer.from);
+}
+
+// Ultimatums combine a real demand with a deadline. A defied ultimatum damages relations and can lead to war.
+export const ULTIMATUM_DEADLINE_DAYS = 60;
+export function validateUltimatumTerms(state, fromId, targetId, terms = {}) {
+  const target = getCountry(state, targetId);
+  if (!target || fromId === targetId) return { ok: false, reason: 'Choose another realm.' };
+  if (areAtWar(state, fromId, targetId)) return { ok: false, reason: 'You are already at war with this realm.' };
+  if (terms.type === 'province') {
+    const p = state.provinces[terms.provinceId];
+    if (!p) return { ok: false, reason: 'Choose a province to demand.' };
+    if (p.owner !== targetId || p.controller !== targetId) return { ok: false, reason: 'That province is not held by the other realm.' };
+    if (p.capital || target.capital === p.id) return { ok: false, reason: 'A capital province is never surrendered by ultimatum.' };
+    if (countryProvinces(state, targetId).length <= 1) return { ok: false, reason: 'A realm will not give away its last province.' };
+    return { ok: true, terms: { type: 'province', provinceId: p.id } };
+  }
+  if (terms.type === 'gold') {
+    const gold = Math.max(20, Math.min(300, Math.round(Number(terms.gold) || 0)));
+    if (gold < 20) return { ok: false, reason: 'Demand at least 20 gold.' };
+    return { ok: true, terms: { type: 'gold', gold } };
+  }
+  return { ok: false, reason: 'Unknown ultimatum demand.' };
+}
+export function evaluateUltimatum(state, fromId, targetId, terms = {}) {
+  const from = getCountry(state, fromId), target = getCountry(state, targetId);
+  if (!from || !target || fromId === targetId) return { accept: false, reason: 'Invalid realm.' };
+  const mine = militaryStrength(state, fromId) + alliancePartners(state, fromId).reduce((n, id) => n + militaryStrength(state, id) * 0.55, 0);
+  const theirs = militaryStrength(state, targetId) + alliancePartners(state, targetId).reduce((n, id) => n + militaryStrength(state, id) * 0.6, 0);
+  const guaranteed = Object.values(state.countries).some(o => o.id !== targetId && o.id !== fromId && !o.defeated && hasTreaty(state, 'guarantee', targetId, o.id));
+  const exhausted = (target.warExhaustion || 0) > 30 || areAtWarAny(state, targetId) || target.stability < 42 || ['Recession', 'Depression'].includes(target.cycle?.phase);
+  let ratioNeeded = terms.type === 'province' ? 1.75 : 1.35;
+  if (guaranteed) ratioNeeded += 0.35;
+  if (exhausted) ratioNeeded -= 0.4;
+  if (areRivals(state, fromId, targetId)) ratioNeeded += 0.3;
+  if (['defensive', 'traditionalist'].includes(target.personality)) ratioNeeded -= 0.05;
+  if (['expansionist', 'militaristic', 'opportunistic', 'ambitious'].includes(target.personality)) ratioNeeded += 0.25;
+  if (favorBonus(state, fromId, targetId) >= 6) ratioNeeded -= 0.2;
+  if (getReputation(from) < 35) ratioNeeded += 0.15;
+  ratioNeeded = Math.max(0.8, ratioNeeded);
+  const ratio = mine / Math.max(1, theirs);
+  const accept = ratio >= ratioNeeded;
+  return { accept, ratio: Math.round(ratio * 100) / 100, ratioNeeded: Math.round(ratioNeeded * 100) / 100, reason: accept ? 'Accepted.' : 'They defy the ultimatum.' };
+}
+function resolveUltimatum(state, ult, accept, silent = false) {
+  if (!ult || ult.status !== 'pending') return { ok: false, reason: 'Ultimatum not found.' };
+  const from = getCountry(state, ult.from), to = getCountry(state, ult.to);
+  if (!from || !to) return { ok: false, reason: 'Unknown realm.' };
+  ult.resolvedDay = state.dayCount;
+  from.lastUltimatumDay = state.dayCount; to.lastUltimatumDay = state.dayCount;
+  if (accept) {
+    ult.status = 'accepted';
+    const terms = ult.terms || {};
+    if (terms.type === 'province') {
+      const p = state.provinces[terms.provinceId];
+      if (!p || p.owner !== to.id || p.controller !== to.id) { ult.status = 'void'; setRelation(state, from.id, to.id, -15); return { ok: false, accepted: false, reason: 'The province is no longer held by the target.' }; }
+      p.owner = from.id; p.controller = from.id; p.occupiedSince = null; p.controlSince = state.dayCount; p.siege = null; p.resistance = 0;
+      addProvinceHistory(state, p, 'ownership', `${p.name} was ceded to ${from.name} under an ultimatum.`, { key: 'province.ultimatumCeded', vars: { province: p.name, from: to.name, to: from.name } });
+      addHistory(state, { type: 'diplomacy', countryId: from.id, text: `${to.name} yielded ${p.name} to ${from.name} under an ultimatum.`, importance: 3, key: 'history.ultimatumAccepted', vars: { a: from.name, b: to.name, demand: p.name } });
+      addHistory(state, { type: 'diplomacy', countryId: to.id, text: `${to.name} yielded ${p.name} to ${from.name} under an ultimatum.`, importance: 2, key: 'history.ultimatumAcceptedTarget', vars: { a: from.name, b: to.name, demand: p.name } });
+    } else {
+      const pay = Math.min(Math.max(0, to.treasury), Math.round(terms.gold || 0));
+      to.treasury -= pay; from.treasury += pay;
+      addHistory(state, { type: 'diplomacy', countryId: from.id, text: `${to.name} paid ${pay} gold to ${from.name} under an ultimatum.`, importance: 2, key: 'history.ultimatumGold', vars: { a: from.name, b: to.name, gold: pay } });
+    }
+    to.stability = clampNum((to.stability || 50) - 3, 0, 100); to.prestige = Math.max(0, (to.prestige || 0) - 4);
+    from.prestige = (from.prestige || 0) + 4; from.legitimacy = clampNum((from.legitimacy || 55) + 1, 0, 100);
+    setRelation(state, from.id, to.id, -22); setTrust(state, from.id, to.id, -12);
+    changeReputation(state, from, -2, 'issued an ultimatum');
+    if (state.playerId === from.id && !silent) notify(state, from.id, 'good', `${to.name} accepted your ultimatum.`, { key: 'notify.ultimatumAccepted', vars: { country: to.name } });
+    if (state.playerId === to.id && !silent) notify(state, to.id, 'warn', `${from.name} forced your realm to yield to an ultimatum.`, { key: 'notify.ultimatumForced', vars: { country: from.name } });
+    return { ok: true, accepted: true };
+  }
+  ult.status = 'rejected';
+  setRelation(state, from.id, to.id, -30); setTrust(state, from.id, to.id, -15);
+  from.prestige = Math.max(0, (from.prestige || 0) - 2);
+  addMemory(state, from.id, to.id, 'ultimatum', `${to.name} defied an ultimatum from ${from.name}.`, 10, 8);
+  addHistory(state, { type: 'diplomacy', countryId: from.id, text: `${to.name} defied the ultimatum of ${from.name}.`, importance: 3, key: 'history.ultimatumRejected', vars: { a: from.name, b: to.name } });
+  addHistory(state, { type: 'diplomacy', countryId: to.id, text: `${to.name} defied the ultimatum of ${from.name}.`, importance: 2, key: 'history.ultimatumRejectedTarget', vars: { a: from.name, b: to.name } });
+  if (state.playerId === from.id && !silent) notify(state, from.id, 'warn', `${to.name} defied your ultimatum.`, { key: 'notify.ultimatumRejected', vars: { country: to.name } });
+  if (state.playerId === to.id && !silent) notify(state, to.id, 'warn', `You defied the ultimatum of ${from.name}.`, { key: 'notify.ultimatumDefied', vars: { country: from.name } });
+  // An AI ruler answers defiance with war when it is stronger and not bound by a treaty.
+  const isAISender = state.playerId !== from.id && !from.isRebel;
+  if (isAISender && !from.defeated && !to.defeated && !areAtWar(state, from.id, to.id) && !hasTreaty(state, 'non_aggression', from.id, to.id)) {
+    const ratio = militaryStrength(state, from.id) / Math.max(1, militaryStrength(state, to.id));
+    if (ratio >= 1.15) declareWar(state, from.id, to.id, { reason: 'Rejected ultimatum', warGoal: 'conquest', objective: to.capital });
+  }
+  return { ok: true, accepted: false };
+}
+export function sendUltimatum(state, fromId, targetId, terms = {}, silent = false) {
+  const from = getCountry(state, fromId), target = getCountry(state, targetId);
+  if (!from || !target || fromId === targetId) return { ok: false, reason: 'Invalid realm.' };
+  if (from.civilWar) return { ok: false, reason: 'A realm in civil war cannot issue ultimatums.' };
+  if (state.dayCount - (from.lastUltimatumDay ?? -999) < 180) return { ok: false, reason: 'Your court needs 180 days before another ultimatum.' };
+  const valid = validateUltimatumTerms(state, fromId, targetId, terms);
+  if (!valid.ok) return { ok: false, reason: valid.reason };
+  const cost = { influence: 10 };
+  if (!canPayCost(from, cost)) return { ok: false, reason: 'Not enough influence.' };
+  payCost(state, from, cost);
+  state.diplomacy.ultimatums = state.diplomacy.ultimatums || [];
+  const ult = { id: 'U' + (state.nextId.ultimatum = (state.nextId.ultimatum || 0) + 1), from: fromId, to: targetId, terms: valid.terms, day: state.dayCount, deadlineDay: state.dayCount + ULTIMATUM_DEADLINE_DAYS, status: 'pending' };
+  state.diplomacy.ultimatums.push(ult);
+  if (state.diplomacy.ultimatums.length > 40) state.diplomacy.ultimatums.shift();
+  if (targetId === state.playerId && !silent) {
+    notify(state, targetId, 'warn', `${from.name} delivered an ultimatum with a deadline of 60 days. Open Diplomacy to answer.`, { key: 'notify.ultimatumReceived', vars: { country: from.name } });
+    return { ok: true, pending: true, ultimatum: ult, evaluation: evaluateUltimatum(state, fromId, targetId, valid.terms), cost };
+  }
+  const ev = evaluateUltimatum(state, fromId, targetId, valid.terms);
+  const res = resolveUltimatum(state, ult, ev.accept, silent);
+  return { ok: true, accepted: !!res.accepted, ultimatum: ult, evaluation: ev, cost };
+}
+export function respondUltimatum(state, ultimatumId, accept, silent = false) {
+  const ult = (state.diplomacy.ultimatums || []).find(u => u.id === ultimatumId && u.status === 'pending');
+  if (!ult) return { ok: false, reason: 'Ultimatum not found.' };
+  return resolveUltimatum(state, ult, !!accept, silent);
+}
+export function processUltimatumsMonth(state) {
+  for (const ult of state.diplomacy.ultimatums || []) {
+    if (ult.status === 'pending' && state.dayCount >= ult.deadlineDay) resolveUltimatum(state, ult, false, true);
+  }
+  state.diplomacy.ultimatums = (state.diplomacy.ultimatums || []).filter(u => u.status === 'pending' || (state.dayCount - (u.resolvedDay ?? u.day) < 400));
+}
+
+// Diplomatic sanctions: real trade costs for both sides, no free damage.
+export const SANCTION_TRADE_HIT = 0.06;
+export function sanctionsOn(state, cid) { return (state.diplomacy.sanctions || []).filter(s => s.target === cid); }
+export function sanctionsBy(state, cid) { return (state.diplomacy.sanctions || []).filter(s => s.from === cid); }
+export function hasSanctionBetween(state, a, b) { return (state.diplomacy.sanctions || []).some(s => (s.from === a && s.target === b) || (s.from === b && s.target === a)); }
+export function imposeSanctions(state, fromId, targetId, silent = false) {
+  const from = getCountry(state, fromId), target = getCountry(state, targetId);
+  if (!from || !target || fromId === targetId) return { ok: false, reason: 'Invalid realm.' };
+  if (from.civilWar) return { ok: false, reason: 'A realm in civil war cannot impose sanctions.' };
+  if (areAtWar(state, fromId, targetId)) return { ok: false, reason: 'You are already at war with this realm.' };
+  if (hasSanctionBetween(state, fromId, targetId)) return { ok: false, reason: 'Sanctions are already in force between these realms.' };
+  const cost = { influence: 10 };
+  if (!canPayCost(from, cost)) return { ok: false, reason: 'Not enough influence.' };
+  payCost(state, from, cost);
+  state.diplomacy.sanctions = state.diplomacy.sanctions || [];
+  const s = { id: 'S' + (state.nextId.sanction = (state.nextId.sanction || 0) + 1), from: fromId, target: targetId, day: state.dayCount };
+  state.diplomacy.sanctions.push(s);
+  setRelation(state, fromId, targetId, -8); setTrust(state, fromId, targetId, -5);
+  changeReputation(state, from, -1);
+  addHistory(state, { type: 'diplomacy', countryId: targetId, text: `${from.name} imposed diplomatic sanctions on ${target.name}.`, importance: 2, key: 'history.sanctionsImposed', vars: { from: from.name, target: target.name } });
+  if (state.playerId === targetId && !silent) notify(state, targetId, 'warn', `${from.name} imposed sanctions on your realm. Trade suffers.`, { key: 'notify.sanctionsImposed', vars: { country: from.name } });
+  if (state.playerId === fromId && !silent) notify(state, fromId, 'info', `Sanctions imposed on ${target.name}.`, { key: 'notify.sanctionsOwn', vars: { country: target.name } });
+  return { ok: true, sanction: s, cost };
+}
+export function liftSanctions(state, fromId, targetId, silent = false) {
+  const arr = state.diplomacy.sanctions || [];
+  const idx = arr.findIndex(s => s.from === fromId && s.target === targetId);
+  if (idx < 0) return { ok: false, reason: 'No sanctions are in force.' };
+  arr.splice(idx, 1);
+  setRelation(state, fromId, targetId, 4);
+  const from = getCountry(state, fromId), target = getCountry(state, targetId);
+  if (from && target) {
+    addHistory(state, { type: 'diplomacy', countryId: targetId, text: `${from.name} lifted its sanctions on ${target.name}.`, importance: 1, key: 'history.sanctionsLifted', vars: { from: from.name, target: target.name } });
+    if (!silent && state.playerId === targetId) notify(state, targetId, 'good', `${from.name} lifted its sanctions.`, { key: 'notify.sanctionsLifted', vars: { country: from.name } });
+  }
+  return { ok: true };
+}
+
+// Multi-party peace congress: a neutral host invites every realm of the foreign wars and proposes a settlement.
+export function congressSideWilling(state, war, cid, hostId) {
+  const c = getCountry(state, cid); if (!c) return { accept: false, score: 0 };
+  const exh = c.warExhaustion || 0;
+  const margin = accSideMargin(state, war, cid);
+  const days = state.dayCount - war.startDay;
+  let score = exh * 0.8 + Math.min(30, days / 30) - Math.max(0, margin - 4) * 2.6 + favorBonus(state, hostId, cid) * 1.1 + (getReputation(getCountry(state, hostId)) - 50) * 0.25 + (c.stability < 45 ? 6 : 0) + (['defensive', 'traditionalist', 'diplomatic', 'economic', 'balanced'].includes(c.personality) ? 7 : 0) - (['expansionist', 'opportunistic', 'militaristic'].includes(c.personality) ? 6 : 0);
+  return { accept: score >= 21, score: Math.round(score * 10) / 10, exhausted: Math.round(exh), margin: Math.round(margin * 10) / 10, days };
+}
+export function congressTermsFor(state, war) {
+  recomputeWarScore(state, war);
+  const ma = war.scoreA - war.scoreD;
+  if (ma >= 6) {
+    const occ = (war.occupiedA || []).map(pid => state.provinces[pid]).filter(p => p && !p.capital).sort((a, b) => provinceSwapValue(state, b.id) - provinceSwapValue(state, a.id)).slice(0, ma >= 12 ? 2 : 1);
+    const loser = getCountry(state, war.defenders[0]);
+    const rep = ma >= 9 && loser && loser.treasury > 90 ? Math.min(140, Math.round(loser.treasury * 0.18 / 10) * 10) : 0;
+    if (occ.length || rep) return { winnerSide: 'attackers', terms: { transfer: occ.map(p => p.id), reparations: rep } };
+  } else if (ma <= -6) {
+    const occ = (war.occupiedD || []).map(pid => state.provinces[pid]).filter(p => p && !p.capital).sort((a, b) => provinceSwapValue(state, b.id) - provinceSwapValue(state, a.id)).slice(0, ma <= -12 ? 2 : 1);
+    const loser = getCountry(state, war.attackers[0]);
+    const rep = ma <= -9 && loser && loser.treasury > 90 ? Math.min(140, Math.round(loser.treasury * 0.18 / 10) * 10) : 0;
+    if (occ.length || rep) return { winnerSide: 'defenders', terms: { transfer: occ.map(p => p.id), reparations: rep } };
+  }
+  return { winnerSide: null, terms: { transfer: [], reparations: 0 } };
+}
+export function openPeaceCongress(state, hostId, silent = false) {
+  const host = getCountry(state, hostId);
+  if (!host) return { ok: false, reason: 'Unknown realm.' };
+  if (host.civilWar) return { ok: false, reason: 'A realm in civil war cannot host a peace congress.' };
+  const cost = { gold: 100, influence: 14 };
+  if (!canPayCost(host, cost)) return { ok: false, reason: 'Not enough gold or influence.' };
+  const wars = state.wars.filter(w => !w.ended && !w.civil && !w.attackers.includes(hostId) && !w.defenders.includes(hostId));
+  if (!wars.length) return { ok: false, reason: 'No foreign war is being fought that this congress could settle.' };
+  if (state.dayCount - (state.diplomacy.lastCongressDay ?? -999) < 365) return { ok: false, reason: 'Another peace congress met within the last year.' };
+  payCost(state, host, cost);
+  const invited = new Set([hostId]);
+  for (const w of wars) for (const id of [...w.attackers, ...w.defenders]) invited.add(id);
+  const results = []; let settled = 0, offered = 0;
+  for (const war of wars) {
+    const aId = war.attackers.find(id => state.countries[id] && !state.countries[id].defeated);
+    const dId = war.defenders.find(id => state.countries[id] && !state.countries[id].defeated);
+    if (!aId || !dId) continue;
+    const wa = congressSideWilling(state, war, aId, hostId), wd = congressSideWilling(state, war, dId, hostId);
+    if (wa.accept && wd.accept) {
+      const { winnerSide, terms } = congressTermsFor(state, war);
+      const proposer = winnerSide === 'defenders' ? dId : aId;
+      const accepter = proposer === aId ? dId : aId;
+      const valid = validatePeaceTerms(state, war, proposer, accepter, terms);
+      const finalTerms = valid.ok ? { transfer: valid.transfer, reparations: valid.reparations } : { transfer: [], reparations: 0 };
+      // The human player is never bound without consent: they receive a peace offer instead.
+      if (state.playerId === proposer || state.playerId === accepter) {
+        state.diplomacy.offers = state.diplomacy.offers || [];
+        if (!state.diplomacy.offers.some(o => o.kind === 'peace' && o.warId === war.id && o.congress)) {
+          state.diplomacy.offers.push({ id: 'O' + (state.nextId.notification++), kind: 'peace', from: proposer, to: accepter, warId: war.id, proposer, accepter, terms: finalTerms, day: state.dayCount, congress: true });
+          notify(state, state.playerId, 'diplomacy', `${host.name} convened a peace congress and proposed terms. Open Diplomacy to answer.`, { key: 'notify.congressOffer', vars: { host: host.name } });
+          offered++;
+        }
+        results.push({ warId: war.id, outcome: 'offered' });
+        continue;
+      }
+      const res = applyPeace(state, war, proposer, accepter, finalTerms);
+      if (res.ok !== false) { settled++; results.push({ warId: war.id, outcome: 'settled', terms: finalTerms, winnerSide }); }
+    } else {
+      for (const cid of [...war.attackers, ...war.defenders]) { const c = getCountry(state, cid); if (c) c.warExhaustion = clampNum((c.warExhaustion || 0) - 4, 0, 100); }
+      setRelation(state, aId, dId, 4); setTrust(state, aId, dId, 3);
+      results.push({ warId: war.id, outcome: 'failed', a: wa, d: wd });
+    }
+  }
+  const congress = { id: 'CG' + (state.nextId.congress = (state.nextId.congress || 0) + 1), host: hostId, day: state.dayCount, date: formatDate(state.date), participants: [...invited], wars: results, settled, offered };
+  state.diplomacy.congresses = state.diplomacy.congresses || [];
+  state.diplomacy.congresses.push(congress);
+  if (state.diplomacy.congresses.length > 20) state.diplomacy.congresses.shift();
+  state.diplomacy.lastCongressDay = state.dayCount;
+  state.diplomacy.conferenceUntil = Math.max(state.diplomacy.conferenceUntil || 0, state.dayCount + 365);
+  host.prestige += 2 + settled * 3; host.legitimacy = clampNum((host.legitimacy || 55) + 1, 0, 100);
+  changeReputation(state, host, 1 + settled, 'hosted a peace congress');
+  addHistory(state, { type: 'diplomacy', countryId: hostId, text: `${host.name} convened a peace congress with ${invited.size - 1} participating realms; ${settled} war(s) were settled.`, importance: 4, key: 'history.congressHeld', vars: { host: host.name, n: invited.size - 1, settled } });
+  if (!silent && state.playerId === hostId) notify(state, hostId, settled ? 'good' : 'info', settled ? `Peace congress: ${settled} war(s) settled.` : 'The peace congress ended without a settlement.', { key: settled ? 'notify.congressSettled' : 'notify.congressFailed', vars: { settled } });
+  return { ok: true, congress, settled, offered, results, cost };
+}
+
+// AI helper: reduce a peace demand step by step until the other side accepts it. Returns null when nothing works.
+export function aiPeaceTerms(state, war, proposer, accepter, terms = {}) {
+  let cur = { transfer: Array.isArray(terms.transfer) ? [...terms.transfer] : [], reparations: Math.max(0, Math.round(terms.reparations || 0)) };
+  if (evaluatePeace(state, war, proposer, accepter, cur).accept) return cur;
+  while (cur.transfer.length) {
+    cur = { transfer: cur.transfer.slice(0, -1), reparations: cur.reparations };
+    if (evaluatePeace(state, war, proposer, accepter, cur).accept) return cur;
+  }
+  if (cur.reparations > 0) {
+    cur = { transfer: [], reparations: 0 };
+    if (evaluatePeace(state, war, proposer, accepter, cur).accept) return cur;
+  }
+  return null;
+}
+
 // Monthly diplomacy upkeep: trust slowly recovers, broken treaties expire, rivalries form or fade, vassals grow restless.
 export function processDiplomacyMonth(state) {
+  processUltimatumsMonth(state);
+  // Sanctions end when relations recover, war breaks out or a sanctioning realm falls.
+  for (const s of [...(state.diplomacy.sanctions || [])]) {
+    const a = state.countries[s.from], b = state.countries[s.target];
+    if (!a || !b || a.defeated || b.defeated || areAtWar(state, s.from, s.target)) {
+      const idx = state.diplomacy.sanctions.indexOf(s); if (idx >= 0) state.diplomacy.sanctions.splice(idx, 1);
+      continue;
+    }
+    if ((state.dayCount - s.day > 365 && getRelation(state, s.from, s.target) >= 22) || state.dayCount - s.day > 3650) liftSanctions(state, s.from, s.target, true);
+  }
   const dipl = state.diplomacy;
   dipl.rivals = dipl.rivals || [];
   dipl.memories = (dipl.memories || []).filter(m => m.expiresDay == null || m.expiresDay > state.dayCount);

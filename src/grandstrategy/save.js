@@ -84,6 +84,50 @@ export function migrateSave(raw) {
     }
     schema = 3;
   }
+  if (schema < 4) {
+    // Schema 4 (1.8.0): dynamic history chronicles, crisis and civil war, culture, spy networks, inflation and invasion plans.
+    state.diplomacy = state.diplomacy || {};
+    state.diplomacy.ultimatums = state.diplomacy.ultimatums || [];
+    state.diplomacy.sanctions = state.diplomacy.sanctions || [];
+    state.diplomacy.congresses = state.diplomacy.congresses || [];
+    if (!state.inflation || typeof state.inflation !== 'object') state.inflation = { index: 100, rate: 0, moneySupply: 0, output: 0, history: [] };
+    state.inflation.history = state.inflation.history || [];
+    if (!Number.isFinite(state.inflation.index)) state.inflation.index = 100;
+    state.nextId = state.nextId || {};
+    for (const k of ['mission', 'sanction', 'ultimatum', 'rebel', 'congress']) if (!state.nextId[k]) state.nextId[k] = 1;
+    for (const c of Object.values(state.countries || {})) {
+      c.crisis = c.crisis || { pressure: 0, stage: 'calm', sinceDay: state.dayCount || 0, peak: 0 };
+      if (c.civilWar === undefined) c.civilWar = null;
+      if (c.occupationPolicy === undefined) c.occupationPolicy = 'measured';
+      for (const k of ['lastRevolutionDay', 'lastCrisisDay', 'lastSpyScandalDay', 'lastUltimatumDay']) if (c[k] === undefined) c[k] = null;
+      if (!Array.isArray(c.chronicle)) c.chronicle = [];
+      if (!c.chronicle.length && Array.isArray(state.history)) {
+        for (const h of state.history) if (h.countryId === c.id) {
+          const ce = { day: h.day, date: h.date, year: h.year, type: h.type, text: h.text, importance: h.importance || 1 };
+          if (h.key) { ce.key = h.key; ce.vars = h.vars; }
+          c.chronicle.push(ce);
+        }
+        if (c.chronicle.length > 260) c.chronicle.splice(0, c.chronicle.length - 260);
+      }
+      c.intel = c.intel || { network: 20, counter: 20, networks: {}, secrets: {}, missions: [] };
+      c.intel.networks = c.intel.networks || {};
+      c.intel.secrets = c.intel.secrets || {};
+      c.intel.missions = c.intel.missions || [];
+      c.ai = c.ai || { personality: c.personality || 'balanced', lastThink: -999 };
+      if (c.ai.grandStrategy === undefined) c.ai.grandStrategy = null;
+      if (c.ai.invasionPlan === undefined) c.ai.invasionPlan = null;
+    }
+    for (const p of Object.values(state.provinces || {})) {
+      if (!Array.isArray(p.minorities)) p.minorities = [];
+      if (p.culturalAutonomy === undefined) p.culturalAutonomy = 0;
+      if (p.culturalTension === undefined) p.culturalTension = 0;
+      if (p.resistance === undefined) p.resistance = 0;
+      if (p.assimilation === undefined) p.assimilation = 0;
+      if (p.siege === undefined) p.siege = null;
+      // identity, identitySinceYear and settlementTier are derived and filled by initializeState.
+    }
+    schema = 4;
+  }
   if (!state.countries || typeof state.countries !== 'object' || !Object.keys(state.countries).length) throw new Error('Save data has no realms.');
   if (!state.provinces || typeof state.provinces !== 'object' || !Object.keys(state.provinces).length) throw new Error('Save data has no provinces.');
   state.schema = GS_SCHEMA;

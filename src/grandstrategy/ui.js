@@ -754,6 +754,17 @@ export class GrandStrategyUI {
       case 'confirm-yes': { const fn = this.pendingConfirm; this.pendingConfirm = null; this.closeModal(); if (fn) fn(); break; }
       case 'confirm-no': this.pendingConfirm = null; this.closeModal(); break;
       case 'respond-offer': this.issueCmd({ type: 'respondOffer', offerId: d.id, accept: d.accept === '1' }); break;
+      case 'respond-ultimatum': this.issueCmd({ type: 'respondUltimatum', ultimatumId: d.id, accept: d.accept === '1' }); break;
+      case 'sign-secret-treaty': { const treaty = this.$(`gsSecretType_${d.target}`)?.value; if (d.target && treaty) this.issueCmd({ type: 'signSecretTreaty', target: d.target, treaty }); break; }
+      case 'send-ultimatum': {
+        const target = d.target; if (!target) break; const kind = this.$(`gsUltKind_${target}`)?.value || 'gold';
+        const gold = Number(this.$(`gsUltGold_${target}`)?.value || 0); const provinceId = this.$(`gsUltProv_${target}`)?.value;
+        this.issueCmd({ type: 'sendUltimatum', target, demand: kind, gold, provinceId }); break;
+      }
+      case 'impose-sanctions': if (d.target) this.issueCmd({ type: 'imposeSanctions', target: d.target }); break;
+      case 'lift-sanctions': if (d.target) this.issueCmd({ type: 'liftSanctions', target: d.target }); break;
+      case 'plan-invasion': { const [armyId, provinceId] = String(this.$('gsInvasionTarget')?.value || '').split('|'); if (armyId && provinceId) this.issueCmd({ type: 'planInvasion', armyId, provinceId }); break; }
+      case 'invite-to-war': if (d.ally && d.enemy) this.issueCmd({ type: 'inviteToWar', target: d.ally, enemy: d.enemy }); break;
       case 'propose-peace': {
         const card = el.closest('.gs-card'); const target = d.target; const warId = d.war;
         const transfer = card ? [...card.querySelectorAll('.peace-prov:checked')].map(cb => cb.value) : [];
@@ -869,6 +880,7 @@ export class GrandStrategyUI {
       default: break;
     }
     if (el.id === 'gsHistType') { this.ui.histType = value; this.renderContent(); }
+    if (el.id === 'gsHistYear') { this.ui.histYear = value; this.renderContent(); }
     if (el.id === 'gsHistCountry') { this.ui.histCountry = value; this.renderContent(); }
     if (el.id === 'gsHistSearch') { this.ui.histFilter = value; this.renderContent(); }
   }

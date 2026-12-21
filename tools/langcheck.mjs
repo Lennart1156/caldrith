@@ -163,6 +163,19 @@ async function registryKeys() {
     for (const v of Object.values(gsUI.UI_KEYS?.effectLabels || {})) add(v, 'gs-ui');
     for (const v of Object.values(gsUI.UI_KEYS?.costLabels || {})) add(v, 'gs-ui');
     for (const v of gsUI.UI_KEYS?.extra || []) add(v, 'gs-ui');
+    const gsH = await import('../src/grandstrategy/data_history.js');
+    const gsSo = await import('../src/grandstrategy/society.js');
+    const gsCr = await import('../src/grandstrategy/crisis.js');
+    const gsMi = await import('../src/grandstrategy/military.js');
+    dict(gsH.GS_CIVIL_WAR_FACTIONS, ['name', 'desc', 'agenda', 'leaderTitle'], 'gs-history');
+    for (const ev of gsH.GS_CRISIS_EVENTS || []) { fields(ev, ['category', 'title', 'desc', 'text'], 'gs-history'); list(ev.choices, ['text'], 'gs-history'); }
+    list(gsH.GS_SPY_MISSIONS, ['name', 'desc'], 'gs-history');
+    dict(gsH.GS_GENERAL_ABILITIES, ['desc'], 'gs-history');
+    dict(gsH.GS_CITY_IDENTITIES, ['name', 'desc'], 'gs-history');
+    dict(gsSo.OCCUPATION_POLICIES, ['name', 'desc'], 'gs-history');
+    for (const s of gsSo.SETTLEMENT_TIER_NAMES || []) add(s, 'gs-history');
+    for (const s of Object.values(gsCr.CRISIS_STAGE_LABELS || {})) add(s, 'gs-history');
+    for (const s of Object.values(gsMi.SIEGE_PHASE_LABELS || {})) add(s, 'gs-history');
   } catch (e) { console.error('GS registry error: ' + e.message); }
   // ---- Error / reason messages shown in toasts and panels (validated commands and rules)
   const gsDir = path.join(SRC, 'grandstrategy');

@@ -4,6 +4,7 @@ import { getWorld } from './worldmap.js';
 import {
   getCountry, countryProvinces, controlledProvinces, addHistory, notify, advanceDate, dateKey, formatDate, recordYearlyStats,
   countryScore, eraOf, getRankings, clampNum, addProvinceHistory, normalizeDifficulty, provinceLandmarks,
+  provinceCityIdentityId, settlementTierOf,
 } from './state.js';
 import { processConstruction, processMonth } from './economy.js';
 import { processResearchFocus, processPoliticsMonth, processRulerLifecycle } from './politics.js';
@@ -12,6 +13,9 @@ import { aiTickAll } from './ai.js';
 import { updateWarScores, processDiplomacyMonth, worldTension } from './diplomacy.js';
 import { initializeObjectives, processObjectives } from './objectives.js';
 import { GS_ESTATES, GS_ESTATE_KEYS, GS_DOCTRINE_KEYS, GS_DOCTRINES } from './data_politics.js';
+import { processCrisisMonth } from './crisis.js';
+import { processSocietyMonth } from './society.js';
+import { processEspionageDay, processEspionageMonth } from './espionage.js';
 
 // Rebuild non-serialised world links and fill fields on older saves.
 export function initializeState(state, worldOverride = null) {
@@ -36,7 +40,13 @@ export function initializeState(state, worldOverride = null) {
   state.diplomacy.loans = state.diplomacy.loans || [];
   state.diplomacy.coalitions = state.diplomacy.coalitions || [];
   state.diplomacy.conferences = state.diplomacy.conferences || [];
+  state.diplomacy.ultimatums = state.diplomacy.ultimatums || [];
+  state.diplomacy.sanctions = state.diplomacy.sanctions || [];
+  state.diplomacy.congresses = state.diplomacy.congresses || [];
   if (state.diplomacy.conferenceUntil === undefined) state.diplomacy.conferenceUntil = null;
+  state.inflation = state.inflation || { index: 100, rate: 0, moneySupply: 0, output: 0, history: [] };
+  if (!Number.isFinite(state.inflation.index)) state.inflation.index = 100;
+  state.inflation.history = state.inflation.history || [];
   state.mapHistory = state.mapHistory || [];
   state.wars = state.wars || [];
   state.armies = state.armies || [];
@@ -56,7 +66,7 @@ export function initializeState(state, worldOverride = null) {
   state.stats.yearly = state.stats.yearly || [];
   state.victory = state.victory || { achieved: false, winner: null, condition: null, continued: false };
   state.nextId = state.nextId || {};
-  for (const k of ['army', 'fleet', 'war', 'battle', 'treaty', 'trade', 'history', 'notification', 'event', 'front', 'construct', 'memory', 'loan', 'coalition', 'conference']) {
+      for (const k of ['army', 'fleet', 'war', 'battle', 'treaty', 'trade', 'history', 'notification', 'event', 'front', 'construct', 'memory', 'loan', 'coalition', 'conference', 'mission', 'sanction', 'ultimatum', 'rebel']) {
     if (!state.nextId[k]) state.nextId[k] = k === 'trade' ? 2 : 1;
   }
   state.settings = state.settings || { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false };
@@ -78,6 +88,33 @@ export function initializeState(state, worldOverride = null) {
     c.family = c.family || [];
     c.traits = c.traits || [];
     c.intel = c.intel || { network: 20, counter: 20 };
+    c.intel.network = Number.isFinite(c.intel.network) ? c.intel.network : 20;
+    c.intel.counter = Number.isFinite(c.intel.counter) ? c.intel.counter : 20;
+    c.intel.networks = c.intel.networks || {};
+    c.intel.secrets = c.intel.secrets || {};
+    c.intel.missions = c.intel.missions || [];
+    c.crisis = c.crisis || { pressure: 0, stage: 'calm', sinceDay: 0, peak: 0 };
+    if (!Number.isFinite(c.crisis.pressure)) c.crisis.pressure = 0;
+    if (!['calm', 'tension', 'crisis', 'civil_war', 'revolution'].includes(c.crisis.stage)) c.crisis.stage = 'calm';
+    if (c.civilWar === undefined) c.civilWar = null;
+    if (c.lastRevolutionDay === undefined) c.lastRevolutionDay = null;
+    if (c.lastCrisisDay === undefined) c.lastCrisisDay = null;
+    if (c.lastSpyScandalDay === undefined) c.lastSpyScandalDay = null;
+    if (c.lastUltimatumDay === undefined) c.lastUltimatumDay = null;
+    if (!c.occupationPolicy) c.occupationPolicy = 'measured';
+    c.chronicle = Array.isArray(c.chronicle) ? c.chronicle : [];
+    if (!c.chronicle.length && state.history && state.history.length) {
+      for (const h of state.history) if (h.countryId === c.id) {
+        const ce = { day: h.day, date: h.date, year: h.year, type: h.type, text: h.text, importance: h.importance || 1 };
+        if (h.key) { ce.key = h.key; ce.vars = h.vars; }
+        c.chronicle.push(ce);
+      }
+      if (c.chronicle.length > 260) c.chronicle.splice(0, c.chronicle.length - 260);
+    }
+    c.ai = c.ai || { personality: c.personality || 'balanced', lastThink: -999 };
+    if (c.ai.grandStrategy === undefined) c.ai.grandStrategy = null;
+    if (c.ai.grandStrategySince === undefined) c.ai.grandStrategySince = -999;
+    if (c.ai.invasionPlan === undefined) c.ai.invasionPlan = null;
     c.achievements = c.achievements || [];
     c.achievementDates = c.achievementDates || {};
     c.ai.difficulty = state.settings.difficulty;
@@ -93,7 +130,6 @@ export function initializeState(state, worldOverride = null) {
     if (!['Boom', 'Stable', 'Recession', 'Depression'].includes(c.cycle.phase)) c.cycle.phase = 'Stable';
     if (!Number.isFinite(c.diplomaticReputation)) c.diplomaticReputation = 50;
     c.objectives = c.objectives || [];
-    c.ai = c.ai || { personality: c.personality || 'balanced', lastThink: -999 };
     c.ai.goals = c.ai.goals || [];
     if (!c.traits) c.traits = [];
     c.ruler = c.ruler || { name: 'Regent', age: 30, adm: 4, dip: 4, mil: 4, traits: [], dynasty: c.dynasty || 'Unknown' };
@@ -136,8 +172,17 @@ export function initializeState(state, worldOverride = null) {
     p.climate = p.climate ?? 'Temperate';
     p.landmarks = Array.isArray(p.landmarks) ? p.landmarks : provinceLandmarks(p);
     p.migrationNet = p.migrationNet ?? 0;
+    p.minorities = Array.isArray(p.minorities) ? p.minorities.filter(m => m && m.culture && m.culture !== p.culture && m.share > 0) : [];
+    p.culturalAutonomy = Number.isFinite(p.culturalAutonomy) ? p.culturalAutonomy : 0;
+    p.culturalTension = Number.isFinite(p.culturalTension) ? p.culturalTension : 0;
+    p.resistance = Number.isFinite(p.resistance) ? p.resistance : 0;
+    if (p.identity === undefined) { let id = null; try { id = provinceCityIdentityId(p); } catch { id = null; } p.identity = id; }
+    if (p.identitySinceYear === undefined) p.identitySinceYear = p.identity ? (state.date?.year || 0) : null;
+    if (!p.settlementTier) { let st = 1; try { st = settlementTierOf(p); } catch { st = 1; } p.settlementTier = st; }
+    if (p.siege === undefined) p.siege = null;
+    if (!Array.isArray(p.minorities)) p.minorities = [];
   }
-  for (const a of state.armies || []) { if (a.equipment === undefined) a.equipment = 70; }
+  for (const a of state.armies || []) { if (a.equipment === undefined) a.equipment = 70; if (a.supplyNeed === undefined) a.supplyNeed = a.strength * 0.8; }
   for (const f of state.frontlines || []) f.armies = f.armies || [];
   for (const c of Object.values(state.countries || {})) initializeObjectives(state, c);
   // Saves from before schema 2 have no yearly map history yet: record a baseline snapshot for the current year.
@@ -167,6 +212,7 @@ export function advanceDay(state) {
   processConstruction(state);
   processResearchFocus(state);
   updateMilitaryDay(state);
+  processEspionageDay(state);
   processCollapse(state);
   aiTickAll(state);
 
@@ -174,9 +220,12 @@ export function advanceDay(state) {
   // --- monthly budget and politics on the first day of each month
   if (d.day === 1) {
     processMonth(state);
+    processSocietyMonth(state);
+    processCrisisMonth(state);
     processPoliticsMonth(state);
     processRulerLifecycle(state);
     processDiplomacyMonth(state);
+    processEspionageMonth(state);
     updateWarScores(state);
     processObjectives(state);
   }

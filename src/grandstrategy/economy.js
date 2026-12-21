@@ -7,7 +7,7 @@ import { GS_TECH_BY_ID, GS_ESTATES, GS_ESTATE_KEYS, GS_LAWS, GS_GOVERNMENTS } fr
 import {
   getCountry, getProvince, countryProvinces, countryProvinceIds, effectiveModifiers, provinceOutput, addHistory, notify,
   clampNum, dateKey, formatDate, provinceWeather, hashStr, seasonIndex, addProvinceHistory,
-  provinceSpecialization, provinceTradeHubLevel, provinceLandmarks,
+  provinceSpecialization, provinceTradeHubLevel, provinceLandmarks, priceLevel, provinceCarryingCapacity,
 } from './state.js';
 
 export const BUDGET_AREAS = ['army', 'works', 'court'];
@@ -151,15 +151,62 @@ export function computeTradePriceTargets(state) {
 
 export function updatePrices(state) {
   const targets = computeTradePriceTargets(state);
+  const pl = priceLevel(state);
   for (const r of GS_RESOURCE_IDS) {
     const cur = state.trade.prices[r] || GS_RESOURCE_BY_ID[r].basePrice;
-    state.trade.prices[r] = Math.round((cur + (targets[r] - cur) * 0.25) * 100) / 100;
+    // Market prices follow supply and demand around the base price, raised by the general price level.
+    const target = (targets[r] ?? GS_RESOURCE_BY_ID[r].basePrice) * pl;
+    state.trade.prices[r] = Math.round((cur + (target - cur) * 0.25) * 100) / 100;
   }
+}
+
+// Inflation: the money supply grows when realms hoard gold reserves faster than the real economy grows.
+// More coin chasing the same goods raises the price level; rising costs then eat into idle reserves.
+export function updateInflation(state) {
+  const inf = state.inflation || (state.inflation = { index: 100, rate: 0, moneySupply: 0, output: 0, history: [] });
+  inf.history = inf.history || [];
+  let money = 0, output = 0, deficits = 0;
+  for (const c of Object.values(state.countries)) {
+    if (c.defeated) continue;
+    money += Math.max(0, c.treasury || 0);
+    const lm = c.economy?.lastMonth;
+    output += Math.max(0, lm?.totalIncome || 0) + Math.max(0, (lm?.agreements || 0));
+    if ((c.treasury || 0) < 0) deficits += Math.abs(c.treasury || 0);
+  }
+  const prevM = inf.moneySupply > 0 ? inf.moneySupply : Math.max(1, money);
+  const prevY = inf.output > 0 ? inf.output : Math.max(1, output);
+  if (!inf.initialized) { inf.moneySupply = money; inf.output = output; inf.initialized = true; }
+  const moneyGrowth = clampNum(money / Math.max(1, prevM) - 1, -0.2, 0.2);
+  const outputGrowth = clampNum(output / Math.max(1, prevY) - 1, -0.2, 0.2);
+  const annualOutput = Math.max(1, output * 12);
+  const reserveYears = money / annualOutput;
+  // Monthly inflation rate: excess money growth, idle reserves beyond about half a year of state income, and deficit coinage.
+  // Moderate price rises; the main burden on pure hoards is the inflation tax on idle reserves in processMonth.
+  let targetRate = 0.35 * Math.max(0, moneyGrowth - outputGrowth) + 0.0015 * Math.max(0, reserveYears - 0.5) + Math.min(0.002, deficits / Math.max(1, annualOutput) * 0.03);
+  if (moneyGrowth < outputGrowth && reserveYears < 0.6) targetRate -= 0.0004;
+  targetRate = clampNum(targetRate, -0.0005, 0.006);
+  inf.rate = (inf.rate || 0) * 0.85 + targetRate * 0.15;
+  // Prices are sticky downwards: the index never falls faster than 0.03% a month.
+  const change = Math.max(-0.0003, inf.rate);
+  inf.index = clampNum((inf.index || 100) * (1 + change), 60, 1200);
+  inf.moneySupply = money;
+  inf.output = output;
+  inf.moneyGrowth = Math.round(moneyGrowth * 10000) / 100;
+  inf.outputGrowth = Math.round(outputGrowth * 10000) / 100;
+  inf.reserveYears = Math.round(reserveYears * 100) / 100;
+  inf.year = state.date.year; inf.month = state.date.month;
+  inf.history.push({ year: state.date.year, month: state.date.month, index: Math.round(inf.index * 10) / 10, rate: Math.round(inf.rate * 100000) / 100 });
+  if (inf.history.length > 600) inf.history.splice(0, inf.history.length - 600);
+  for (const c of Object.values(state.countries)) c.inflationIndex = Math.round(inf.index * 10) / 10;
+  return inf;
 }
 
 // Monthly province production, national budget, upkeep, trade agreements, food and manpower.
 export function processMonth(state) {
   updatePrices(state);
+  const pl = priceLevel(state);
+  // Fixed dues, rents and customary taxes adjust only slowly; costs, purchases and upkeep rise fully with the price level.
+  const indexedIncome = 1 + 0.08 * (pl - 1);
   const outputs = {};
   // Settle international trade agreements once per month.
   const agGold = {};
@@ -202,14 +249,17 @@ export function processMonth(state) {
       c.taxIncome = (c.taxIncome || 0) + out.tax;
       c.tradeIncome = (c.tradeIncome || 0) + out.trade;
     }
-    // Occupied provinces produce for their controller, not their legal owner.
+    // Occupied provinces produce for their controller, not their legal owner. Occupation policy and resistance shape the yield.
     for (const p of Object.values(state.provinces)) {
       if (p.controller !== c.id || p.owner === c.id) continue;
       const out = provinceOutput(state, p);
-      for (const r of GS_RESOURCE_IDS) if (r !== 'food') c.resources[r] = (c.resources[r] || 0) + (out[r] || 0) * 0.6;
-      c.resources.food += out.food * 0.8;
+      const policyMult = c.occupationPolicy === 'harsh' ? 1.16 : c.occupationPolicy === 'lenient' ? 0.86 : 1;
+      const resistMult = 1 - Math.min(0.45, (p.resistance || 0) / 220);
+      const occMult = policyMult * resistMult;
+      for (const r of GS_RESOURCE_IDS) if (r !== 'food') c.resources[r] = (c.resources[r] || 0) + (out[r] || 0) * 0.6 * occMult;
+      c.resources.food += out.food * 0.8 * occMult;
       totalFoodNeed += (p.population / 1000) * 0.42;
-      c.taxIncome += out.tax * 0.5 * 0.25;
+      c.taxIncome += out.tax * 0.5 * 0.25 * occMult;
     }
     c.foodNeed = totalFoodNeed;
     c.resources.food -= totalFoodNeed;
@@ -284,8 +334,13 @@ export function processMonth(state) {
     const cycMult = cycleIncomeMultiplier(c);
     const warIncomeMult = 1 - Math.min(0.3, Math.max(0, c.warExhaustion || 0) * 0.003);
     const overTaxMult = 1 - Math.min(0.2, over * 0.005 + occupiedByMe.length * 0.01);
-    const provTax = c.taxIncome * cycMult.tax * warIncomeMult * overTaxMult * recoveryTax;
-    const provTrade = c.tradeIncome * cycMult.trade * warIncomeMult * recoveryTrade;
+    const taxBase = c.taxIncome * cycMult.tax * warIncomeMult * overTaxMult * recoveryTax;
+    const provTax = taxBase * indexedIncome;
+    // Diplomatic sanctions cut trade for both sides: the target suffers more than the sender.
+    let sanctionTargetHits = 0, sanctionSenderHits = 0;
+    for (const s of state.diplomacy?.sanctions || []) { if (s.target === c.id) sanctionTargetHits++; else if (s.from === c.id) sanctionSenderHits++; }
+    const sanctionTrade = (1 - Math.min(0.3, sanctionTargetHits * 0.06)) * (1 - Math.min(0.15, sanctionSenderHits * 0.03));
+    const provTrade = c.tradeIncome * cycMult.trade * warIncomeMult * recoveryTrade * indexedIncome * sanctionTrade;
 
     // Trade agreements are settled above; this country's net share is added here.
     const agreementGold = agGold[c.id] || 0;
@@ -306,10 +361,13 @@ export function processMonth(state) {
       const fl = f.ships + f.transports * 0.6;
       return n + f.ships * 3.2 + f.transports * 2 + Math.max(0, fl - 6) * 1.3;
     }, 0);
-    const adminUpkeep = (controlled.length * 1.8 + over * 1.4 + Math.max(0, over - 6) * 0.8 + occupiedByMe.length * 1.2) * (1 + (mods.goldUpkeep || 0)) * (0.9 + (c.adminEfficiency || 50) / 500 + 0.1);
-    const courtUpkeep = controlled.length ? (6 + (1 + (mods.goldUpkeep || 0))) * (mods.courtUpkeepMult ?? 1) : 0;
+    // Government, courts, records, garrisons and poor relief are paid from the tax base: as revenue and development grow,
+    // so does the cost of governing. Weak administration, corruption and overextension raise the burden.
+    const adminShare = 0.16 * (1 + Math.min(0.35, over * 0.008) + Math.min(0.3, (c.corruption || 0) / 280));
+    const adminUpkeep = (taxBase * adminShare * (1 - Math.min(0.2, (c.adminEfficiency || 50) / 250)) + controlled.length * 1.2 + over * 1.2 + Math.max(0, over - 6) * 0.8 + occupiedByMe.length * 1.4) * Math.max(0.6, 1 + (mods.goldUpkeep || 0) * 0.6);
+    const courtUpkeep = controlled.length ? ((taxBase * 0.05 + controlled.length * 0.8 + Math.max(0, c.prestige || 0) * 0.015) * Math.max(0.6, 1 + (mods.goldUpkeep || 0) * 0.4)) * (mods.courtUpkeepMult ?? 1) : 0;
     let buildingUpkeep = 0;
-    for (const p of controlled) for (const lv of Object.values(p.buildings || {})) buildingUpkeep += (lv || 0) * 0.35;
+    for (const p of controlled) for (const lv of Object.values(p.buildings || {})) buildingUpkeep += (lv || 0) * 0.65;
     buildingUpkeep *= Math.max(0.5, 1 + (mods.goldUpkeep || 0) * 0.5) * (mods.worksUpkeepMult ?? 1);
     const researchCost = c.research ? (GS_TECH_BY_ID[c.research.id]?.cost || 100) * 0.012 : 0;
     const interest = c.treasury < 0 ? Math.min(80, Math.abs(c.treasury) * 0.012 * Math.max(0.25, 1 - Math.min(0.6, mods.interestDown || 0))) : 0;
@@ -322,7 +380,23 @@ export function processMonth(state) {
     }
     const expenses = { army: armyUpkeep, fleet: fleetUpkeep, admin: adminUpkeep, court: courtUpkeep, buildings: buildingUpkeep, research: researchCost, interest, treaties: treatyUpkeep };
     let totalExpenses = 0;
-    for (const v of Object.values(expenses)) totalExpenses += v;
+    for (const k of Object.keys(expenses)) { expenses[k] = expenses[k] * pl; totalExpenses += expenses[k]; }
+    // Inflation tax on idle hoards: coin held beyond about a third of a year's income in real terms loses purchasing power
+    // each month while money grows faster than real output. This is a real cost, so it is part of the monthly budget.
+    const annualIncome = Math.max(1, totalIncome * 12);
+    // Reserves are measured in real purchasing power: about a third of a year's income, not a share of a growing nominal sum.
+    const priceFactor = Math.max(1, (state.inflation?.index ?? 100) / 100);
+    const reserveNeed = (annualIncome / priceFactor) * 0.3;
+    let coinageLoss = 0;
+    const afterExpenses = c.treasury - totalExpenses;
+    if (afterExpenses > reserveNeed) {
+      const infNow = state.inflation || {};
+      const excessGrowth = Math.max(0, (infNow.moneyGrowth || 0) - (infNow.outputGrowth || 0));
+      const pace = Math.min(0.18, 0.012 + excessGrowth * 0.025 + Math.max(0, (infNow.index || 100) - 110) * 0.0005);
+      coinageLoss = (afterExpenses - reserveNeed) * pace;
+    }
+    expenses.coinage = Math.round(coinageLoss * 100) / 100;
+    totalExpenses += expenses.coinage;
     c.treasury -= totalExpenses;
     // Sovereign default: debt beyond 800 gold triggers a bankruptcy that writes off the debt and hurts the realm.
     if (c.treasury < -800) {
@@ -356,6 +430,8 @@ export function processMonth(state) {
     if (c.economy.history.length > 120) c.economy.history.shift();
     updateEconomicCycle(state, c, cycleOutput);
   }
+  // Inflation reacts to the whole world's money stock and output after all budgets are settled.
+  updateInflation(state);
   // Population and province drift are monthly too (slow rates).
   processPopulationMonth(state);
   return outputs;
@@ -379,7 +455,13 @@ export function processPopulationMonth(state) {
     const climateBirth = p.climate === 'Subarctic' ? -0.00002 : p.climate === 'Mediterranean' ? 0.00003 : 0;
     const cycPhase = owner?.cycle?.phase;
     const cycleGrowth = cycPhase === 'Depression' ? -0.0006 : cycPhase === 'Recession' ? -0.00025 : cycPhase === 'Boom' ? 0.0001 : 0;
-    let rate = (p.controller !== p.owner ? -0.0012 : 0) + foodGood + climateBirth + cycleGrowth + (mods.popGrowth || 0) / 10 + hub * 0.00002 - (owner?.foodShortage ? 0.0003 : 0) + (p.stability - 55) / 300000 + (p.livingStandard - 50) / 400000 + (out.weather === 'Drought' ? -0.0002 : 0) - Math.max(0, (p.unemployment || 0) - 0.12) * 0.002 * (cycPhase === 'Boom' ? 0.6 : 1);
+    let natural = foodGood + climateBirth + cycleGrowth + (mods.popGrowth || 0) / 10 + hub * 0.00002 + (p.stability - 55) / 300000 + (p.livingStandard - 50) / 400000 + (out.weather === 'Drought' ? -0.0002 : 0);
+    // Logistic growth against the province's carrying capacity: growth slows near the limit and turns negative when crowded.
+    const cap = provinceCarryingCapacity(state, p);
+    const crowd = p.population / Math.max(1000, cap);
+    const crowdFactor = clampNum(1.15 - Math.pow(crowd, 1.8) * 0.9, -0.7, 1.1);
+    natural = natural * crowdFactor;
+    let rate = (p.controller !== p.owner ? -0.0012 : 0) + natural - Math.max(0, (p.unemployment || 0) - 0.12) * 0.002 * (cycPhase === 'Boom' ? 0.6 : 1) - ((p.culturalTension || 0) > 55 ? 0.0002 : 0);
     rate = clampNum(rate, -0.003, 0.0018);
     p.population = Math.max(800, Math.round(p.population * (1 + rate)));
     // Urbanisation grows with trade, markets and schools.
@@ -442,7 +524,7 @@ export function projectCost(state, c, def) {
   const cost = {};
   for (const [k, v] of Object.entries(def.cost || {})) {
     const raw = v * factor;
-    cost[k] = k === 'gold' ? Math.round(raw / 10) * 10 : Math.max(1, Math.round(raw));
+    cost[k] = k === 'gold' ? Math.round(raw * priceLevel(state) / 10) * 10 : Math.max(1, Math.round(raw));
   }
   return cost;
 }
@@ -558,7 +640,7 @@ export function developProvince(state, country, province) {
   const mods = effectiveModifiers(state, country.id);
   const terrainBuild = GS_TERRAINS[p.terrain]?.build ?? 1;
   const cost = {
-    gold: Math.round((70 + p.development * 45) * (1 - Math.min(0.35, mods.devDiscount || 0)) * terrainBuild),
+    gold: Math.round((70 + p.development * 45) * (1 - Math.min(0.35, mods.devDiscount || 0)) * terrainBuild * priceLevel(state)),
     stone: Math.round((12 + p.development * 4) * terrainBuild),
   };
   if (!canPayCost(country, cost)) return { ok: false, reason: 'Not enough gold or stone.' };
@@ -578,7 +660,7 @@ export function buildingCostFor(state, country, def, province = null) {
   const cost = {};
   for (const [k, v] of Object.entries(def.cost || {})) {
     let mult = 1;
-    if (k === 'gold') mult = 1 - Math.min(0.25, (mods.devDiscount || 0) * 0.5);
+    if (k === 'gold') mult = (1 - Math.min(0.25, (mods.devDiscount || 0) * 0.5)) * priceLevel(state);
     if (k === 'gold' || k === 'timber' || k === 'stone') mult *= terrainBuild;
     cost[k] = Math.round(v * mult);
   }

@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy AI Design
 
-Version 1.7.0 (deep world simulation pass) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
+Version 1.8.0 (living world, advanced warfare and dynamic history) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
 
 ## 1. Goals
 
@@ -142,3 +142,17 @@ The eight starting realms cover expansionist, balanced, naval (two realms), defe
 - No naval invasion planner equivalent to Classic RTS `ainaval.js`; sea crossings are used for army movement and fleets support them, but the AI does not plan multi-wave amphibious campaigns.
 - AI diplomacy uses numeric relations/trust plus explicit memory entries (type, weight, expiry) for broken treaties; it is not a full opinion ledger with per-province claims.
 - Long-run balance after the 64 → 96 province expansion has not yet been measured in a dedicated multi-seed Grand Strategy balance matrix.
+
+## 1.8.0 — crisis reaction, espionage, naval invasions and treaty review
+
+Version 1.8.0 keeps the same no-bonus, staggered-thinking AI and adds:
+
+- **Grand strategies and crisis response:** each AI realm carries long-term goals and reacts to crisis pressure with real tools: concessions (lower taxes, autonomy, court changes), negotiation or suppression in a civil war, and budget shifts to stability. It never receives free resources when a crisis hits.
+- **Economic crisis detection:** AI reads its cycle, treasury, balance, inflation index and coinage loss when planning taxes, budgets and construction; it cuts costs in recession/depression and resumes investment when solvent.
+- **Naval invasions:** `aiNavalInvasion` builds a plan (gather fleet, embark, sail, land) with the same planner and rules as the player; no teleporting or bonus transports.
+- **Espionage:** AI realms run spy missions (infiltration, reports, inciting unrest, sabotage) from their own network strength and pay the same gold/influence costs and discovery risks.
+- **Treaty review:** every 240 days an AI cancels non-aggression pacts, trade agreements, access, partnerships and (at low relations) alliances with hostile or rival courts; rivals are no longer offered non-aggression pacts. This removes the late-game treaty web that froze all wars and produces recurring long-term conflicts.
+- **War decisions:** neighbours in crisis, under a regency or worn down by war are tempting targets (lower strength ratio required), and a recent defeat against a hostile neighbour adds limited revanchism. Decisions still use threat assessment, alliances, guarantees, exhaustion, reputation, treasury and difficulty caution.
+- **Faction and society AI:** occupation policy is chosen by situation; cultural autonomy is granted to tense minority provinces; AI manages stability and unrest through laws, decisions and budgets.
+
+Observed limits (1.8.0 matrix, `docs/BALANCE_REPORT_1.8.0.md`): AI ultimatums (0.0) and AI peace congresses (0.0) did not occur in 13 observer runs; AI sanctions (6.0 at 100 years), secret treaties (2.0) and espionage entries (189.0) occur at low rates; naval landings were rare (0.3) and revolutions rare (1.0 at 100 years), while civil-war entries (79.3) and active civil wars (2.0) do occur. These tools are implemented for AI with the same costs and rules as the player, but the observed frequency is low.

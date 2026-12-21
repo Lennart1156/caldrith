@@ -1,6 +1,7 @@
 // Grand Strategy internal politics: research, focus, laws, estates, stability, events, succession and court.
 import { GS_TECH_BY_ID, GS_LAW_BY_ID, GS_LAWS, GS_GOVERNMENTS, GS_FOCUS_BY_ID, GS_FOCUSES, GS_DECISION_BY_ID, GS_DECISIONS, GS_EVENTS, GS_EVENT_BY_ID, GS_CHAIN_EVENTS, GS_CHAIN_EVENT_BY_ID, GS_ESTATE_KEYS, GS_TRAITS } from './data_politics.js';
 import { GS_POLICIES, GS_PROJECT_BY_ID, GS_PROJECTS } from './data_world.js';
+import { GS_CRISIS_EVENTS, GS_CRISIS_EVENT_BY_ID } from './data_history.js';
 import { GS_NAMES } from './data_countries.js';
 import {
   getCountry, getProvince, countryProvinces, effectiveModifiers, addEstateLoyalty, addHistory, notify, nextRandom, randInt, pick, chance,
@@ -10,7 +11,21 @@ import { addResource, canPayCost, payCost, applyProjectBoost } from './economy.j
 
 export function applyEffects(state, country, effects = {}, id = 'effect') {
   for (const [k, v] of Object.entries(effects || {})) {
-    if (k === 'mods') {
+    if (k === 'provinceEffect') {
+      // Provincial effects need a target province; resolveEventChoice applies them with the right province.
+      continue;
+    } else if (k === 'crisisRelief') {
+      country.crisis = country.crisis || { pressure: 0, stage: 'calm', sinceDay: state.dayCount, peak: 0 };
+      country.crisis.pressure = Math.round(clampNum((country.crisis.pressure || 0) - v, 0, 100) * 10) / 10;
+      country.crisis.stage = country.civilWar ? 'civil_war' : (country.crisis.pressure >= 50 ? 'crisis' : country.crisis.pressure >= 25 ? 'tension' : 'calm');
+      country.crisis.sinceDay = state.dayCount;
+    } else if (k === 'inflationRelief') {
+      if (state.inflation && v > 0) {
+        // A single realm's coin reform eases its own burden a little; it cannot undo world prices on its own.
+        state.inflation.index = clampNum((state.inflation.index || 100) * (1 - Math.min(0.02, v * 0.0008)), 60, 1200);
+        state.inflation.rate = clampNum((state.inflation.rate || 0) - v * 0.00005, -0.001, 0.01);
+      }
+    } else if (k === 'mods') {
       country.modifiers = country.modifiers || [];
       country.modifiers.push({ id, mods: v, label: id });
     } else if (k === 'estate') {
@@ -120,23 +135,40 @@ export function processPoliticsMonth(state) {
     }
 
     // Stability target from institutions, estates, war, unrest, food, overextension and government.
+    // Large, diverse and expensive realms carry more friction: inflation, cultural tension and sheer size weigh on order.
     const overPenalty = Math.min(10, (c.overextension || 0) * 0.06);
-    const baseStab = 55 + (gov.mods.stability || 0) * 2 + (c.legitimacy - 55) * 0.22 + (c.approval - 55) * 0.15 + (avgLoyalty - 55) * 0.25
-      - c.corruption * 0.18 - c.warExhaustion * 0.22 - c.unrest * 0.15 + (mods.stability || 0) + (c.foodShortage ? -8 : 3)
+    const controlledCount = provs.filter(p => p.controller === c.id).length;
+    const avgCultTension = provs.length ? provs.reduce((n, p) => n + (p.culturalTension || 0), 0) / provs.length : 0;
+    const inflationPenalty = Math.min(9, Math.max(0, (state.inflation?.index ?? 100) - 112) * 0.07);
+    const scalePenalty = Math.min(8, Math.max(0, controlledCount - 10) * 0.5);
+    const tensionPenalty = Math.min(8, avgCultTension * 0.09);
+    const baseStab = 55 + (gov.mods.stability || 0) * 1.5 + (c.legitimacy - 55) * 0.18 + (c.approval - 55) * 0.10 + (avgLoyalty - 55) * 0.25
+      - c.corruption * 0.18 - c.warExhaustion * 0.22 - c.unrest * 0.15 + (mods.stability || 0) * 0.5 + (c.foodShortage ? -8 : 3)
       - occupiedCount * 2 + (c.tolerance - 50) * 0.04 + (c.ruler ? (c.ruler.adm - 4) * 1.2 : 0)
-      - (c.regency ? 3 : 0) - (c.successionCrisis ? 2.5 : 0) - overPenalty + (recovering ? 1.5 : 0);
+      - (c.regency ? 3 : 0) - (c.successionCrisis ? 2.5 : 0) - overPenalty + (recovering ? 1.5 : 0)
+      - inflationPenalty - scalePenalty - tensionPenalty;
     c.stability = clampNum(c.stability + (baseStab - c.stability) * 0.12, 0, 100);
-    c.legitimacy = clampNum(c.legitimacy + (0.4 + (mods.legitimacy || 0) * 0.8 + (c.ruler ? (c.ruler.dip - 4) * 0.25 : 0) + (c.stability - 50) * 0.03) * 0.5, 0, 100);
-    c.approval = clampNum(c.approval + ((c.stability - 50) * 0.15 + (c.foodShortage ? -4 : 1.5) + (avgLoyalty - 50) * 0.12 + (c.taxRate < 0.5 ? 1.2 : 0)) * 0.5, 0, 100);
+    // Legitimacy and approval settle around a normal level: no ruler is beyond doubt forever.
+    c.legitimacy = clampNum(c.legitimacy + (0.35 + (mods.legitimacy || 0) * 0.4 + (c.ruler ? (c.ruler.dip - 4) * 0.25 : 0) + (c.stability - 50) * 0.025 - Math.max(0, c.legitimacy - 58) * 0.14) * 0.5, 0, 100);
+    c.approval = clampNum(c.approval + ((c.stability - 50) * 0.06 + (c.foodShortage ? -4 : 1.3) + (avgLoyalty - 50) * 0.12 + (c.taxRate < 0.5 ? 1.2 : 0)
+      - Math.max(0, c.approval - 55) * 0.24 - Math.min(2, Math.max(0, (state.inflation?.index ?? 100) - 110) * 0.03)) * 0.5, 0, 100);
     c.unity = clampNum(c.unity + (((c.policies.culture === 'integration' ? 0.4 : 0) + (c.stability - 55) * 0.03 - c.unrest * 0.04) + (mods.unity || 0)) * 0.6, 0, 100);
     c.authority = clampNum(c.authority + ((c.laws.administration === 'central_chancery' ? 0.5 : 0) + (c.laws.regional_autonomy === 'unitary' ? 0.3 : 0) - (c.laws.regional_autonomy === 'autonomous_duchies' ? 0.2 : 0) + (c.legitimacy - 50) * 0.02) * 0.5, 0, 100);
     c.corruption = clampNum(c.corruption + ((16 - (mods.adminMult || 0) * 25 - (c.adminEfficiency - 50) * 0.25 - (mods.corruptionDown || 0) * 25 - c.stability * 0.06) - c.corruption) * 0.08, 0, 100);
     c.adminEfficiency = clampNum(50 + (mods.adminMult || 0) * 100 + (c.laws.administration === 'central_chancery' ? 6 : 0) + (c.stability - 50) * 0.2 - c.corruption * 0.35 - (c.regency ? 6 : 0), 0, 100);
     const cyclePhase = c.cycle?.phase || 'Stable';
     const cycleUnrest = cyclePhase === 'Depression' ? 0.9 : cyclePhase === 'Recession' ? 0.45 : cyclePhase === 'Boom' ? -0.2 : 0;
-    c.unrest = clampNum(c.unrest + ((c.stability < 45 ? 1.5 : -0.8) + (c.foodShortage ? 2 : 0) + (c.warExhaustion > 40 ? 0.8 : 0) + occupiedCount * 0.5 + Math.min(6, (c.overextension || 0) * 0.025) - c.approval * 0.015 + cycleUnrest) * 0.5, 0, 100);
+    // Unrest follows real grievances: inflation, taxes, cultural tension, occupation, war, hunger and estates.
+    const inflSting = Math.min(10, Math.max(0, (state.inflation?.index ?? 100) - 110) * 0.12);
+    const taxSting = c.laws.taxation === 'high_tax' ? 16 : c.laws.taxation === 'low_tax' ? -3 : 3;
+    const cultSting = Math.min(12, avgCultTension * 0.28);
+    const estateSting = avgLoyalty < 52 ? (52 - avgLoyalty) * 0.6 : 0;
+    const unrestTarget = clampNum(6 + inflSting + taxSting + cultSting + occupiedCount * 9 + Math.max(0, c.warExhaustion - 20) * 0.35
+      + (c.foodShortage ? 22 : 0) + (c.stability < 45 ? 12 : 0) + cycleUnrest * 12 + estateSting + Math.min(8, (c.overextension || 0) * 0.25)
+      + (c.successionCrisis ? 8 : 0) - (c.regency ? 0 : 0), 0, 100);
+    c.unrest = clampNum(c.unrest + (unrestTarget - c.unrest) * 0.06, 0, 100);
     c.approval = clampNum(c.approval + ((cyclePhase === 'Depression' ? -1.2 : cyclePhase === 'Recession' ? -0.5 : cyclePhase === 'Boom' ? 0.4 : 0)) * 0.5, 0, 100);
-    c.tolerance = clampNum(c.tolerance + ((c.laws.religious_tolerance === 'pluralist' || c.laws.religious_tolerance === 'secular_court' || c.policies.religion === 'tolerance' ? 62 : 45) - c.tolerance) * 0.05, 0, 100);
+    c.tolerance = clampNum(c.tolerance + ((c.laws.religious_tolerance === 'pluralist' || c.laws.religious_tolerance === 'secular_court' || c.policies.religion === 'tolerance' ? 58 : 45) - c.tolerance) * 0.05, 0, 100);
     c.prestige = Math.max(0, c.prestige + (mods.prestigePerTurn || 0) * 2 + (c.stability > 65 ? 0.15 : 0) + (atWar && c.warExhaustion < 30 ? 0.05 : 0));
     c.influence = Math.min(100, c.influence + 0.6 + (mods.diploMult || 0) * 2);
     const provsCult = provs.filter(p => p.culture === c.culture).length;
@@ -195,9 +227,34 @@ export function eventCanTrigger(state, c, def) {
   if (m === 'infrastructure_strain') return Object.values(state.provinces || {}).some(p => p.owner === c.id && p.controller === c.id && p.population > 42000 && (p.infrastructure || 1) < 1.25 && (p.buildings.road || 0) < 2);
   if (m === 'border_tension') { const rivals = (state.diplomacy.rivals || []).filter(k => k.split('|').includes(c.id)); if (!rivals.length) return false; return Object.values(state.provinces || {}).some(p => { if (p.owner !== c.id) return false; const geo = state.world?.provinces?.find(g => g.id === p.id); return !!(geo && geo.neighbors.some(ni => { const q = state.provinces[state.world.provinces[ni].id]; return q && rivals.some(k => k.split('|').some(id => id !== c.id && (id === q.owner || id === q.controller))); })); }); }
   if (m === 'high_tension') return (state.worldTension || 0) >= 45 && !state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
+  // 1.8.0 crisis, culture, inflation, espionage, siege and ultimatum triggers use real state.
+  const pressure = c.crisis?.pressure ?? 0;
+  if (m === 'crisis_noble') return pressure >= 30 && !!(c.estates?.nobility && c.estates.nobility.loyalty < 50);
+  if (m === 'crisis_tension') return pressure >= 28 && !c.civilWar;
+  if (m === 'crisis_army') return pressure >= 32 && ((c.estates?.military && c.estates.military.loyalty < 48) || (c.warExhaustion || 0) > 30);
+  if (m === 'crisis_high') return pressure >= 58 || (c.stability < 38 && (c.unrest || 0) > 38);
+  if (m === 'civil_war_active') return !!c.civilWar;
+  if (m === 'revolution_recent') return c.lastRevolutionDay != null && state.dayCount - c.lastRevolutionDay <= 1460;
+  if (m === 'cultural_tension_high') return countryProvinces(state, c.id).some(p => p.controller === c.id && (p.culturalTension || 0) >= 46);
+  if (m === 'inflation_high') return (state.inflation?.index ?? 100) >= 126;
+  if (m === 'spy_scandal') return c.lastSpyScandalDay != null && state.dayCount - c.lastSpyScandalDay <= 365;
+  if (m === 'siege_active') return Object.values(state.provinces).some(p => p.owner === c.id && p.siege && p.siege.attacker !== c.id);
+  if (m === 'ultimatum_recent') return c.lastUltimatumDay != null && state.dayCount - c.lastUltimatumDay <= 200;
   return false;
 }
-export function getEventDef(id) { return GS_EVENT_BY_ID[id] || GS_CHAIN_EVENT_BY_ID[id] || null; }
+export function getEventDef(id) { return GS_EVENT_BY_ID[id] || GS_CHAIN_EVENT_BY_ID[id] || GS_CRISIS_EVENT_BY_ID[id] || null; }
+// Apply a provincial event effect to the province it concerns: the queued province, or the most strained province of the realm.
+function applyProvinceEffect(state, c, pe) {
+  const provs = countryProvinces(state, c.id).filter(p => p.controller === c.id);
+  if (!provs.length) return null;
+  const p = provs.slice().sort((a, b) => (b.culturalTension || 0) - (a.culturalTension || 0))[0];
+  if (typeof pe.autonomy === 'number') p.culturalAutonomy = clampNum((p.culturalAutonomy || 0) + pe.autonomy, 0, 100);
+  if (typeof pe.tension === 'number') p.culturalTension = clampNum((p.culturalTension || 0) + pe.tension, 0, 100);
+  if (typeof pe.assimilation === 'number') p.assimilation = clampNum((p.assimilation || 0) + pe.assimilation, 0, 1);
+  if (typeof pe.stability === 'number') p.stability = clampNum((p.stability || 55) + pe.stability, 0, 100);
+  addProvinceHistory(state, p, 'event', `The realm's decision changed life in ${p.name}.`, { key: 'province.culturalChange', vars: { province: p.name } });
+  return p;
+}
 export function getEventVars(state, entry) {
   const vars = {};
   if (entry?.provinceId) vars.province = state.provinces[entry.provinceId]?.name || '';
@@ -294,7 +351,7 @@ export function checkCountryEvents(state, c) {
   if (state.events.queue.some(e => e.countryId === c.id)) return;
   c.chains = c.chains || {};
   const candidates = [];
-  for (const def of GS_EVENTS) {
+  for (const def of [...GS_EVENTS, ...GS_CRISIS_EVENTS]) {
     const key = c.id + '|' + def.id;
     if ((state.events.cooldowns[key] || 0) > state.dayCount) continue;
     if (!eventCanTrigger(state, c, def)) continue;
@@ -344,6 +401,7 @@ export function resolveEventChoice(state, eventId, choiceIndex) {
   const choice = def.choices[idx];
   if (!choice) return { ok: false, reason: 'Choice not found.' };
   applyEffects(state, c, choice.effects || {}, 'event_' + def.id);
+  if (choice.effects?.provinceEffect) applyProvinceEffect(state, c, choice.effects.provinceEffect);
   if (choice.tempMods) {
     c.modifiers = c.modifiers || [];
     c.modifiers.push({ id: 'event_' + def.id + '_temp', label: 'event_' + def.id + '_temp', mods: choice.tempMods.mods || {}, expiresDay: state.dayCount + (choice.tempMods.days || 730), startedDay: state.dayCount });
@@ -386,7 +444,7 @@ export function chooseAIEvent(state, c, def) {
       if (k === 'estate') { for (const ev of Object.values(v)) score += ev * 0.4; continue; }
       if (k === 'relationAll') { score += v * 0.5; continue; }
       if (typeof v !== 'number') continue;
-      const w = { gold: 0.4, food: c.foodShortage ? 2 : 0.5, stability: 6, legitimacy: 4, prestige: 3, influence: 2, population: 0.005 }[k] ?? 1;
+      const w = { gold: 0.4, food: c.foodShortage ? 2 : 0.5, stability: 6, legitimacy: 4, prestige: 3, influence: 2, population: 0.005, crisisRelief: (c.crisis?.pressure || 0) >= 40 ? 7 : 3, inflationRelief: 3, unrest: -3 }[k] ?? 1;
       score += v * w;
     }
     // AI personalities prefer different outcomes.

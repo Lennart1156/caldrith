@@ -136,6 +136,12 @@ export function buildProvinceStyles(state, mode, playerId, colorblind = false) {
       }
       case 'trade': col = ramp((out.trade || 0) / maxTrade, ['#27364a', '#3b6f8a', '#d2a94e', '#f5e7b0']); break;
       case 'stability': col = ramp(p.stability / 100, ['#9c2f2b', '#cf7a3d', '#d5bd5c', '#4d8f55']); break;
+      case 'unrest': {
+        const oc = state.countries[mOwner];
+        const val = Math.min(1, ((p.culturalTension || 0) * 0.45 + (p.resistance || 0) * 0.55 + (oc?.crisis?.pressure || 0) * 0.5) / 100);
+        col = ramp(val, ['#4d8f55', '#d5bd5c', '#cf7a3d', '#9c2f2b']);
+        break;
+      }
       case 'war_exhaustion': {
         const c = state.countries[p.owner];
         col = ramp((c?.warExhaustion || 0) / 100, ['#4d8f55', '#d5bd5c', '#cf7a3d', '#9c2f2b']);
@@ -174,6 +180,7 @@ export function mapLegend(mode, state) {
     case 'diplomatic': push('#b33a2e', t('At war')); push('#2f7f7a', t('Federation')); push('#3a9a63', t('Alliance')); push('#6fae7a', t('Defensive pact')); push('#3d86b8', t('Trade agreement')); push('#d7b54a', t('Non-aggression pact')); push('#a76bb5', t('Royal marriage')); push('#57a6a0', t('Military access')); push('#a85a34', t('Rival')); push('#7c7f86', t('Neutral')); break;
     case 'influence': push('#b33a2e', t('At war')); push('#2f7f7a', t('Federation')); push('#3a9a63', t('Alliance')); push('#6fae7a', t('Defensive pact')); push('#8a5fb0', t('Vassal')); push('#4d8cba', t('Guarantee')); push('#3d86b8', t('Trade agreement')); push('#a85a34', t('Rival')); push('#7c7f86', t('Neutral')); break;
     case 'research': push('#2a2f4a', t('Low')); push('#6f9a86', t('Medium')); push('#e6d48a', t('High')); break;
+    case 'unrest': push('#4d8f55', t('Calm')); push('#d5bd5c', t('Tense')); push('#cf7a3d', t('Unrest')); push('#9c2f2b', t('Revolt or crisis')); break;
     case 'population': case 'economy': case 'trade': case 'stability': case 'war_exhaustion': case 'strategic': case 'development': case 'infrastructure': case 'supply':
       push('#27364a', t('Low')); push('#d5bd5c', t('Medium')); push('#9c2f2b', t('High'));
       break;

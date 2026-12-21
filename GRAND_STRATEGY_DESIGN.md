@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy Design
 
-Version 1.7.0 · menu entry **Grand Strategy** · one dynamic 2D/3D world map
+Version 1.8.0 · menu entry **Grand Strategy** · one dynamic 2D/3D world map
 
 ## 1. Vision
 
@@ -16,7 +16,7 @@ The design goal is **readable depth**: every number on screen has a cause the pl
 - **Economy:** six national projects with five levels each and permanent national modifiers; a new Merchant Exchange building (16 buildings total); province roles, five trade-hub tiers, regional integration, net migration and landmarks; monthly strategic supply and demand for tools, iron, horses, cloth, salt and luxury goods with shortages; overextension beyond twelve provinces; higher army, fleet, court and treaty upkeep; a temporary reconstruction dividend after war.
 - **Diplomacy:** province sales and border exchanges with compensation, economic aid, loans with interest and default, international peace and trade conferences, mediation between two warring realms, multi-stage peace counter-offers, coalitions against aggressive great powers, mutual guarantee requests, and three lasting treaties (joint infrastructure pact, joint trading company, strategic partnership).
 - **Event chains:** eight two-stage chains (16 events) tied to real state: crisis and reform, long peace, succession, merchant charters, defeat, great works, vassal autonomy and crowded trade cities.
-- **Saves:** schema 3, migration from every older schema with a pre-migration backup, JSON export and import, readable errors and migration hints in the save list.
+- **Saves:** schema 4, migration from every older schema with a pre-migration backup, JSON export and import, readable errors and migration hints in the save list.
 - **World map:** one shared state for 2D and 3D, lighter renderer checks (hashed terrain/border signatures, throttled marker rebuilds while dragging, label repaint skipping when idle), touch/pinch support and automatic 2D fallback with retry after WebGL context loss.
 
 ## 2. Pillars
@@ -144,7 +144,7 @@ Every non-player realm is governed independently by a utility AI (`ai.js`) with 
 
 ## 11. Languages
 
-English is the source language; German and Polish dictionaries cover **2,931 keys** each with matching `{placeholders}`, no missing keys and no empty entries (`node tools/langcheck.mjs` reports 40 unused/dynamic extra keys, mostly generated text). Static UI, data registries, months and dates are localised. Dynamic history, notification and province-history entries store `key` and `vars` and render through `entryText()`; their 151 dotted keys have English defaults in `src/lang/en.js` and full German and Polish translations. Language can be switched live in Settings; `<html lang>` updates. Classic RTS translations remain intact inside the larger dictionary.
+English is the source language; German and Polish dictionaries cover **3,283 keys** each with matching `{placeholders}`, no missing keys and no empty entries (`node tools/langcheck.mjs` reports 40 unused/dynamic extra keys, mostly generated text). Static UI, data registries, months and dates are localised. Dynamic history, notification and province-history entries store `key` and `vars` and render through `entryText()`; their 238 dotted keys have English defaults in `src/lang/en.js` and full German and Polish translations. Language can be switched live in Settings; `<html lang>` updates. Classic RTS translations remain intact inside the larger dictionary.
 
 ## 12. What is intentionally not in this version
 
@@ -163,3 +163,15 @@ English is the source language; German and Polish dictionaries cover **2,931 key
 3. Localise dynamic narrative sentences in history, notifications and province history.
 4. Player-facing polish: first-year tutorial hints, deeper notification filters, save export/import UI, and native-speaker proofreading for DE/PL.
 5. More diplomatic pressure actions and player-side province sale offers; itemised favors instead of a single score. Grand Strategy multiplayer remains out of scope.
+
+## 1.8.0 — Living World, Advanced Warfare and Dynamic History
+
+Version 1.8.0 deepens the world rather than adding another map:
+
+- **Dynamic history.** Realms keep chronicles; world history has a year filter and realm/province timelines. Provinces grow from villages to market towns, cities and great cities with identities chosen from real population, urban life, buildings and terrain.
+- **Society.** Provinces hold cultural majorities and minorities; cultural tension, autonomy charters, slow assimilation and migration make culture a living system. Population growth is limited by carrying capacity.
+- **Crisis and civil war.** A visible crisis pressure index grows from inflation, unrest, corruption, inequality, cultural tension, war exhaustion and succession; it passes through calm, tension and political crisis. Deep crises can raise one of six factions (nobles, commons, burghers, military, clergy, separatists) into a real civil war with a rebel realm, war and armies. Outcomes are negotiated settlement, victory, revolution (new ruler and government) or secession (a new independent realm). Crisis events fire from real state.
+- **Advanced warfare.** Three-phase sieges, occupation policies, a naval invasion planner, calls to arms, general abilities and peace congresses; old simple occupation remains for field battles.
+- **Espionage and statecraft.** Networks, six missions, secrets with expiry, secret treaties, ultimatums, sanctions and peace congresses give non-military power real teeth.
+- **Economy.** Inflation index, slower-indexed fixed income, upkeep scaling with the tax base, and an inflation tax on idle hoards bound long-run reserves while keeping early budgets near balance.
+- **Interface.** New Factions panel, extended History, Intelligence, Military, Diplomacy and province views, Unrest map mode, and new event windows. Everything is in EN/DE/PL.

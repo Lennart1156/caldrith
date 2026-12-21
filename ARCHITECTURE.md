@@ -259,3 +259,10 @@ The 3D presentation (`src/renderer3d/`) is a real WebGL2 renderer over the same 
 - Online multiplayer rooms need `tools/server.mjs` (WebSocket relay at `/ws`). The static Pages site plays single player, campaign, scenario editor and local two-tab matches; the landing page says so.
 - `shots/` (local screenshots and test captures) is ignored by git; only the curated JPEGs in `assets/site/` are published.
 - Rule: after every change, commit and push to `main`. Pages rebuilds automatically, so the live site, the README and the code stay in step.
+
+## Grand Strategy 1.8.0 additions
+
+- New modules in `src/grandstrategy/`: `data_history.js` (factions, crisis events, spy missions, general abilities, city identities), `society.js` (city identity and settlement tiers, cultural tension, autonomy, assimilation, migration, resistance), `crisis.js` (pressure, stages, faction support, civil war lifecycle, revolution and secession, crisis events) and `espionage.js` (networks, missions, secrets, counter-intelligence).
+- `economy.js` adds the monthly inflation index (`state.inflation`), price-level indexing, carrying-capacity population growth and the idle-hoard inflation tax inside the monthly budget (`expenses.coinage`).
+- `military.js` adds phase sieges (`p.siege`), occupation policies, general abilities and invasion plans (`c.ai.invasionPlan`); `diplomacy.js` adds secret treaties, ultimatums (`state.diplomacy.ultimatums`), sanctions, peace congresses, war-call offers and AI treaty review; `politics.js` adds political strain from inflation, scale, cultural tension and real grievances to stability and unrest.
+- Saves are schema 4 (version 1.8.0); migration from schemas 0–3 fills all new fields and mirrors existing history into realm chronicles. Existing systems, Classic RTS and save keys are unchanged.

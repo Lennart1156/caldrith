@@ -10,9 +10,10 @@ import {
   GS_ADMIRAL_TRAITS, GS_SCENARIO_BY_ID, GS_SCENARIOS, GS_POLICIES, GS_TERRAINS, GS_PROJECTS,
 } from './data_world.js';
 import { getWorld, GRID_W, GRID_H, lonToGrid } from './worldmap.js';
+import { GS_CITY_IDENTITIES } from './data_history.js';
 
-export const GS_SCHEMA = 3;
-export const GS_GAME_VERSION = '1.7.0';
+export const GS_SCHEMA = 4;
+export const GS_GAME_VERSION = '1.8.0';
 export const FACTIONS = GS_ESTATE_KEYS;
 export const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'];
 
@@ -176,6 +177,59 @@ export function entryText(entry) {
   return t(entry.text || '');
 }
 
+// ------------------------------------------------------------------ 1.8.0 helpers: cities, capacity, inflation
+// Big cities earn an identity from real population, urban life and buildings. Small settlements keep no special identity.
+export function provinceCityIdentityId(p) {
+  if (!p) return null;
+  const b = p.buildings || {};
+  const pop = Number(p.population) || 0;
+  const urban = Number(p.urbanShare) || 0.14;
+  if (pop < 42000 || urban < 0.19) return null;
+  if (p.capital && pop >= 50000) return 'royal_capital';
+  if ((b.university || 0) >= 1 || (b.school || 0) >= 2) return 'academic_city';
+  if (p.port && (b.port || 0) >= 2) return 'harbour_city';
+  if ((b.market || 0) >= 2 || (b.exchange || 0) >= 1 || (b.town_hall || 0) >= 2) return 'market_city';
+  if ((b.workshop || 0) >= 2) return 'industrial_city';
+  if ((b.church || 0) >= 2) return 'pilgrimage_city';
+  if ((b.fort || 0) >= 2) return 'fortress_city';
+  return 'market_city';
+}
+export function settlementTierOf(p) {
+  const pop = Number(p?.population) || 0;
+  if (pop >= 95000) return 4;
+  if (pop >= 62000) return 3;
+  if (pop >= 42000) return 2;
+  return 1;
+}
+// Carrying capacity: land, farming, public works and trade can only feed so many people in one province.
+// Growth slows down near this limit, so long simulations do not grow without bound.
+export function provinceCarryingCapacity(state, p) {
+  const def = GS_PROVINCE_BY_ID[p.id] || {};
+  const ter = GS_TERRAINS[def.terrain] || GS_TERRAINS.plains;
+  const owner = state?.countries?.[p.owner];
+  const mods = owner ? effectiveModifiers(state, p.owner) : {};
+  const b = p.buildings || {};
+  const hub = provinceTradeHubLevel(p);
+  const base = 34000 + (p.agriculture || 1) * 26000 * (ter.food || 1) + (p.development || 2) * 4200 + (b.farm || 0) * 6500 + (b.granary || 0) * 5200 + (b.warehouse || 0) * 2600 + hub * 2400 + (b.market || 0) * 1400 + (p.terrain === 'coast' ? 4000 : 0);
+  const climate = p.climate === 'Mediterranean' ? 1.08 : p.climate === 'Subarctic' ? 0.82 : p.climate === 'Cool Temperate' ? 0.94 : 1;
+  return Math.round(base * climate * (1 + Math.min(0.35, mods.popGrowth || 0) + (p.localMods?.foodMult || 0)));
+}
+// Price level: 100 = pre-inflation baseline. Costs and upkeep rise with it; fixed incomes rise more slowly.
+export function priceLevel(state) {
+  const idx = Number(state?.inflation?.index);
+  return Math.max(1, Math.min(3.5, (Number.isFinite(idx) && idx > 0 ? idx : 100) / 100));
+}
+export function provinceCultureShare(p, culture) {
+  if (!p) return 0;
+  if (p.culture === culture) {
+    let share = 1;
+    for (const m of p.minorities || []) share -= (m.share || 0);
+    return Math.max(0.35, share);
+  }
+  const m = (p.minorities || []).find(x => x.culture === culture);
+  return m ? Math.max(0, m.share || 0) : 0;
+}
+
 // ------------------------------------------------------------------ province identity, trade hubs and regional integration
 export function provinceSpecialization(p) {
   const b = p.buildings || {};
@@ -258,13 +312,14 @@ function modifierSignature(state, c, cid) {
   if (c.projects) for (const def of GS_PROJECTS) parts.push(def.id + ':' + (c.projects[def.id] || 0));
   const treaties = state.diplomacy && state.diplomacy.treaties;
   if (treaties) for (const tr of treaties) if (tr.a === cid || tr.b === cid) parts.push(tr.type + ':' + tr.a + ':' + tr.b);
-  let lr = 0, la = 0, ln = 0;
+  let lr = 0, la = 0, ln = 0, cityKey = '';
   for (const pr of provinceListOf(state)) {
     if (pr.controller !== cid) continue;
-    const lm = pr.localMods; if (!lm) continue;
-    lr += lm.researchMult || 0; la += lm.adminMult || 0; ln += lm.navalCap || 0;
+    const lm = pr.localMods;
+    if (lm) { lr += lm.researchMult || 0; la += lm.adminMult || 0; ln += lm.navalCap || 0; }
+    if (pr.identity) cityKey += pr.identity[0];
   }
-  parts.push(lr.toFixed(4), la.toFixed(4), ln.toFixed(4));
+  parts.push(lr.toFixed(4), la.toFixed(4), ln.toFixed(4), cityKey);
   const r = c.ruler;
   if (r) parts.push(String(r.adm || 4), String(r.dip || 4), String(r.mil || 4), r.alignment || '');
   if (c.regency) parts.push(String(c.regency.untilYear));
@@ -339,16 +394,23 @@ export function effectiveModifiers(state, cid) {
     else if (tr.type === 'strategic_partnership') { m.diploMult += 0.08; m.tradeMult += 0.025; m.researchMult += 0.03; m.prestigePerTurn += 0.04; }
   }
   // Local buildings (schools, town halls, harbours, warehouses) add a modest national share of their local modifiers.
-  let localResearch = 0, localAdmin = 0, localNaval = 0;
+  let localResearch = 0, localAdmin = 0, localNaval = 0, academicCities = 0, fortressCities = 0, pilgrimCities = 0;
   for (const pr of Object.values(state.provinces || {})) {
-    if (pr.controller !== cid || !pr.localMods) continue;
+    if (pr.controller !== cid) continue;
+    if (pr.identity === 'academic_city') academicCities++;
+    else if (pr.identity === 'fortress_city') fortressCities++;
+    else if (pr.identity === 'pilgrimage_city') pilgrimCities++;
+    if (!pr.localMods) continue;
     localResearch += pr.localMods.researchMult || 0;
     localAdmin += pr.localMods.adminMult || 0;
     localNaval += pr.localMods.navalCap || 0;
   }
-  m.researchMult += Math.min(0.2, localResearch * 0.15);
+  m.researchMult += Math.min(0.2, localResearch * 0.15) + Math.min(0.06, academicCities * 0.012);
   m.adminMult += Math.min(0.2, localAdmin * 0.15);
   m.navalCap += Math.min(0.2, localNaval * 0.2);
+  m.armyDef += Math.min(0.04, fortressCities * 0.006);
+  m.stability += Math.min(3, pilgrimCities * 0.5);
+  m.cultureInfluence += Math.min(0.15, pilgrimCities * 0.03);
   // The ruler's abilities shape daily government.
   if (c.ruler) {
     m.adminMult += ((c.ruler.adm || 4) - 4) * 0.015;
@@ -407,12 +469,20 @@ export function provinceOutput(state, p) {
   const role = provinceSpecialization(p);
   const hub = country ? provinceTradeHubLevel(p) : 0;
   const integ = country ? provinceIntegration(state, p) : 0;
+  const idDef = GS_CITY_IDENTITIES[p.identity || ''] || null;
+  const idProd = 1 + (idDef?.effects?.production || 0);
+  const idTrade = 1 + (idDef?.effects?.tradeMult || 0);
+  const idTax = 1 + (idDef?.effects?.taxMult || 0);
+  const occupied = p.controller !== p.owner;
+  const resistMult = occupied ? Math.max(0.3, 1 - (p.resistance || 0) / 150) : 1;
+  const cultureMalus = 1 - Math.min(0.12, (p.culturalTension || 0) / 600);
+  const localOrder = resistMult * cultureMalus;
   const roleBonus = {
     grain: { food: 1.07 }, timber: { timber: 1.1 }, mining: { stone: 1.1, iron: 1.1 }, crafts: { tools: 1.12, cloth: 1.12 },
     maritime: { salt: 1.1, trade: 1.1 }, pastoral: { horses: 1.12 }, frontier: {}, trade: { trade: 1.06 },
   }[role] || {};
   const roleMult = (k) => roleBonus[k] || 1;
-  const prodMult = (1 + Math.min(0.5, (local.production || 0) + (mods.production || 0))) * (1 + integ);
+  const prodMult = (1 + Math.min(0.5, (local.production || 0) + (mods.production || 0))) * (1 + integ) * idProd * localOrder;
   const food = (popK * 0.55 * p.agriculture * ter.food * seasonFood * weatherFood * dev * stab * (1 + Math.min(0.7, mods.foodMult || 0) + Math.min(0.3, local.foodMult || 0)) + (b.farm || 0) * 2.4) * roleMult('food') * (1 + integ * 0.4);
   // Timber follows real woodland: timber provinces and forests outproduce open grain country.
   const timberBase = def.resource === 'timber' ? 1.7 : def.terrain === 'forest' ? 0.95 : def.resource === 'grain' ? 0.45 : 0.35;
@@ -438,9 +508,10 @@ export function provinceOutput(state, p) {
   const adminBonus = 1 + Math.min(0.3, (mods.adminMult || 0) * 0.25);
   const localTax = (1 + Math.min(0.25, local.taxMult || 0)) * (1 + hub * 0.025);
   const tax = economy * 0.94 * taxBonus * taxRateBonus * adminBonus * localTax;
-  const trade = economy * 0.18 * (1 + Math.min(0.45, (mods.tradeMult || 0) * 0.4)) * localTrade * terrainTrade * roleMult('trade');
+  const trade = economy * 0.18 * (1 + Math.min(0.45, (mods.tradeMult || 0) * 0.4)) * localTrade * terrainTrade * roleMult('trade') * idTrade;
+  const taxAfterIdentity = tax * idTax;
   const supplyCap = 8 + (p.infrastructure - 1) * 1.1 + (b.warehouse || 0) * 3 + (b.road || 0) * 1.2 + (b.port || 0) * 1.5 + integ * 5 + hub * 0.5 + (role === 'frontier' ? 2 : 0);
-  return { food, timber, stone, iron, horses, tools, cloth, salt, luxury, economy, tax, trade, supplyCap, seasonFood, weather, climate };
+  return { food, timber, stone, iron, horses, tools, cloth, salt, luxury, economy, tax: taxAfterIdentity, trade, supplyCap, seasonFood, weather, climate, localOrder };
 }
 export function provinceWeather(state, lat, lon, season) {
   const r = hashStr(`${state.seed}|${state.date.year}|${season}|${Math.round(lat)}|${Math.round(lon)}`, 7) % 100;
@@ -534,10 +605,11 @@ export function createState(opts = {}) {
     seed, rng: (hashStr(String(seed) + scenario.id, 17) >>> 0) || 1,
     date: parseDate(scenario.startDate), startDate: parseDate(scenario.startDate), endDate: parseDate(scenario.endDate), dayCount: 0,
     speed: 1, paused: false, playerId, observer,
-    countries: {}, provinces: {}, diplomacy: { relations: {}, trust: {}, treaties: [], wars: [], vassals: {}, offers: [], marriages: [], rivals: [], memories: [], loans: [], coalitions: [], conferences: [] }, wars: [],
+    countries: {}, provinces: {}, diplomacy: { relations: {}, trust: {}, treaties: [], wars: [], vassals: {}, offers: [], marriages: [], rivals: [], memories: [], loans: [], coalitions: [], conferences: [], ultimatums: [], sanctions: [], congresses: [] }, wars: [],
     armies: [], fleets: [], battles: [], battleReports: [], victory: { achieved: false, winner: null, condition: null, continued: false },
     trade: { prices: {}, agreements: [] }, events: { queue: [], cooldowns: {} }, history: [], notifications: [],
-    stats: { yearly: [] }, mapHistory: [], nextId: { army: 1, fleet: 1, war: 1, battle: 1, treaty: 1, trade: 1, history: 1, notification: 1, event: 1, front: 1 },
+    inflation: { index: 100, rate: 0, moneySupply: 0, output: 0, history: [] },
+    stats: { yearly: [] }, mapHistory: [], nextId: { army: 1, fleet: 1, war: 1, battle: 1, treaty: 1, trade: 1, history: 1, notification: 1, event: 1, front: 1, mission: 1, sanction: 1, ultimatum: 1, rebel: 1 },
     settings: { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false, historyYear: null, difficulty },
   };
   Object.defineProperty(state, 'world', { value: world, enumerable: false, writable: true, configurable: true });
@@ -569,9 +641,11 @@ export function createState(opts = {}) {
       budget: { army: 1, works: 1, court: 1 },
       cycle: { phase: 'Stable', momentum: 0, outputIndex: 100, sinceYear: startYear, badMonths: 0, goodMonths: 0, ema: null, history: [] },
       diplomaticReputation: 50,
-      tradeIncome: 0, taxIncome: 0, warExhaustion: 0, scenarioMods: {}, objectives: [], construction: [], intel: { network: 20, counter: 20 }, achievements: [], achievementDates: {},
+      tradeIncome: 0, taxIncome: 0, warExhaustion: 0, scenarioMods: {}, objectives: [], construction: [], intel: { network: 20, counter: 20, networks: {}, secrets: {}, missions: [] }, achievements: [], achievementDates: {},
       projects: {}, activeProject: null, chains: {}, lastWarEndDay: null, lastWarStartDay: null, lastWarLostDay: null, lastSuccessionDay: null,
       lastTradeTreatyDay: null, lastGreatWorkDay: null, lastGreatWorkProvince: null, lastGreatWorkProject: null, overextension: 0, resourceBalance: {}, shortages: [],
+      crisis: { pressure: 0, stage: 'calm', sinceDay: 0, peak: 0 }, civilWar: null, lastRevolutionDay: null, lastCrisisDay: null, occupationPolicy: 'measured',
+      lastSpyScandalDay: null, lastUltimatumDay: null, chronicle: [],
       score: 0,
     };
     c.ruler.age = Math.max(18, c.ruler.age || 30);
@@ -640,6 +714,7 @@ export function createState(opts = {}) {
       literacy: 0.1 + hf * 0.12 + (def.capital ? 0.06 : 0), climate: climateZone(def.lat, def.lon),
       buildings, port: !!(buildings.port > 0 && geo && geo.coastal), devastation: 0, occupiedSince: null, controlSince: null,
       buildingsQueue: [], events: [], history: [], landmarks: [], migrationNet: 0,
+      minorities: [], culturalAutonomy: 0, culturalTension: 0, resistance: 0, identity: null, identitySinceYear: null, settlementTier: 1, siege: null,
     };
     // Apply realm-specific starting buildings and development from the country identity profile.
     const cdef = GS_COUNTRY_BY_ID[def.country];
@@ -652,6 +727,20 @@ export function createState(opts = {}) {
       }
     }
     p.supplyCapacity = 8 + (p.infrastructure - 1) * 1.1 + (p.buildings.warehouse || 0) * 3 + (p.buildings.port || 0) * 1.5;
+    // Mixed border regions start with a minority culture, which the society system later tracks and integrates.
+    const nbCultures = [...new Set((geo?.neighbors || []).map(ni => {
+      const ng = world.provinces[ni]; const np = ng ? GS_PROVINCE_SEEDS.find(s => s.id === ng.id) : null;
+      return np ? (GS_COUNTRY_BY_ID[np.country]?.culture || null) : null;
+    }).filter(cu => cu && cu !== p.culture))];
+    if (nbCultures.length && ((h >>> 4) % 100) < 45) {
+      const mc = nbCultures[(h >>> 8) % nbCultures.length];
+      const share = Math.round((0.03 + ((h >>> 12) % 10) / 100) * 100) / 100;
+      p.minorities = [{ culture: mc, share }];
+      p.culturalTension = 14 + Math.round(hf * 12);
+    }
+    p.identity = provinceCityIdentityId(p);
+    p.identitySinceYear = p.identity ? state.date.year : null;
+    p.settlementTier = settlementTierOf(p);
     p.landmarks = provinceLandmarks(p);
     p.history.push({ day: 0, date: formatDate(state.date), year: state.date.year, type: 'founding', text: `${def.name} is part of ${country.name}.` });
     state.provinces[def.id] = p;
@@ -742,6 +831,15 @@ export function addHistory(state, entry) {
   const item = { id: state.nextId.history++, day: state.dayCount, date: formatDate(state.date), year: state.date.year, month: state.date.month, type: entry.type || 'event', countryId: entry.countryId || null, text: entry.text != null ? entry.text : t(entry.key, entry.vars), importance: entry.importance || 1 };
   if (entry.key) { item.key = entry.key; item.vars = entry.vars || {}; }
   state.history.push(item);
+  // Every realm keeps its own chronicle next to the world history, so a long campaign stays readable even when old entries scroll out.
+  if (item.countryId && state.countries && state.countries[item.countryId]) {
+    const rc = state.countries[item.countryId];
+    if (!Array.isArray(rc.chronicle)) rc.chronicle = [];
+    const ce = { day: item.day, date: item.date, year: item.year, type: item.type, text: item.text, importance: item.importance };
+    if (item.key) { ce.key = item.key; ce.vars = item.vars; }
+    rc.chronicle.push(ce);
+    if (rc.chronicle.length > 260) rc.chronicle.splice(0, rc.chronicle.length - 260);
+  }
   if (state.history.length > 2500) state.history.splice(0, state.history.length - 2500);
   return item;
 }

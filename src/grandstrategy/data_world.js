@@ -182,6 +182,7 @@ export const GS_MAP_MODES = [
   { id: 'weather', name: 'Weather', desc: 'Current season and weather in each region.' },
   { id: 'research', name: 'Research and Learning', desc: 'Literacy, schools and the owner’s research standing.' },
   { id: 'influence', name: 'Spheres of Influence', desc: 'Diplomatic blocs: federation, alliance, vassalage, guarantees and trade ties with the selected realm.' },
+  { id: 'unrest', name: 'Unrest and Crisis', desc: 'Cultural tension, occupation resistance and political crisis pressure in each province.' },
 ];
 
 export const GS_VICTORIES = [
