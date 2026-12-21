@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy Architecture
 
-This document describes the internal structure of the Grand Strategy mode as of version 1.4.0 (save schema 2). For Classic RTS architecture see [ARCHITECTURE.md](ARCHITECTURE.md).
+This document describes the internal structure of the Grand Strategy mode as of version 1.6.0 (save schema 2). For Classic RTS architecture see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 1. Design constraints
 
@@ -63,7 +63,7 @@ Shared language service: `src/i18n.js` with `src/lang/de.js`, `src/lang/pl.js`. 
 
 `createState(opts)` builds a fresh state for `{ seed, scenarioId, playerId, observer }`:
 
-- Meta: `schema` (`GS_SCHEMA = 2`), `gameVersion` (`GS_GAME_VERSION = '1.4.0'`), `seed`, `rng`, `scenarioId`, `playerId`, `observer`, `startDate`, `endDate`, `date`, `dayCount`, `paused`, `speed`, `autoSaveAt`, `worldTension`.
+- Meta: `schema` (`GS_SCHEMA = 2`), `gameVersion` (`GS_GAME_VERSION = '1.6.0'`), `seed`, `rng`, `scenarioId`, `playerId`, `observer`, `startDate`, `endDate`, `date`, `dayCount`, `paused`, `speed`, `autoSaveAt`, `worldTension`.
 - `countries`: keyed by realm id, with ruler/heir/family, **ruler alignment**, **ruler lineage chronicle**, **regency**, **succession crisis**, doctrine (`doctrine`, `lastDoctrineChange`), liberty desire, technology lag, government, succession, legitimacy, stability, prestige, unity, war exhaustion, corruption, administrative efficiency, treasury, nine resources, manpower, influence, culture/religion influence, laws, policies, **8 estates**, advisors/court, generals, admirals, technologies, research, focus, focus history, decisions, construction queue, modifiers, intelligence, achievements, objectives, yearly history, AI bookkeeping (personality, long-term goals), defeated/collapse timers.
 - `provinces`: keyed by province id, with index, owner, controller, occupation metadata, population, urban/rural share, development, infrastructure, economy, agriculture, **industry, livingStandard, unemployment, literacy, climate**, stability, devastation, fortification, buildings, local modifiers, buildings queue, port flag, supply capacity, terrain, resource.
 - `diplomacy`: `relations`, `trust` (pair keys), `treaties` (incl. `defensive_pact`, `federation`), `vassals`, `offers`, `marriages`, **`rivals`**, **`memories`** (broken treaties with weight and expiry).
@@ -154,7 +154,7 @@ Validation examples: build checks ownership/control, coastal requirement, prereq
 ## 13. Saves (`save.js`)
 
 - Keys: `GS_SAVE_PREFIX = 'gs_save_'`; slots `1..6`, `auto`, `quick`; `GS_AUTOSAVE_SLOT = 'auto'`. Settings and camera use `gs_settings` in `ui.js`; mod packs use `gs_mods`.
-- `saveMeta` stores format `caldrith-grand-strategy`, `schema: GS_SCHEMA (2)`, `gameVersion: '1.4.0'`, scenario, player/observer, date, year, seed, saved timestamp, province count, treasury, **camera**, **mapMode**.
+- `saveMeta` stores format `caldrith-grand-strategy`, `schema: GS_SCHEMA (2)`, `gameVersion: '1.6.0'`, scenario, player/observer, date, year, seed, saved timestamp, province count, treasury, **camera**, **mapMode**.
 - `serializeState(state)`: returns `JSON.stringify({ meta, state })`; the non-enumerable world is not serialised and is rebuilt on load.
 - `migrateSave(raw)`: accepts string/object, validates structure, rejects saves from newer schemas, upgrades earlier schema fields (construction, frontlines, battle reports, victory, per-country fields, province `port` in schema 1; rivals, memories, map history and `settings.historyYear` in schema 2), stamps current schema/version.
 - `deserializeState`: migrates, calls `initializeState` (which fills missing 1.4 fields and records a baseline map snapshot when `mapHistory` is empty) then `rebuildDerived`, so derived data is recomputed from authoritative fields.

@@ -8,6 +8,81 @@ import {
   clampNum, dateKey, formatDate, provinceWeather, hashStr, seasonIndex,
 } from './state.js';
 
+export const BUDGET_AREAS = ['army', 'works', 'court'];
+export const BUDGET_LEVEL_NAMES = ['Low', 'Standard', 'High'];
+export function getBudget(c) {
+  const b = (c && c.budget) || {};
+  const lvl = (v) => Math.max(0, Math.min(2, Number.isFinite(Number(v)) ? Math.round(Number(v)) : 1));
+  return { army: lvl(b.army), works: lvl(b.works), court: lvl(b.court) };
+}
+export function setBudgetPriority(state, c, area, level, silent = false) {
+  if (!BUDGET_AREAS.includes(area)) return { ok: false, reason: 'Unknown budget area.' };
+  const lv = Number(level);
+  if (![0, 1, 2].includes(lv)) return { ok: false, reason: 'Budget level must be 0, 1 or 2.' };
+  c.budget = getBudget(c);
+  if (c.budget[area] === lv) return { ok: false, reason: 'That budget priority is already set.' };
+  c.budget[area] = lv;
+  if (!silent) {
+    addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} set its ${area} budget to ${BUDGET_LEVEL_NAMES[lv]}.`, importance: 1 });
+    if (state.playerId === c.id) notify(state, c.id, 'info', `Budget priority set: ${area} ${BUDGET_LEVEL_NAMES[lv]}.`);
+  }
+  return { ok: true, budget: c.budget, area, level: lv };
+}
+// Economic cycle settings: income multipliers follow the phase, and unrest reacts in politics.js.
+export const CYCLE_MULT = {
+  Boom: { tax: 1.1, trade: 1.12 },
+  Stable: { tax: 1, trade: 1 },
+  Recession: { tax: 0.9, trade: 0.88 },
+  Depression: { tax: 0.78, trade: 0.72 },
+};
+export function cycleIncomeMultiplier(c) {
+  const phase = c && c.cycle ? c.cycle.phase : 'Stable';
+  return CYCLE_MULT[phase] || CYCLE_MULT.Stable;
+}
+export function updateEconomicCycle(state, c, output) {
+  if (!c.cycle) c.cycle = { phase: 'Stable', momentum: 0, outputIndex: 100, sinceYear: state.date.year, badMonths: 0, goodMonths: 0, ema: null, history: [] };
+  const cyc = c.cycle;
+  cyc.history = cyc.history || [];
+  if (!Number.isFinite(output) || output <= 0) return cyc;
+  if (cyc.ema == null || !Number.isFinite(cyc.ema) || cyc.ema <= 0) { cyc.ema = output; cyc.baseline = cyc.baseline || output; cyc.outputIndex = 100; return cyc; }
+  if (!cyc.baseline) cyc.baseline = cyc.ema;
+  const momentum = clampNum((output - cyc.ema) / Math.max(1, cyc.ema) * 100, -30, 30);
+  cyc.ema = cyc.ema + (output - cyc.ema) * 0.25;
+  cyc.momentum = Math.round(momentum * 10) / 10;
+  cyc.outputIndex = Math.round(clampNum(100 * output / Math.max(1, cyc.baseline), 40, 250) * 10) / 10;
+  const oldPhase = cyc.phase || 'Stable';
+  const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
+  const provs = countryProvinces(state, c.id).filter(p => p.controller === c.id);
+  const avgDev = provs.length ? provs.reduce((n, p) => n + (p.devastation || 0), 0) / provs.length : 0;
+  const balance = c.economy?.lastMonth?.balance ?? 0;
+  const bad = momentum <= -2.2 || (c.warExhaustion > 50 && momentum <= 0) || (c.treasury < -250 && balance < 0) || avgDev > 12;
+  const good = momentum >= 2.2 && balance > -8 && c.warExhaustion < 55;
+  if (bad) { cyc.badMonths = (cyc.badMonths || 0) + 1; cyc.goodMonths = 0; }
+  else if (good) { cyc.goodMonths = (cyc.goodMonths || 0) + 1; cyc.badMonths = 0; }
+  else { cyc.badMonths = Math.max(0, (cyc.badMonths || 0) - 1); cyc.goodMonths = Math.max(0, (cyc.goodMonths || 0) - 1); }
+  let phase = oldPhase;
+  if (cyc.badMonths >= 2) {
+    phase = (momentum <= -7 || c.warExhaustion > 65 || avgDev > 20 || (c.treasury < -400 && momentum <= -2)) ? 'Depression' : 'Recession';
+  } else if (oldPhase === 'Recession' || oldPhase === 'Depression') {
+    if (cyc.goodMonths >= 2 && momentum >= 3) phase = 'Boom';
+    else if (cyc.goodMonths >= 1 || momentum > 0.5) phase = 'Stable';
+  } else if (oldPhase === 'Boom') {
+    if (cyc.badMonths >= 1 && momentum <= -0.5) phase = 'Stable';
+  } else if (cyc.goodMonths >= 2) {
+    phase = momentum >= 4 && (c.treasury > 60 || balance > 4) ? 'Boom' : 'Stable';
+  }
+  if (phase !== oldPhase) {
+    cyc.phase = phase; cyc.sinceYear = state.date.year; cyc.sinceDay = state.dayCount;
+    cyc.history.push({ day: state.dayCount, date: formatDate(state.date), phase });
+    if (cyc.history.length > 12) cyc.history.shift();
+    const label = { Boom: 'an economic boom', Stable: 'stable conditions', Recession: 'a recession', Depression: 'a deep depression' }[phase];
+    addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} entered ${label}.`, importance: phase === 'Boom' || phase === 'Depression' ? 3 : 2 });
+    if (state.playerId === c.id) notify(state, c.id, phase === 'Boom' ? 'good' : (phase === 'Stable' ? 'info' : 'warn'), `The economy entered ${label}.`);
+  } else cyc.phase = phase;
+  void atWar;
+  return cyc;
+}
+
 export function marketPrice(state, resource) {
   return state.trade.prices[resource] || GS_RESOURCE_BY_ID[resource]?.basePrice || 1;
 }
@@ -107,10 +182,12 @@ export function processMonth(state) {
     const provs = countryProvinces(state, c.id);
     outputs[c.id] = {};
     let totalFoodNeed = 0;
+    let cycleOutput = 0;
     for (const p of provs) {
       if (p.controller !== c.id) continue; // occupied provinces send their surplus to the controller instead
       const out = provinceOutput(state, p);
       outputs[c.id][p.id] = out;
+      cycleOutput += (out.economy * 0.7 + out.tax + out.trade) * (p.population / 1000) * 0.05;
       for (const r of GS_RESOURCE_IDS) {
         if (r === 'food') continue;
         const gain = out[r] || 0;
@@ -145,9 +222,11 @@ export function processMonth(state) {
       if (state.playerId === c.id) notify(state, c.id, 'warn', `Food shortage in ${c.name}: the granaries are empty.`);
     } else c.foodShortage = false;
 
-    // National treasury: taxes and province trade income.
-    const provTax = c.taxIncome;
-    const provTrade = c.tradeIncome;
+    // National treasury: taxes and province trade income, shaped by the economic cycle and war exhaustion.
+    const cycMult = cycleIncomeMultiplier(c);
+    const warIncomeMult = 1 - Math.min(0.3, Math.max(0, c.warExhaustion || 0) * 0.003);
+    const provTax = c.taxIncome * cycMult.tax * warIncomeMult;
+    const provTrade = c.tradeIncome * cycMult.trade * warIncomeMult;
 
     // Trade agreements are settled above; this country's net share is added here.
     const agreementGold = agGold[c.id] || 0;
@@ -156,17 +235,17 @@ export function processMonth(state) {
     const totalIncome = provTax + provTrade + agreementGold;
     c.treasury += totalIncome;
 
-    // Expenses: army, fleet, administration, court, buildings upkeep, research and interest.
+    // Expenses: army, fleet, administration, court, buildings upkeep, research and interest. Budget priorities shift each share.
     const controlled = Object.values(state.provinces).filter(p => p.controller === c.id);
-    const armyUpkeep = state.armies.filter(a => a.country === c.id).reduce((n, a) => n + a.strength * 4 * ((GS_TEMPLATE_BY_ID[a.template] || {}).upkeepMult || 1), 0) * Math.max(0.5, 1 - (mods.goldUpkeepDown || 0));
+    const armyUpkeep = state.armies.filter(a => a.country === c.id).reduce((n, a) => n + a.strength * 4 * ((GS_TEMPLATE_BY_ID[a.template] || {}).upkeepMult || 1), 0) * Math.max(0.5, 1 - (mods.goldUpkeepDown || 0)) * (mods.armyUpkeepMult ?? 1);
     const fleetUpkeep = state.fleets.filter(f => f.country === c.id).reduce((n, f) => n + f.ships * 3 + f.transports * 2, 0);
     const adminUpkeep = controlled.length * 1.8 * (1 + (mods.goldUpkeep || 0)) * (0.9 + (c.adminEfficiency || 50) / 500 + 0.1);
-    const courtUpkeep = controlled.length ? 6 + (1 + (mods.goldUpkeep || 0)) : 0;
+    const courtUpkeep = controlled.length ? (6 + (1 + (mods.goldUpkeep || 0))) * (mods.courtUpkeepMult ?? 1) : 0;
     let buildingUpkeep = 0;
     for (const p of controlled) for (const lv of Object.values(p.buildings || {})) buildingUpkeep += (lv || 0) * 0.35;
-    buildingUpkeep *= Math.max(0.5, 1 + (mods.goldUpkeep || 0) * 0.5);
+    buildingUpkeep *= Math.max(0.5, 1 + (mods.goldUpkeep || 0) * 0.5) * (mods.worksUpkeepMult ?? 1);
     const researchCost = c.research ? (GS_TECH_BY_ID[c.research.id]?.cost || 100) * 0.012 : 0;
-    const interest = c.treasury < 0 ? Math.min(80, Math.abs(c.treasury) * 0.012) : 0;
+    const interest = c.treasury < 0 ? Math.min(80, Math.abs(c.treasury) * 0.012 * Math.max(0.25, 1 - Math.min(0.6, mods.interestDown || 0))) : 0;
     const expenses = { army: armyUpkeep, fleet: fleetUpkeep, admin: adminUpkeep, court: courtUpkeep, buildings: buildingUpkeep, research: researchCost, interest };
     let totalExpenses = 0;
     for (const v of Object.values(expenses)) totalExpenses += v;
@@ -190,16 +269,18 @@ export function processMonth(state) {
       if (c.debt > 400) { c.stability = clampNum(c.stability - 0.4, 0, 100); if (state.playerId === c.id && !c.debtWarned) { notify(state, c.id, 'warn', 'The treasury is in debt. Reduce spending or raise income.'); c.debtWarned = true; } }
     } else { c.debt = 0; c.debtWarned = false; }
 
-    // Monthly manpower.
+    // Monthly manpower: war exhaustion slows recovery.
     const pop = provs.reduce((n, p) => n + p.population, 0);
     const maxManpower = Math.max(4000, pop * 0.06);
-    c.manpower = Math.min(maxManpower, c.manpower + pop * 0.0007 * (1 + (mods.recruitment || 0)));
+    const manpowerWar = 1 - Math.min(0.5, Math.max(0, c.warExhaustion || 0) * 0.004);
+    c.manpower = Math.min(maxManpower, c.manpower + pop * 0.0007 * (1 + (mods.recruitment || 0)) * manpowerWar);
     c.income = totalIncome;
     c.expense = totalExpenses;
     c.taxIncome = 0; c.tradeIncome = 0; c.agreementGold = 0;
-    c.economy.lastMonth = { month: dateKey(state.date), tax: provTax, trade: provTrade, agreements: agreementGold, totalIncome, expenses, totalExpenses, balance: totalIncome - totalExpenses };
+    c.economy.lastMonth = { month: dateKey(state.date), tax: provTax, trade: provTrade, agreements: agreementGold, totalIncome, expenses, totalExpenses, balance: totalIncome - totalExpenses, cycle: c.cycle?.phase || 'Stable', cycleTaxMult: cycMult.tax * warIncomeMult, cycleTradeMult: cycMult.trade * warIncomeMult, warIncomeMult };
     c.economy.history.push(c.economy.lastMonth);
     if (c.economy.history.length > 120) c.economy.history.shift();
+    updateEconomicCycle(state, c, cycleOutput);
   }
   // Population and province drift are monthly too (slow rates).
   processPopulationMonth(state);
@@ -221,7 +302,9 @@ export function processPopulationMonth(state) {
     p.literacy = clampNum((p.literacy ?? 0.12) + (litTarget - (p.literacy ?? 0.12)) * 0.02, 0.02, 0.85);
     const foodGood = (owner && owner.foodShortage) ? -0.0015 : (season === 0 ? 0.00004 : 0.00012);
     const climateBirth = p.climate === 'Subarctic' ? -0.00002 : p.climate === 'Mediterranean' ? 0.00003 : 0;
-    let rate = (p.controller !== p.owner ? -0.0012 : 0) + foodGood + climateBirth + (mods.popGrowth || 0) / 10 + (p.stability - 55) / 300000 + (p.livingStandard - 50) / 400000 + (out.weather === 'Drought' ? -0.0002 : 0) - Math.max(0, (p.unemployment || 0) - 0.12) * 0.002;
+    const cycPhase = owner?.cycle?.phase;
+    const cycleGrowth = cycPhase === 'Depression' ? -0.0006 : cycPhase === 'Recession' ? -0.00025 : cycPhase === 'Boom' ? 0.0001 : 0;
+    let rate = (p.controller !== p.owner ? -0.0012 : 0) + foodGood + climateBirth + cycleGrowth + (mods.popGrowth || 0) / 10 + (p.stability - 55) / 300000 + (p.livingStandard - 50) / 400000 + (out.weather === 'Drought' ? -0.0002 : 0) - Math.max(0, (p.unemployment || 0) - 0.12) * 0.002 * (cycPhase === 'Boom' ? 0.6 : 1);
     rate = clampNum(rate, -0.003, 0.0018);
     p.population = Math.max(800, Math.round(p.population * (1 + rate)));
     // Urbanisation grows with trade, markets and schools.

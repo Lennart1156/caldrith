@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy Design
 
-Version 1.4.0 · menu entry **Grand Strategy** · one dynamic 2D/3D world map
+Version 1.6.0 · menu entry **Grand Strategy** · one dynamic 2D/3D world map
 
 ## 1. Vision
 
@@ -148,6 +148,6 @@ English is the source language; German and Polish dictionaries cover **2,311 key
 
 1. Re-verify the 1.4.0 interface and unified map on wide desktop viewports and real touch devices, including graphics presets and sustained 3D performance.
 2. Grow the world further from 96 toward the upper end of the 80–120 target if province density stays readable and AI performance holds.
-3. Align every victory tooltip with its exact `checkVictory` threshold and add dedicated victory-condition tests.
-4. More Grand Strategy balance seeds and a dedicated multi-country long-run balance report for the 96-province world.
-5. Player-facing polish: first-year tutorial hints, deeper notification filters, save export/import UI, and proofreading passes for DE/PL.
+3. More Grand Strategy balance seeds and a dedicated multi-country long-run balance report for the 96-province world with budgets and cycles.
+4. Player-facing polish: first-year tutorial hints, deeper notification filters, save export/import UI, and proofreading passes for DE/PL.
+5. More diplomatic pressure actions and player-side province sale offers; itemised favors instead of a single score.

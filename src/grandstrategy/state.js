@@ -11,7 +11,7 @@ import {
 import { getWorld, GRID_W, GRID_H, lonToGrid } from './worldmap.js';
 
 export const GS_SCHEMA = 2;
-export const GS_GAME_VERSION = '1.5.0';
+export const GS_GAME_VERSION = '1.6.0';
 export const FACTIONS = GS_ESTATE_KEYS;
 export const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'];
 
@@ -143,6 +143,7 @@ export function effectiveModifiers(state, cid) {
     orgMult: 0, supplyMult: 0, navalCap: 0, popGrowth: 0, devDiscount: 0, fortMult: 0, recruitment: 0, marchSpeed: 0,
     goldUpkeep: 0, goldUpkeepDown: 0, prestigePerTurn: 0, legitimacyPerTurn: 0, corruptionDown: 0, ironUp: 0, stability: 0,
     legitimacy: 0, unity: 0, cultureInfluence: 0, population: 0, prestige: 0,
+    production: 0, interestDown: 0, armyRecovery: 0, armyEquip: 0,
   };
   const alias = {
     tax: 'taxMult', admin: 'adminMult', recruit: 'recruitment', research: 'researchMult', diplo: 'diploMult', army: 'armyAtk',
@@ -209,6 +210,21 @@ export function effectiveModifiers(state, cid) {
     else if (align === 'Trader') { m.tradeMult += 0.06; m.taxMult += 0.02; }
   }
   if (c.regency) { m.adminMult -= 0.04; m.legitimacyPerTurn -= 0.02; }
+  // National budget priorities: army, public works and court each shift real spending and output.
+  const budget = c.budget || {};
+  const lvl = (v) => Math.max(0, Math.min(2, Number.isFinite(Number(v)) ? Math.round(Number(v)) : 1));
+  const ba = lvl(budget.army), bw = lvl(budget.works), bc = lvl(budget.court);
+  m.armyUpkeepMult = [0.8, 1, 1.3][ba];
+  m.worksUpkeepMult = [0.75, 1, 1.25][bw];
+  m.courtUpkeepMult = [0.8, 1, 1.25][bc];
+  m.buildSpeed += [-0.12, 0, 0.2][bw];
+  m.researchMult += [-0.08, 0, 0.14][bc];
+  m.prestigePerTurn += [-0.1, 0, 0.18][bc];
+  m.adminMult += [-0.05, 0, 0.06][bc];
+  m.orgMult += [-0.06, 0, 0.12][ba];
+  m.recruitment += [-0.06, 0, 0.08][ba];
+  m.armyRecovery += [-0.35, 0, 0.35][ba];
+  m.armyEquip += [-0.3, 0, 0.3][ba];
   return m;
 }
 
@@ -234,7 +250,7 @@ export function provinceOutput(state, p) {
   const b = p.buildings || {};
   const popK = p.population / 1000;
   const local = p.localMods || {};
-  const prodMult = 1 + Math.min(0.35, local.production || 0);
+  const prodMult = 1 + Math.min(0.5, (local.production || 0) + (mods.production || 0));
   const food = popK * 0.55 * p.agriculture * ter.food * seasonFood * weatherFood * dev * stab * (1 + Math.min(0.7, mods.foodMult || 0) + Math.min(0.3, local.foodMult || 0)) + (b.farm || 0) * 2.4;
   const timber = ((b.lumber || 0) * 1.8 + (def.resource === 'grain' ? 1.2 : 0.8) * (1 + Math.min(0.5, mods.buildSpeed || 0)) + (b.market || 0) * 0.1) * prodMult;
   const stone = ((b.mine || 0) * 1.1 + (def.resource === 'stone' ? 2.2 : 0.35)) * prodMult;
@@ -302,7 +318,7 @@ export const RULER_ALIGNMENTS = ['Militarist', 'Diplomat', 'Reformer', 'Traditio
 export function rulerAlignment(ruler = {}, country = {}) {
   const traits = (ruler.traits || []).join(' ').toLowerCase();
   const scores = {
-    Militarist: (ruler.mil || 4) * 2 + (/bold|brave|ruthless|aggressive/.test(traits) ? 4 : 0) + (country.personality === 'expansionist' ? 2 : 0),
+    Militarist: (ruler.mil || 4) * 2 + (/bold|brave|ruthless|aggressive/.test(traits) ? 4 : 0) + (['expansionist', 'militaristic'].includes(country.personality) ? 2 : 0),
     Diplomat: (ruler.dip || 4) * 2 + (/diplomatic|shrewd|patient/.test(traits) ? 4 : 0) + (country.personality === 'diplomatic' ? 2 : 0),
     Reformer: (ruler.adm || 4) * 2 + (/curious|determined/.test(traits) ? 3 : 0) + (['technological', 'economic', 'industrial'].includes(country.personality) ? 2 : 0),
     Traditionalist: (/pious|stubborn|loyal|steady/.test(traits) ? 5 : 0) + (country.government === 'theocracy' ? 3 : 0) + (country.personality === 'traditionalist' ? 2 : 0),
@@ -313,7 +329,7 @@ export function rulerAlignment(ruler = {}, country = {}) {
 export function defaultDoctrineFor(country = {}) {
   return {
     expansionist: 'cavalry_shock', opportunistic: 'cavalry_shock', defensive: 'defensive_war', traditionalist: 'defensive_war',
-    isolationist: 'defensive_war', stability: 'defensive_war', naval: 'standing_army', economic: 'standing_army', industrial: 'standing_army',
+    isolationist: 'defensive_war', stability: 'defensive_war', militaristic: 'standing_army', naval: 'standing_army', economic: 'standing_army', industrial: 'standing_army',
     technological: 'standing_army', ambitious: 'standing_army', diplomatic: 'feudal_host', balanced: 'feudal_host',
   }[country.personality] || 'feudal_host';
 }
@@ -377,6 +393,9 @@ export function createState(opts = {}) {
       court: { active: {}, candidates: {}, history: [] }, generals: [], admirals: [],
       ai: { personality: def.personality, lastThink: -999, lastWarT: -999, aim: null, goals: [], lastGoalDay: -999 },
       economy: { income: {}, expense: {}, lastMonth: null, history: [] },
+      budget: { army: 1, works: 1, court: 1 },
+      cycle: { phase: 'Stable', momentum: 0, outputIndex: 100, sinceYear: startYear, badMonths: 0, goodMonths: 0, ema: null, history: [] },
+      diplomaticReputation: 50,
       tradeIncome: 0, taxIncome: 0, warExhaustion: 0, scenarioMods: scenario.bonus || {}, objectives: [], construction: [], intel: { network: 20, counter: 20 }, achievements: [],
       score: 0,
     };

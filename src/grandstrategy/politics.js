@@ -126,7 +126,10 @@ export function processPoliticsMonth(state) {
     c.authority = clampNum(c.authority + ((c.laws.administration === 'central_chancery' ? 0.5 : 0) + (c.laws.regional_autonomy === 'unitary' ? 0.3 : 0) - (c.laws.regional_autonomy === 'autonomous_duchies' ? 0.2 : 0) + (c.legitimacy - 50) * 0.02) * 0.5, 0, 100);
     c.corruption = clampNum(c.corruption + ((16 - (mods.adminMult || 0) * 25 - (c.adminEfficiency - 50) * 0.25 - (mods.corruptionDown || 0) * 25 - c.stability * 0.06) - c.corruption) * 0.08, 0, 100);
     c.adminEfficiency = clampNum(50 + (mods.adminMult || 0) * 100 + (c.laws.administration === 'central_chancery' ? 6 : 0) + (c.stability - 50) * 0.2 - c.corruption * 0.35 - (c.regency ? 6 : 0), 0, 100);
-    c.unrest = clampNum(c.unrest + ((c.stability < 45 ? 1.5 : -0.8) + (c.foodShortage ? 2 : 0) + (c.warExhaustion > 40 ? 0.8 : 0) + occupiedCount * 0.5 - c.approval * 0.015) * 0.5, 0, 100);
+    const cyclePhase = c.cycle?.phase || 'Stable';
+    const cycleUnrest = cyclePhase === 'Depression' ? 0.9 : cyclePhase === 'Recession' ? 0.45 : cyclePhase === 'Boom' ? -0.2 : 0;
+    c.unrest = clampNum(c.unrest + ((c.stability < 45 ? 1.5 : -0.8) + (c.foodShortage ? 2 : 0) + (c.warExhaustion > 40 ? 0.8 : 0) + occupiedCount * 0.5 - c.approval * 0.015 + cycleUnrest) * 0.5, 0, 100);
+    c.approval = clampNum(c.approval + ((cyclePhase === 'Depression' ? -1.2 : cyclePhase === 'Recession' ? -0.5 : cyclePhase === 'Boom' ? 0.4 : 0)) * 0.5, 0, 100);
     c.tolerance = clampNum(c.tolerance + ((c.laws.religious_tolerance === 'pluralist' || c.laws.religious_tolerance === 'secular_court' || c.policies.religion === 'tolerance' ? 62 : 45) - c.tolerance) * 0.05, 0, 100);
     c.prestige = Math.max(0, c.prestige + (mods.prestigePerTurn || 0) * 2 + (c.stability > 65 ? 0.15 : 0) + (atWar && c.warExhaustion < 30 ? 0.05 : 0));
     c.influence = Math.min(100, c.influence + 0.6 + (mods.diploMult || 0) * 2);
@@ -181,6 +184,11 @@ export function eventCanTrigger(state, c, def) {
   if (m === 'low_approval') return c.approval < 40;
   if (m === 'economic_crisis') return c.treasury < 0 || !!(c.economy.lastMonth && c.economy.lastMonth.balance < -8);
   if (m === 'famine') return !!c.foodShortage;
+  if (m === 'recession') return c.cycle && (c.cycle.phase === 'Recession' || c.cycle.phase === 'Depression');
+  if (m === 'economic_boom') return c.cycle && c.cycle.phase === 'Boom' && Object.values(state.provinces || {}).some(p => p.owner === c.id && p.controller === c.id && ((p.buildings.workshop || 0) > 0 || (p.buildings.mine || 0) > 0));
+  if (m === 'infrastructure_strain') return Object.values(state.provinces || {}).some(p => p.owner === c.id && p.controller === c.id && p.population > 42000 && (p.infrastructure || 1) < 1.25 && (p.buildings.road || 0) < 2);
+  if (m === 'border_tension') { const rivals = (state.diplomacy.rivals || []).filter(k => k.split('|').includes(c.id)); if (!rivals.length) return false; return Object.values(state.provinces || {}).some(p => { if (p.owner !== c.id) return false; const geo = state.world?.provinces?.find(g => g.id === p.id); return !!(geo && geo.neighbors.some(ni => { const q = state.provinces[state.world.provinces[ni].id]; return q && rivals.some(k => k.split('|').some(id => id !== c.id && (id === q.owner || id === q.controller))); })); }); }
+  if (m === 'high_tension') return (state.worldTension || 0) >= 45 && !state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
   return false;
 }
 export function checkCountryEvents(state, c) {

@@ -4,12 +4,14 @@ import { createGrandStrategy, GrandStrategyGame } from '../src/grandstrategy/gam
 import { createState, effectiveModifiers, countryProvinces, provinceOutput, pairKey, getRelation, formatDate, provinceWeather, seasonIndex, provinceClimate, climateZone, mapSnapshotAt, effectiveMapOwner, lineageEntry, RULER_ALIGNMENTS, GS_SCHEMA, GS_GAME_VERSION } from '../src/grandstrategy/state.js';
 import { validateWorld, GRID_W, GRID_H, provinceAtCell } from '../src/grandstrategy/worldmap.js';
 import { GS_COUNTRIES, GS_PROVINCE_SEEDS } from '../src/grandstrategy/data_countries.js';
-import { GS_SCENARIOS, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID, GS_MAP_MODES, GS_BUILDINGS, GS_HELP_TOPICS, GS_TEMPLATES } from '../src/grandstrategy/data_world.js';
+import { GS_SCENARIOS, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID, GS_MAP_MODES, GS_BUILDINGS, GS_HELP_TOPICS, GS_TEMPLATES, GS_VICTORIES } from '../src/grandstrategy/data_world.js';
 import { GS_TECH_BY_ID, GS_GOVERNMENTS, GS_FOCUS_BY_ID, GS_EVENT_BY_ID, GS_ESTATE_KEYS, GS_TECHS, GS_FOCUSES, GS_EVENTS, GS_DOCTRINES, GS_DOCTRINE_KEYS, GS_ESTATES, GS_DECISIONS, GS_DECISION_BY_ID } from '../src/grandstrategy/data_politics.js';
-import { processMonth, processConstruction, buildingCostFor, marketPrice } from '../src/grandstrategy/economy.js';
+import { processMonth, processConstruction, buildingCostFor, marketPrice, getBudget, setBudgetPriority, updateEconomicCycle, cycleIncomeMultiplier, CYCLE_MULT, BUDGET_AREAS } from '../src/grandstrategy/economy.js';
+import { initializeObjectives, processObjectives, objectiveProgress, objectivesSummary, economyStrengthOf } from '../src/grandstrategy/objectives.js';
+import { AI_PERSONALITIES, AI_PROFILES, AI_RISK_TOLERANCE, aiThink } from '../src/grandstrategy/ai.js';
 import { processResearchFocus, processPoliticsMonth, processRulerLifecycle, succeedRuler, applyEffects, eventCanTrigger, resolveEventChoice, decisionAvailable } from '../src/grandstrategy/politics.js';
-import { recomputeWarScore, updateWarScores, declareWar, validatePeaceTerms, evaluateTreaty, areRivals, getRivals, getMemories, worldTension, declareIndependence, setRival, addMemory, memoryPenalty, processDiplomacyMonth, TREATY_TYPES } from '../src/grandstrategy/diplomacy.js';
-import { processArmyUpkeepAndSupply, findArmyPath, canNavalInvade, findGeneral, orderArmyMove, setDoctrine, gainGeneralExperience, createFrontline, assignArmyToFrontline, deleteFrontline } from '../src/grandstrategy/military.js';
+import { recomputeWarScore, updateWarScores, declareWar, validatePeaceTerms, evaluateTreaty, areRivals, getRivals, getMemories, worldTension, declareIndependence, setRival, addMemory, memoryPenalty, processDiplomacyMonth, TREATY_TYPES, aiDiplomacy, getReputation, changeReputation, addFavor, getFavor, favorBonus, provinceSalePrice, canSellProvince, evaluateProvincePurchase, applyProvinceSale, offerProvincePurchase, applyDiplomaticPressure, evaluatePressure, cancelTreaty } from '../src/grandstrategy/diplomacy.js';
+import { processArmyUpkeepAndSupply, findArmyPath, canNavalInvade, findGeneral, orderArmyMove, stopArmy, setDoctrine, gainGeneralExperience, createFrontline, assignArmyToFrontline, deleteFrontline } from '../src/grandstrategy/military.js';
 import { advanceDay, simulateDays, checkVictory, initializeState, rebuildDerived } from '../src/grandstrategy/simulation.js';
 import { serializeState, deserializeState, migrateSave, saveToSlot, loadFromSlot, listSaves, deleteSlot } from '../src/grandstrategy/save.js';
 import { buildProvinceStyles, mapLegend } from '../src/grandstrategy/ui_map2d.js';
@@ -411,7 +413,7 @@ section('AI behaviour and long simulations');
 
   // Victory evaluation
   const gv = newGame({ seed: 2005 }); const sv = gv.state; const cv = sv.countries.iberia;
-  for (const pid of Object.keys(sv.provinces).filter(id => !countryProvinces(sv, 'iberia').some(p => p.id === id)).slice(0, 20)) { const p = sv.provinces[pid]; p.owner = 'iberia'; p.controller = 'iberia'; }
+  for (const pid of Object.keys(sv.provinces).filter(id => !countryProvinces(sv, 'iberia').some(p => p.id === id)).slice(0, 36)) { const p = sv.provinces[pid]; p.owner = 'iberia'; p.controller = 'iberia'; }
   checkVictory(sv);
   check('victory conditions can be achieved and recorded', sv.victory.achieved && sv.victory.winner && sv.countries.iberia.achievements.includes('territorial_dominance'));
   const cont = cmd(gv, { type: 'continueAfterVictory' });
@@ -598,6 +600,239 @@ section('Events, AI goals, history maps and unified map technology');
   check('removeMods unloads runtime mod content', !GS_TECH_BY_ID.gstest_mod_tech && !listLoadedMods().some(m => m.id === 'gstest_extra'));
 }
 
+// =================================================================== 6c. DEEP SYSTEMS: BUDGET, CYCLES, OBJECTIVES, LAND DEALS AND AI
+section('Budgets, economic cycles, national objectives and consequences');
+{
+  const g = newGame({ seed: 3201 }); const s = g.state; const c = s.countries.iberia;
+  check('countries start with standard budget priorities and a stable cycle', getBudget(c).army === 1 && getBudget(c).works === 1 && getBudget(c).court === 1 && c.cycle.phase === 'Stable' && Number.isFinite(c.diplomaticReputation) && c.objectives.length === 3);
+  const modsBefore = effectiveModifiers(s, c.id);
+  const b1 = cmd(g, { type: 'setBudgetPriority', area: 'army', level: 2 });
+  const b2 = cmd(g, { type: 'setBudgetPriority', area: 'works', level: 0 });
+  const b3 = cmd(g, { type: 'setBudgetPriority', area: 'court', level: 2 });
+  const modsAfter = effectiveModifiers(s, c.id);
+  check('player can set budget priorities and they change real modifiers', b1.ok && b2.ok && b3.ok && c.budget.army === 2 && c.budget.works === 0 && c.budget.court === 2 && modsAfter.buildSpeed < modsBefore.buildSpeed && modsAfter.researchMult > modsBefore.researchMult && modsAfter.armyUpkeepMult > modsBefore.armyUpkeepMult && modsAfter.orgMult > modsBefore.orgMult);
+  check('invalid budget priorities are rejected', cmd(g, { type: 'setBudgetPriority', area: 'navy', level: 1 }).ok === false && cmd(g, { type: 'setBudgetPriority', area: 'army', level: 5 }).ok === false && cmd(g, { type: 'setBudgetPriority', area: 'army', level: 2 }).ok === false);
+  const gLow = newGame({ seed: 3202 }); const gHigh = newGame({ seed: 3202 });
+  const cLow = gLow.state.countries.iberia; const cHigh = gHigh.state.countries.iberia;
+  cLow.budget = { army: 0, works: 0, court: 0 }; cHigh.budget = { army: 2, works: 2, court: 2 };
+  processMonth(gLow.state); processMonth(gHigh.state);
+  const lmL = cLow.economy.lastMonth, lmH = cHigh.economy.lastMonth;
+  check('higher army, works and court budgets cost more upkeep in the monthly ledger', lmL && lmH && lmH.expenses.army > lmL.expenses.army * 1.5 && lmH.expenses.buildings > lmL.expenses.buildings * 1.5 && lmH.expenses.court > lmL.expenses.court * 1.45, JSON.stringify({ low: lmL?.expenses, high: lmH?.expenses }));
+}
+{
+  // Cycle income multipliers and war exhaustion are settled on identical starting states.
+  const runPhase = (phase, warExh = 0) => { const g = newGame({ seed: 3204 }); const s = g.state; const c = s.countries.iberia; c.cycle.phase = phase; c.warExhaustion = warExh; processMonth(s); return { s, c, lm: c.economy.lastMonth }; };
+  const stable = runPhase('Stable'), boom = runPhase('Boom'), recession = runPhase('Recession');
+  check('boom raises tax and trade income while recession lowers them', boom.lm.tax > stable.lm.tax && boom.lm.trade > stable.lm.trade && recession.lm.tax < stable.lm.tax && recession.lm.trade < stable.lm.trade && CYCLE_MULT.Boom.tax > CYCLE_MULT.Recession.tax);
+  const tired = runPhase('Stable', 60);
+  check('war exhaustion reduces tax and trade income and slows manpower recovery', tired.lm.totalIncome < stable.lm.totalIncome && tired.c.manpower < stable.c.manpower && tired.lm.warIncomeMult < 1, `income ${tired.lm.totalIncome.toFixed(1)} vs ${stable.lm.totalIncome.toFixed(1)}`);
+  const g = newGame({ seed: 3205 }); const s = g.state; const c = s.countries.iberia;
+  c.cycle = { phase: 'Stable', momentum: 0, outputIndex: 100, sinceYear: s.date.year, badMonths: 0, goodMonths: 0, ema: 1000, baseline: 1000, history: [] };
+  updateEconomicCycle(s, c, 900); updateEconomicCycle(s, c, 900);
+  const slumpPhase = c.cycle.phase; const slumpMult = cycleIncomeMultiplier(c);
+  check('falling real output drives a recession or depression with lower multipliers', (slumpPhase === 'Recession' || slumpPhase === 'Depression') && slumpMult.tax < 1 && c.cycle.outputIndex < 100 && c.cycle.history.length >= 1, `phase=${slumpPhase} momentum=${c.cycle.momentum}`);
+  updateEconomicCycle(s, c, 1050); updateEconomicCycle(s, c, 1050);
+  check('recovering output can lift the cycle into a boom', c.cycle.phase === 'Boom' && cycleIncomeMultiplier(c).tax > 1 && c.cycle.history.length >= 2, `phase=${c.cycle.phase} momentum=${c.cycle.momentum}`);
+  // The same realm under a depression has more unrest than under stable conditions.
+  const gs1 = newGame({ seed: 3235 }); const gs2 = newGame({ seed: 3235 });
+  const cs1 = gs1.state.countries.iberia, cs2 = gs2.state.countries.iberia;
+  cs1.cycle.phase = 'Stable'; cs2.cycle.phase = 'Depression'; cs1.stability = 50; cs2.stability = 50; cs1.approval = 50; cs2.approval = 50; cs1.unrest = 20; cs2.unrest = 20;
+  gs1.state.rng = gs2.state.rng = 777; processPoliticsMonth(gs1.state); gs2.state.rng = 777; processPoliticsMonth(gs2.state);
+  check('economic depression pushes unrest above stable conditions', cs2.unrest > cs1.unrest, `stable=${cs1.unrest.toFixed(2)} depression=${cs2.unrest.toFixed(2)}`);
+}
+{
+  const g = newGame({ seed: 3206 }); const s = g.state; const c = s.countries.iberia;
+  initializeObjectives(s, c);
+  check('three real national objectives exist with rewards and progress', c.objectives.length === 3 && objectivesSummary(c).total === 3 && c.objectives.every(o => o.title && o.desc && o.kind && o.target > 0 && o.reward && o.reward.prestige > 0 && typeof o.done === 'boolean') && new Set(c.objectives.map(o => o.kind)).size === 3);
+  processObjectives(s);
+  check('fresh objectives are not complete without real progress', c.objectives.every(o => !o.done) && objectivesSummary(c).done === 0);
+  const truth = (o) => {
+    const ctrl = Object.values(s.provinces).filter(p => p.controller === c.id);
+    if (o.kind === 'growth') { let need = Math.max(0, (o.target - o.baseline)); for (const p of Object.values(s.provinces)) { if (need <= 0) break; if (p.owner !== c.id && !p.capital) { p.owner = c.id; p.controller = c.id; need--; } } }
+    else if (o.kind === 'prosperity') { for (const p of ctrl) { p.economy = 2.8; p.population = 120000; p.buildings.market = 3; } }
+    else if (o.kind === 'development') { for (const p of ctrl) p.development = 10; }
+    else if (o.kind === 'research') { for (const t of GS_TECHS.slice(0, 14)) c.techs[t.id] = true; }
+    else if (o.kind === 'diplomacy') { let i = 1; for (const other of ['francia', 'italia', 'germania']) { if (stateAlliance(s, c.id, other)) continue; s.diplomacy.treaties.push({ id: 'T' + (900 + i++), type: 'alliance', a: c.id, b: other, since: '1066-01-01', sinceDay: s.dayCount }); } }
+    else if (o.kind === 'military') { let first = true; for (const a of s.armies.filter(a => a.country === c.id)) { a.strength = first ? o.target + 2 : 0; first = false; } }
+    else if (o.kind === 'stability') { c.stability = 80; c.legitimacy = 75; }
+    else if (o.kind === 'dynasty') { c.prestige = Math.max(o.target + 5, c.prestige); c.legitimacy = 80; c.regency = null; c.successionCrisis = null; if (!c.heir) c.heir = { name: 'Heir', age: 20, adm: 4, dip: 4, mil: 4, traits: [] }; }
+  };
+  function stateAlliance(st, a, b) { return st.diplomacy.treaties.some(t => (t.type === 'alliance' || t.type === 'federation') && ((t.a === a && t.b === b) || (t.a === b && t.b === a))); }
+  for (const o of c.objectives) truth(o);
+  const before = { gold: c.treasury, prestige: c.prestige, influence: c.influence };
+  processObjectives(s);
+  check('completed objectives grant real rewards and history entries', c.objectives.every(o => o.done) && c.treasury > before.gold && c.prestige > before.prestige && c.influence > before.influence && s.history.some(h => h.type === 'objective' && /national objective/i.test(h.text)) && c.objectivesAllDone === true, JSON.stringify(c.objectives.map(o => o.kind + ':' + o.done + ':' + o.progress + '/' + o.target)));
+  checkVictory(s);
+  check('fulfilling all national objectives unlocks its achievement', (c.achievements || []).includes('national_objectives'));
+  const s2 = JSON.parse(JSON.stringify(s)); initializeState(s2);
+  check('objectives survive save and load initialization', s2.countries.iberia.objectives.length === 3 && s2.countries.iberia.objectives.every(o => o.done && o.reward));
+}
+{
+  // Aligned victory conditions: each requires the leading position and threshold described in GS_VICTORIES.
+  check('victory definitions expose eight distinct conditions', GS_VICTORIES.length === 8 && new Set(GS_VICTORIES.map(v => v.id)).size === 8);
+  const base = () => { const g = newGame({ seed: 3220 }); return { g, s: g.state, c: g.state.countries.iberia }; };
+  { const { s, c } = base(); s.diplomacy.treaties.push({ id: 'T1', type: 'alliance', a: c.id, b: 'francia', since: '1066-01-01', sinceDay: 0 }); checkVictory(s); check('territorial victory needs direct or allied control of half the provinces', !(c.achievements || []).includes('territorial_dominance')); let n = 0; for (const p of Object.values(s.provinces)) { if (n >= 24) break; if (p.controller !== c.id && p.controller !== 'francia') { p.owner = c.id; p.controller = c.id; n++; } } checkVictory(s); check('territorial victory unlocks at half of all provinces with an ally', (c.achievements || []).includes('territorial_dominance')); }
+  { const { s, c } = base(); for (const p of Object.values(s.provinces)) if (p.controller === c.id) { p.economy = 2.8; p.population = 200000; p.buildings.market = 3; } c.treasury = 2100; checkVictory(s); check('economic victory needs the largest economy and 2000 gold', (c.achievements || []).includes('economic_supremacy')); }
+  { const { s, c } = base(); for (const [i, o] of ['francia', 'germania', 'italia'].entries()) s.diplomacy.treaties.push({ id: 'T' + i, type: 'alliance', a: c.id, b: o, since: '1066-01-01', sinceDay: 0 }); c.prestige = 200; checkVictory(s); check('diplomatic victory needs three alliances and the highest prestige', (c.achievements || []).includes('diplomatic_influence')); }
+  { const { s, c } = base(); c.cultureInfluence = 200; c.stability = 80; checkVictory(s); check('cultural victory needs the highest culture influence and stability above 65', (c.achievements || []).includes('cultural_influence')); }
+  { const { s, c } = base(); for (const t of GS_TECHS.slice(0, 15)) c.techs[t.id] = true; checkVictory(s); check('technological victory needs 14 technologies and the tech lead', (c.achievements || []).includes('technological_leadership')); }
+  { const { s, c } = base(); c.religiousInfluence = 200; c.tolerance = 70; checkVictory(s); check('religious victory needs the highest religious influence and tolerance above 60', (c.achievements || []).includes('religious_influence')); }
+  { const { s, c } = base(); c.prestige = 160; c.regency = null; c.successionCrisis = null; checkVictory(s); check('dynastic victory needs 150 prestige and a secure succession', (c.achievements || []).includes('dynastic_prestige')); }
+  { const { s, c } = base(); s.date.year = s.endDate.year; checkVictory(s); check('survival victory needs the scenario end year and independence', (c.achievements || []).includes('endurance')); }
+}
+
+section('Reputation, favors, land deals and diplomatic pressure');
+{
+  const g = newGame({ seed: 3221 }); const s = g.state; const c = s.countries.iberia; const f = s.countries.francia;
+  check('realms start with neutral diplomatic reputation and no favors', getReputation(c) === 50 && getFavor(s, c.id, f.id) === 0);
+  const gift = cmd(g, { type: 'sendGift', target: 'francia' });
+  check('gifts raise reputation and create a favor owed', gift.ok && getReputation(c) > 50 && getFavor(s, c.id, f.id) >= 5 && favorBonus(s, c.id, f.id) > 0, `rep=${getReputation(c)} favor=${getFavor(s, c.id, f.id)}`);
+  s.diplomacy.relations[pairKey(c.id, f.id)] = 22; s.diplomacy.trust[pairKey(c.id, f.id)] = 45; c.diplomaticReputation = 55; f.personality = 'diplomatic';
+  addFavor(s, c.id, f.id, 10);
+  const withFavor = evaluateTreaty(s, c.id, f.id, 'alliance');
+  s.diplomacy.favors = {};
+  const withoutFavor = evaluateTreaty(s, c.id, f.id, 'alliance');
+  check('accumulated favors can tip a treaty that would otherwise fail', withFavor.accept === true && withoutFavor.accept === false && withFavor.favor >= 9);
+  const repBeforeWar = c.diplomaticReputation;
+  const war = cmd(g, { type: 'declareWar', target: 'rus' });
+  check('aggressive war lowers diplomatic reputation', war.ok && c.diplomaticReputation < repBeforeWar - 3, `${repBeforeWar} -> ${c.diplomaticReputation}`);
+}
+{
+  const g = newGame({ seed: 3222 }); const s = g.state; const c = s.countries.iberia;
+  s.diplomacy.relations[pairKey(c.id, 'francia')] = 60; s.diplomacy.trust[pairKey(c.id, 'francia')] = 70;
+  const sign = cmd(g, { type: 'proposeTreaty', target: 'francia', treaty: 'non_aggression' });
+  const repAfterSign = c.diplomaticReputation;
+  const cancel = cmd(g, { type: 'cancelTreaty', target: 'francia', treaty: 'non_aggression' });
+  check('breaking a treaty costs reputation and leaves a memory', sign.ok && sign.accepted && cancel.ok && c.diplomaticReputation < repAfterSign - 2 && getMemories(s, c.id, 'francia').some(m => m.type === 'broken_treaty'));
+  const g2 = newGame({ seed: 3223 }); const s2 = g2.state;
+  s2.countries.francia.personality = 'diplomatic'; s2.diplomacy.relations[pairKey('iberia', 'francia')] = 80; s2.diplomacy.trust[pairKey('iberia', 'francia')] = 85;
+  cmd(g2, { type: 'proposeTreaty', target: 'francia', treaty: 'defensive_pact' });
+  declareWar(s2, 'germania', 'francia');
+  check('answering a defensive call earns a favor and reputation', s2.wars.some(w => !w.ended && w.defenders.includes('iberia')) && getFavor(s2, 'francia', 'iberia') >= 5 && getReputation(s2.countries.iberia) > 50, `favor=${getFavor(s2, 'francia', 'iberia')} rep=${getReputation(s2.countries.iberia)}`);
+}
+{
+  const g = newGame({ seed: 3224 }); const s = g.state; const c = s.countries.iberia; const seller = s.countries.rus;
+  const prov = countryProvinces(s, 'rus').find(p => !p.capital && p.controller === 'rus');
+  const price = provinceSalePrice(s, 'rus', c.id, prov.id);
+  const capEval = evaluateProvincePurchase(s, c.id, 'rus', seller.capital);
+  check('capitals are never sold and every province has a real sale price', price >= 60 && capEval.accept === false && canSellProvince(s, 'rus', c.id, seller.capital).ok === false);
+  s.diplomacy.relations[pairKey(c.id, 'rus')] = 70; s.diplomacy.trust[pairKey(c.id, 'rus')] = 75; c.diplomaticReputation = 65;
+  seller.treasury = -50; seller.cycle.phase = 'Recession'; c.treasury = 3000;
+  const ev = evaluateProvincePurchase(s, c.id, 'rus', prov.id);
+  const buyPrice = ev.price; const buyerBefore = c.treasury, sellerBefore = seller.treasury;
+  const res = cmd(g, { type: 'offerProvincePurchase', target: 'rus', provinceId: prov.id });
+  check('peaceful land purchase transfers ownership and gold when the seller agrees', ev.accept === true && buyPrice > 0 && res.ok && res.accepted === true && prov.owner === c.id && prov.controller === c.id && near(c.treasury, buyerBefore - buyPrice, 0.01) && near(seller.treasury, sellerBefore + buyPrice, 0.01) && countryProvinces(s, 'rus').length === 11 && countryProvinces(s, c.id).length === 13 && s.history.some(h => /bought/i.test(h.text)), res.reason || '');
+  const g2 = newGame({ seed: 3225 }); const s2 = g2.state; const c2 = s2.countries.iberia; const prov2 = countryProvinces(s2, 'rus').find(p => !p.capital && p.controller === 'rus');
+  s2.diplomacy.relations[pairKey(c2.id, 'rus')] = 0; s2.diplomacy.trust[pairKey(c2.id, 'rus')] = 50; s2.countries.rus.treasury = 500; c2.treasury = 3000;
+  const declined = cmd(g2, { type: 'offerProvincePurchase', target: 'rus', provinceId: prov2.id });
+  const capCmd = cmd(g2, { type: 'offerProvincePurchase', target: 'rus', provinceId: s2.countries.rus.capital });
+  check('hostile or poor offers are declined without changing ownership or gold', declined.ok === true && declined.accepted === false && prov2.owner === 'rus' && near(c2.treasury, 3000, 0.01) && capCmd.ok === false);
+}
+{
+  const g = newGame({ seed: 3226 }); const s = g.state; const c = s.countries.iberia;
+  c.influence = 100; s.diplomacy.rivals.push(pairKey('francia', 'germania'));
+  for (const a of s.armies) { if (a.country === c.id) a.strength = 120; else if (['francia', 'germania'].includes(a.country)) a.strength = 2; }
+  const evR = evaluatePressure(s, c.id, 'francia', 'end_rivalry', { rival: 'germania' });
+  const pressR = cmd(g, { type: 'applyDiplomaticPressure', target: 'francia', kind: 'end_rivalry', rival: 'germania' });
+  check('pressure can end a third-party rivalry at an influence cost', evR.accept === true && pressR.ok && pressR.accepted === true && !areRivals(s, 'francia', 'germania') && near(c.influence, 85, 0.01), pressR.reason || '');
+  const relBefore = getRelation(s, c.id, 'germania'); const repBefore = getReputation(c);
+  const pressM = cmd(g, { type: 'applyDiplomaticPressure', target: 'germania', kind: 'open_market' });
+  check('pressure can force a trade agreement but costs reputation and goodwill', pressM.ok && pressM.accepted === true && s.diplomacy.treaties.some(t => t.type === 'trade_agreement' && ((t.a === c.id && t.b === 'germania') || (t.a === 'germania' && t.b === c.id))) && s.trade.agreements.some(a => (a.a === c.id && a.b === 'germania') || (a.a === 'germania' && a.b === c.id)) && getRelation(s, c.id, 'germania') < relBefore && getReputation(c) < repBefore && near(c.influence, 65, 0.01), pressM.reason || '');
+  const g2 = newGame({ seed: 3227 }); const s2 = g2.state; const c2 = s2.countries.iberia;
+  c2.influence = 60; s2.countries.francia.treasury = 100; s2.countries.francia.cycle.phase = 'Stable';
+  for (const a of s2.armies) { if (a.country === c2.id) a.strength = 2; else if (a.country === 'francia') a.strength = 200; }
+  const rel2 = getRelation(s2, c2.id, 'francia');
+  const refused = cmd(g2, { type: 'applyDiplomaticPressure', target: 'francia', kind: 'open_market' });
+  check('weak realms cannot force markets open and lose influence and goodwill', refused.ok === true && refused.accepted === false && !s2.diplomacy.treaties.some(t => t.type === 'trade_agreement' && ([t.a, t.b].includes(c2.id) && [t.a, t.b].includes('francia'))) && getRelation(s2, c2.id, 'francia') < rel2 && near(c2.influence, 40, 0.01), refused.reason || '');
+}
+
+section('AI intelligence, new technologies, events and movement');
+{
+  const required = ['expansionist', 'defensive', 'diplomatic', 'economic', 'technological', 'militaristic', 'isolationist', 'opportunistic', 'stability'];
+  check('all nine required AI personalities exist with risk tolerance and descriptions', required.every(p => AI_PERSONALITIES.includes(p)) && Object.values(AI_PROFILES).every(p => typeof p.desc === 'string' && p.desc.length > 5 && typeof p.risk === 'number' && p.risk >= 0 && p.risk <= 1) && AI_PROFILES.militaristic.risk > AI_PROFILES.stability.risk && AI_RISK_TOLERANCE.militaristic > AI_RISK_TOLERANCE.defensive);
+  const g = newGame({ seed: 3228 }); const s = g.state; const c = s.countries.francia;
+  c.treasury = 40; c.cycle.phase = 'Recession'; c.ai.goals = []; c.ai.lastGoalDay = -999; c.resources.food = 200; c.stability = 62;
+  const armiesBefore = s.armies.filter(a => a.country === c.id).length;
+  aiThink(s, c);
+  check('a weak economy makes the AI choose recovery, cut army spending and stop recruiting', (c.ai.goals || []).some(x => x.id === 'economic_recovery') && c.budget.army === 0 && c.budget.court === 0 && s.armies.filter(a => a.country === c.id).length === armiesBefore, JSON.stringify({ goals: c.ai.goals, budget: c.budget, army: c.budget.army, count: s.armies.filter(a => a.country === c.id).length }));
+  const g2 = newGame({ seed: 3229 }); const s2 = g2.state; const AI = 'germania'; const ai = s2.countries[AI];
+  let target = null; for (const o of Object.values(s2.countries)) { if (o.id !== AI && borderPair(s2, AI, o.id)) { target = o; break; } }
+  const ally = Object.values(s2.countries).find(o => o.id !== AI && o.id !== target.id);
+  s2.dayCount = 300; ai.personality = 'expansionist'; ai.ai.goals = []; ai.treasury = 500; ai.stability = 70; ai.warExhaustion = 0; ai.cycle.phase = 'Stable';
+  ai.lastWarDay = -999; ai.lastTreatyDay = s2.dayCount; ai.lastDiplomacyDay = s2.dayCount; ai.lastBuyDay = s2.dayCount; ai.lastPeaceAsk = s2.dayCount;
+  s2.diplomacy.treaties = s2.diplomacy.treaties.filter(t => !([t.a, t.b].includes(AI) || [t.a, t.b].includes(target.id)));
+  for (const o of Object.values(s2.countries)) s2.diplomacy.relations[pairKey(AI, o.id)] = o.id === target.id ? -5 : 50;
+  for (const a of s2.armies) a.strength = a.country === AI ? 200 : a.country === target.id ? 5 : 800;
+  s2.diplomacy.treaties.push({ id: 'T900', type: 'alliance', a: target.id, b: ally.id, since: '1066-01-01', sinceDay: 0 });
+  aiDiplomacy(s2, ai);
+  check('AI refuses a war when the defender has strong allies and guarantors', !s2.wars.some(w => !w.ended && w.attackers.includes(AI)));
+  s2.diplomacy.treaties = s2.diplomacy.treaties.filter(t => t.id !== 'T900'); ai.lastWarDay = -999;
+  aiDiplomacy(s2, ai);
+  const aiWar = s2.wars.find(w => !w.ended && w.attackers.includes(AI));
+  check('AI declares a limited border war when threat assessment favours it', !!aiWar && aiWar.defenders.includes(target.id) && aiWar.reason === 'Border claims', JSON.stringify(s2.wars.filter(w => !w.ended && w.attackers.includes(AI)).map(w => w.defenders)));
+}
+{
+  const g = newGame({ seed: 3230 }); const s = g.state; const c = s.countries.iberia;
+  const prov = s.provinces[c.capital];
+  check('new technology branches exist with real prerequisites', ['watermills', 'royal_post', 'printing_workshops', 'banking_houses'].every(id => !!GS_TECH_BY_ID[id]) && GS_TECH_BY_ID.watermills.branch === 'Energy' && GS_TECH_BY_ID.royal_post.branch === 'Communication' && GS_TECH_BY_ID.printing_workshops.prereq.includes('royal_post') && GS_TECH_BY_ID.banking_houses.prereq.includes('bill_of_exchange'));
+  const before = { out: provinceOutput(s, prov), mods: { ...effectiveModifiers(s, c.id) } };
+  c.techs.watermills = true;
+  const afterW = { out: provinceOutput(s, prov), mods: effectiveModifiers(s, c.id) };
+  check('watermills raise real province production and construction speed', near(afterW.mods.production - before.mods.production, 0.08, 0.001) && afterW.mods.buildSpeed > before.mods.buildSpeed && afterW.out.timber > before.out.timber && afterW.out.tools > before.out.tools, `timber ${before.out.timber.toFixed(2)} -> ${afterW.out.timber.toFixed(2)}`);
+  c.techs.royal_post = true;
+  const afterR = effectiveModifiers(s, c.id);
+  check('royal post improves administration, diplomacy, trade and march speed', afterR.adminMult - afterW.mods.adminMult >= 0.079 && afterR.diploMult - afterW.mods.diploMult >= 0.079 && afterR.marchSpeed - afterW.mods.marchSpeed >= 0.049 && afterR.tradeMult - afterW.mods.tradeMult >= 0.039);
+  c.techs.printing_workshops = true; const afterP = effectiveModifiers(s, c.id);
+  check('printing workshops raise research, prestige and cultural influence', afterP.researchMult - afterR.researchMult >= 0.119 && afterP.prestigePerTurn - afterR.prestigePerTurn >= 0.149 && afterP.cultureInfluence - afterR.cultureInfluence >= 0.099);
+  c.techs.banking_houses = true; const afterB = effectiveModifiers(s, c.id);
+  check('banking houses grant interest reduction', near(afterB.interestDown - afterR.interestDown, 0.35, 0.001));
+  const gA = newGame({ seed: 3231 }); const gB = newGame({ seed: 3231 });
+  const cA = gA.state.countries.iberia, cB = gB.state.countries.iberia; cA.treasury = -500; cB.treasury = -500; cB.techs.banking_houses = true;
+  processMonth(gA.state); processMonth(gB.state);
+  check('interest reduction lowers real monthly debt interest', cB.economy.lastMonth.expenses.interest < cA.economy.lastMonth.expenses.interest * 0.8 && cA.economy.lastMonth.expenses.interest > 0 && cB.economy.lastMonth.expenses.interest > 0, `${cA.economy.lastMonth.expenses.interest} -> ${cB.economy.lastMonth.expenses.interest}`);
+}
+{
+  const g = newGame({ seed: 3232 }); const s = g.state; const c = s.countries.iberia;
+  check('five new events exist with real triggers and choices', ['recession_panic', 'industrial_boom', 'infrastructure_failure', 'border_dispute', 'grand_conference'].every(id => GS_EVENT_BY_ID[id] && GS_EVENT_BY_ID[id].choices.length === 2));
+  c.cycle.phase = 'Stable'; const recStable = eventCanTrigger(s, c, GS_EVENT_BY_ID.recession_panic); c.cycle.phase = 'Recession'; const recRecess = eventCanTrigger(s, c, GS_EVENT_BY_ID.recession_panic);
+  check('recession event trigger follows the real economic cycle', recStable === false && recRecess === true);
+  c.cycle.phase = 'Stable'; const boomStable = eventCanTrigger(s, c, GS_EVENT_BY_ID.industrial_boom); c.cycle.phase = 'Boom'; s.provinces[c.capital].buildings.workshop = Math.max(1, s.provinces[c.capital].buildings.workshop || 0); const boomBoom = eventCanTrigger(s, c, GS_EVENT_BY_ID.industrial_boom);
+  check('industrial boom needs a boom and working workshops or mines', boomStable === false && boomBoom === true);
+  for (const pp of countryProvinces(s, c.id)) { pp.population = 30000; pp.infrastructure = 3; pp.buildings.road = 3; }
+  const ip = s.provinces[c.capital]; ip.population = 90000; ip.infrastructure = 1.0; ip.buildings.road = 0; const infraBad = eventCanTrigger(s, c, GS_EVENT_BY_ID.infrastructure_failure); ip.buildings.road = 3; ip.infrastructure = 3; const infraOk = eventCanTrigger(s, c, GS_EVENT_BY_ID.infrastructure_failure);
+  check('infrastructure failure trigger reacts to crowded provinces with weak roads', infraBad === true && infraOk === false);
+  let nb = null; for (const o of Object.values(s.countries)) if (o.id !== c.id && borderPair(s, c.id, o.id)) { nb = o.id; break; }
+  const noRival = eventCanTrigger(s, c, GS_EVENT_BY_ID.border_dispute); s.diplomacy.rivals.push(pairKey(c.id, nb)); const hasRival = eventCanTrigger(s, c, GS_EVENT_BY_ID.border_dispute); s.diplomacy.rivals = s.diplomacy.rivals.filter(k => k !== pairKey(c.id, nb));
+  check('border dispute needs a rival on the border', noRival === false && hasRival === true);
+  s.worldTension = 60; const tense = eventCanTrigger(s, c, GS_EVENT_BY_ID.grand_conference); s.worldTension = 10; const calm = eventCanTrigger(s, c, GS_EVENT_BY_ID.grand_conference);
+  check('grand conference needs high world tension and peace', calm === false && tense === true);
+  c.treasury = 500; const entry = { id: s.nextId.event++, eventId: 'recession_panic', countryId: c.id, day: s.dayCount }; s.events.queue.push(entry);
+  const beforeGold = c.treasury; const evRes = resolveEventChoice(s, entry.id, 0);
+  check('new events resolve with real costs and persistent modifiers', evRes.ok && near(c.treasury, beforeGold - 120, 0.01) && (c.modifiers || []).some(m => m.label === 'event_recession_panic' && (m.mods?.buildSpeed || 0) > 0));
+}
+{
+  const g = newGame({ seed: 3233 }); const s = g.state; const c = s.countries.iberia; const army = s.armies.find(a => a.country === c.id);
+  const capGeo = s.world.provinces.find(p => p.id === c.capital);
+  let target = null; for (const ni of capGeo.neighbors) { const q = s.provinces[s.world.provinces[ni].id]; if (q && q.owner === c.id && q.controller === c.id) { target = q; break; } }
+  let days1 = 0, days2 = 0, ok = false;
+  if (target) { const r1 = orderArmyMove(s, c.id, army.id, target.id); days1 = army.order?.days || 0; stopArmy(s, c.id, army.id); target.buildings.road = 4; target.buildings.bridge = 2; target.infrastructure = 4; const r2 = orderArmyMove(s, c.id, army.id, target.id); days2 = army.order?.days || 0; ok = r1.ok && r2.ok; }
+  check('roads and bridges shorten real march times to the destination', ok && days1 > 0 && days2 > 0 && days2 < days1, `${days1.toFixed(2)} -> ${days2.toFixed(2)}`);
+}
+{
+  const g = newGame({ seed: 3234 }); const s = g.state; const c = s.countries.iberia;
+  c.budget = { army: 2, works: 0, court: 2 }; addFavor(s, c.id, 'francia', 7); c.diplomaticReputation = 63;
+  const loaded = deserializeState(serializeState(s)); const lc = loaded.countries.iberia;
+  check('new economy, reputation and objective fields survive save and load', lc.budget.army === 2 && lc.budget.works === 0 && lc.budget.court === 2 && getFavor(loaded, c.id, 'francia') >= 6.99 && near(getReputation(lc), 63, 0.01) && lc.cycle && lc.objectives.length === 3);
+  const raw = JSON.parse(serializeState(s));
+  for (const co of Object.values(raw.state.countries)) { delete co.budget; delete co.cycle; delete co.objectives; delete co.diplomaticReputation; delete co.objectivesAllDone; }
+  delete raw.state.diplomacy.favors;
+  const legacy = initializeState(raw.state);
+  check('older saves gain default budgets, cycles, reputation, favors and objectives', Object.values(legacy.countries).every(co => getBudget(co).army === 1 && getBudget(co).works === 1 && getBudget(co).court === 1 && co.cycle.phase === 'Stable' && co.diplomaticReputation === 50 && Array.isArray(co.objectives) && co.objectives.length === 3) && typeof legacy.diplomacy.favors === 'object');
+  const ctx = { game: null, state: s, ui: { panel: 'overview', viewCountry: 'iberia', selProvince: c.capital, selArmy: null, mapMode: 'political', statCat: 'population', chartCat: 'population', histFilter: '', histType: 'all', histCountry: 'all' }, lang: 'en', langs: [] };
+  const html = [renderPanel(ctx, 'overview'), renderPanel(ctx, 'economy'), renderPanel(ctx, 'diplomacy')].join('\n');
+  check('new UI panels render objectives, budget controls, reputation and diplomacy options', html.includes('National objectives') && html.includes('Budget priorities') && html.includes('Diplomatic reputation') && html.includes('Territorial offer and pressure') && html.includes('setBudgetPriority') && html.includes('offer-province'));
+}
+
 // =================================================================== 7. SAVE / LOAD / SHARED STATE / 3D
 section('Save, load, shared state and 3D modules');
 {
@@ -614,7 +849,7 @@ section('Save, load, shared state and 3D modules');
   s.settings.historyYear = 1066; s.settings.mapMode = 'terrain';
   const saveRes = saveToSlot(storage, 1, s);
   check('save slot writes a preview with schema and metadata', saveRes.ok && saveRes.meta.schema === 2 && saveRes.meta.gameVersion === GS_GAME_VERSION && saveRes.meta.country === 'Iberia' && saveRes.meta.date === formatDate(s.date));
-  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 2 && GS_GAME_VERSION === '1.4.0');
+  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 2 && GS_GAME_VERSION === '1.6.0');
   check('Classic RTS save keys are untouched by GS saves', !storage.getItem('ec_save_0') && Object.keys(Object.fromEntries(storage.m)).every(k => k.startsWith('gs_save_')));
   const listed = listSaves(storage);
   check('save list contains slot 1 and other slots empty', listed.length === 8 && listed.find(x => x.slot === 1)?.empty === false && listed.find(x => x.slot === 2)?.empty === true);

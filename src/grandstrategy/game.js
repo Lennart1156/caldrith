@@ -6,7 +6,7 @@ import { saveToSlot, loadFromSlot, listSaves, deleteSlot, serializeState, deseri
 
 export class GrandStrategyGame {
   constructor(opts = {}) {
-    this.state = opts.state ? initializeState(opts.state, opts.state.world || null) : createState(opts);
+    this.state = opts.state ? initializeState(opts.state, opts.state.world || null) : initializeState(createState(opts));
     if (opts.state) rebuildDerived(this.state);
     this.accumulator = 0;
     this.lastTick = 0;

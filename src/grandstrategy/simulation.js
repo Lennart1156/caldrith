@@ -10,6 +10,7 @@ import { processResearchFocus, processPoliticsMonth, processRulerLifecycle } fro
 import { updateMilitaryDay } from './military.js';
 import { aiTickAll } from './ai.js';
 import { updateWarScores, processDiplomacyMonth, worldTension } from './diplomacy.js';
+import { initializeObjectives, processObjectives } from './objectives.js';
 import { GS_ESTATES, GS_ESTATE_KEYS, GS_DOCTRINE_KEYS, GS_DOCTRINES } from './data_politics.js';
 
 // Rebuild non-serialised world links and fill fields on older saves.
@@ -31,6 +32,7 @@ export function initializeState(state, worldOverride = null) {
   state.diplomacy.marriages = state.diplomacy.marriages || [];
   state.diplomacy.rivals = state.diplomacy.rivals || [];
   state.diplomacy.memories = state.diplomacy.memories || [];
+  state.diplomacy.favors = state.diplomacy.favors || {};
   state.mapHistory = state.mapHistory || [];
   state.wars = state.wars || [];
   state.armies = state.armies || [];
@@ -75,6 +77,13 @@ export function initializeState(state, worldOverride = null) {
     c.policies = c.policies || { culture: 'cultural_autonomy', religion: 'established_faith' };
     c.economy = c.economy || { lastMonth: null, history: [] };
     c.economy.history = c.economy.history || [];
+    c.budget = c.budget || { army: 1, works: 1, court: 1 };
+    for (const k of ['army', 'works', 'court']) { const v = Number(c.budget[k]); c.budget[k] = v === 0 || v === 1 || v === 2 ? v : 1; }
+    c.cycle = c.cycle || { phase: 'Stable', momentum: 0, outputIndex: 100, sinceYear: state.date?.year || 1066, badMonths: 0, goodMonths: 0, ema: null, history: [] };
+    c.cycle.history = c.cycle.history || [];
+    if (!['Boom', 'Stable', 'Recession', 'Depression'].includes(c.cycle.phase)) c.cycle.phase = 'Stable';
+    if (!Number.isFinite(c.diplomaticReputation)) c.diplomaticReputation = 50;
+    c.objectives = c.objectives || [];
     c.ai = c.ai || { personality: c.personality || 'balanced', lastThink: -999 };
     c.ai.goals = c.ai.goals || [];
     if (!c.traits) c.traits = [];
@@ -103,6 +112,7 @@ export function initializeState(state, worldOverride = null) {
   }
   for (const a of state.armies || []) { if (a.equipment === undefined) a.equipment = 70; }
   for (const f of state.frontlines || []) f.armies = f.armies || [];
+  for (const c of Object.values(state.countries || {})) initializeObjectives(state, c);
   // Saves from before schema 2 have no yearly map history yet: record a baseline snapshot for the current year.
   if (state.mapHistory.length === 0 && state.provinces && state.countries && Object.keys(state.provinces).length) {
     state.stats = state.stats || { yearly: [] }; state.stats.yearly = state.stats.yearly || [];
@@ -142,6 +152,7 @@ export function advanceDay(state) {
     processRulerLifecycle(state);
     processDiplomacyMonth(state);
     updateWarScores(state);
+    processObjectives(state);
   }
   // --- yearly demographics, history and victory evaluation
   if (d.month === 1 && d.day === 1) {
@@ -222,16 +233,25 @@ export function checkVictory(state) {
     const owned = countryProvinces(state, c.id);
     if (!c.achievements) c.achievements = [];
     const add = (id) => { if (!c.achievements.includes(id)) { c.achievements.push(id); achieved.push({ id, countryId: c.id }); } };
-    if (provs.length >= 24) add('territorial_dominance');
-    if (c.treasury >= 1600 && c.income >= 180) add('economic_supremacy');
-    if (c.prestige >= 70 && state.diplomacy.treaties.filter(t => t.type === 'alliance' && (t.a === c.id || t.b === c.id)).length >= 2) add('diplomatic_influence');
-    if ((c.cultureInfluence || 0) >= 55) add('cultural_influence');
-    if (Object.keys(c.techs || {}).length >= 10) add('technological_leadership');
-    if ((c.religiousInfluence || 0) >= 55) add('religious_influence');
-    if (c.dynasty && (c.dynastyPrestige || c.prestige) >= 60 && c.legitimacy >= 65 && (c.focusDone || []).length >= 4) add('dynastic_prestige');
+    // Victory conditions follow the GS_VICTORIES descriptions: each needs a leading position, not one raw number.
+    const allyIds = new Set(state.diplomacy.treaties.filter(t => (t.type === 'alliance' || t.type === 'federation') && (t.a === c.id || t.b === c.id)).map(t => t.a === c.id ? t.b : t.a));
+    const sideControl = Object.values(state.provinces).filter(p => p.controller === c.id || allyIds.has(p.controller)).length;
+    const totalProvs = Object.keys(state.provinces).length || 96;
+    const others = active.filter(o => o.id !== c.id);
+    const maxOf = (fn) => others.reduce((m, o) => Math.max(m, fn(o)), -1e9);
+    const econOf = (o) => countryProvinces(state, o.id).reduce((n, p) => n + (p.economy * (p.population / 1000) * 0.045 + (p.buildings.market || 0) * 2.2), 0);
+    const techCount = Object.keys(c.techs || {}).length;
+    const allianceCount = allyIds.size;
+    if (sideControl >= Math.ceil(totalProvs / 2)) add('territorial_dominance');
+    if (econOf(c) > maxOf(econOf) && c.treasury >= 2000) add('economic_supremacy');
+    if (allianceCount >= 3 && c.prestige > maxOf(o => o.prestige || 0)) add('diplomatic_influence');
+    if ((c.cultureInfluence || 0) > maxOf(o => o.cultureInfluence || 0) && c.stability > 65) add('cultural_influence');
+    if (techCount >= 14 && techCount > maxOf(o => Object.keys(o.techs || {}).length)) add('technological_leadership');
+    if ((c.religiousInfluence || 0) > maxOf(o => o.religiousInfluence || 0) && (c.tolerance || 0) > 60) add('religious_influence');
+    if (c.dynasty && c.prestige >= 150 && !c.regency && !c.successionCrisis && !!c.heir) add('dynastic_prestige');
     const sc = GS_SCENARIO_BY_ID[state.scenarioId];
     const endY = state.endDate?.year || (sc ? Number(String(sc.endDate).slice(0, 4)) : 1200);
-    if (years >= endY) add('endurance');
+    if (years >= endY && !(state.diplomacy.vassals || {})[c.id]) add('endurance');
     if ((c.objectives || []).length && c.objectives.every(o => o.done)) add('national_objectives');
     // Active temporary modifiers with historic milestones
     if (owned.length === 0) continue;

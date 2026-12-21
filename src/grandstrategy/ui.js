@@ -749,6 +749,21 @@ export class GrandStrategyUI {
         if (target && resource) this.issueCmd({ type: 'createTradeRoute', target, resource, role, amount });
         break;
       }
+      case 'offer-province': {
+        const target = d.target; const provinceId = this.$(`gsOfferProv_${target}`)?.value;
+        if (!provinceId) { this.toast(t('Choose a province.'), 'bad'); break; }
+        this.issueCmd({ type: 'offerProvincePurchase', target, provinceId });
+        break;
+      }
+      case 'apply-pressure': {
+        const target = d.target; const kind = d.kind;
+        const rival = kind === 'end_rivalry' ? this.$(`gsPressureRival_${target}`)?.value : undefined;
+        if (kind === 'end_rivalry' && !rival) { this.toast(t('Name a third realm whose rivalry should end.'), 'bad'); break; }
+        const command = { type: 'applyDiplomaticPressure', target, kind };
+        if (rival) command.rival = rival;
+        this.issueCmd(command);
+        break;
+      }
       case 'event-choice': {
         const id = Number(d.id); const choiceIndex = Number(d.choice || 0);
         if (!this.game) break;

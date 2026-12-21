@@ -179,7 +179,10 @@ function stepDays(state, cid, army, toId, viaSea) {
   const geo = state.world.provinces.find(p => p.id === toId);
   const weather = provinceWeather(state, geo?.lat || 50, geo?.lon || 10, seasonIndex(state.date));
   const weatherSlow = weather === 'Snow' ? 0.3 : (weather === 'Cold' || weather === 'Storms' || weather === 'Rain') ? 0.12 : weather === 'Fog' ? 0.06 : 0;
-  return base * (1 + weatherSlow) / (tpl.speed * (1 + (mods.marchSpeed || 0)));
+  // Destination roads and bridges shorten the march; mountains, forests and bad weather still slow it.
+  const destProv = toId ? state.provinces[toId] : null;
+  const roadBonus = destProv ? 1 + (destProv.buildings?.road || 0) * 0.04 + (destProv.buildings?.bridge || 0) * 0.06 + Math.max(0, (destProv.infrastructure || 1) - 1) * 0.03 : 1;
+  return base * (1 + weatherSlow) / (tpl.speed * (1 + (mods.marchSpeed || 0)) * Math.min(1.5, roadBonus));
 }
 export function orderArmyMove(state, cid, armyId, toId) {
   const army = state.armies.find(a => a.id === armyId && a.country === cid);
@@ -484,10 +487,12 @@ export function processArmyUpkeepAndSupply(state) {
         a.org = clampNum(a.org - 0.35, 5, 100); a.morale = clampNum(a.morale - 0.25, 5, 100); a.readiness = clampNum(a.readiness - 0.3, 10, 100);
         a.equipment = clampNum((a.equipment ?? 70) - 0.12, 10, 100);
       } else if (friendly && !a.order) {
-        a.org = clampNum(a.org + 0.45, 0, 100); a.morale = clampNum(a.morale + 0.25, 0, 100); a.readiness = clampNum(a.readiness + 0.45, 0, 100);
+        // Budget priority for the army raises drill, organisation recovery and equipment refits.
+        const rec = Math.max(0.35, 1 + (mods.armyRecovery || 0));
+        a.org = clampNum(a.org + 0.45 * rec, 0, 100); a.morale = clampNum(a.morale + 0.25 * rec, 0, 100); a.readiness = clampNum(a.readiness + 0.45 * rec, 0, 100);
         // Friendly depots and workshops replace worn weapons, harness and siege gear.
-        const eqTarget = clampNum(55 + (mods.supplyMult || 0) * 40 + (ownerTechs.standing_companies ? 10 : 0) + (ownerTechs.blast_forges ? 8 : 0), 40, 100);
-        if ((a.equipment ?? 70) < eqTarget) a.equipment = clampNum((a.equipment ?? 70) + 0.1, 0, 100);
+        const eqTarget = clampNum(55 + (mods.supplyMult || 0) * 40 + (ownerTechs.standing_companies ? 10 : 0) + (ownerTechs.blast_forges ? 8 : 0) + (mods.armyEquip || 0) * 25, 40, 100);
+        if ((a.equipment ?? 70) < eqTarget) a.equipment = clampNum((a.equipment ?? 70) + 0.1 + Math.max(0, mods.armyEquip || 0) * 0.08, 0, 100);
       } else if (a.order) {
         a.readiness = clampNum(a.readiness + 0.08, 0, 100);
       }

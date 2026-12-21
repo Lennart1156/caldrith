@@ -702,3 +702,6 @@ button.link:hover { color: #3e2a0c; text-decoration-color: #3e2a0c; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
+
+.gs-details { margin: 6px 0 4px; border-top: 1px solid rgba(217,179,95,0.16); padding-top: 5px; }
+.gs-details summary { cursor: pointer; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #d9b35f; margin-bottom: 4px; }

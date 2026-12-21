@@ -30,8 +30,17 @@ export const GS_TECHS = [
   { id: 'road_engineering', name: 'Road Engineering', branch: 'Logistics', era: 2, cost: 240, days: 540, prereq: ['supply_trains'], effects: { supplyMult: 0.1, marchSpeed: 0.1, buildSpeed: 0.05 }, desc: 'Surveyed grades, culverts and bridges speed every column.' },
   { id: 'state_archive', name: 'State Archive', branch: 'Administration', era: 2, cost: 240, days: 540, prereq: ['chancery'], effects: { adminMult: 0.08, researchMult: 0.05, corruptionDown: 0.05 }, desc: 'A central archive preserves charters, rolls and accounts for royal officers.' },
   { id: 'shipbuilding_yards', name: 'Shipbuilding Yards', branch: 'Maritime', era: 2, cost: 240, days: 540, prereq: ['compass_and_charts'], effects: { navalCap: 0.2, tradeMult: 0.05, buildSpeed: 0.04 }, desc: 'Royal yards standardise hulls and train shipwrights.' },
+  { id: 'watermills', name: 'Watermills', branch: 'Energy', era: 2, cost: 230, days: 520, prereq: ['stone_architecture'], effects: { production: 0.08, buildSpeed: 0.05, foodMult: 0.03 }, desc: 'Water wheels drive mills and bellows, raising province production and speeding works.' },
+  { id: 'royal_post', name: 'Royal Post', branch: 'Communication', era: 1, cost: 140, days: 320, prereq: [], effects: { adminMult: 0.08, diploMult: 0.08, marchSpeed: 0.05, tradeMult: 0.04 }, desc: 'Relay stations carry royal orders, envoys and dispatches across the realm.' },
+  { id: 'printing_workshops', name: 'Printing Workshops', branch: 'Communication', era: 2, cost: 260, days: 540, prereq: ['royal_post'], effects: { researchMult: 0.12, prestigePerTurn: 0.15, cultureInfluence: 0.1 }, desc: 'Printed books and gazettes spread learning, fame and culture.' },
+  { id: 'banking_houses', name: 'Banking Houses', branch: 'Trade', era: 2, cost: 250, days: 520, prereq: ['bill_of_exchange'], effects: { interestDown: 0.35, tradeMult: 0.08, taxMult: 0.04 }, desc: 'Bankers discount crown debt and lend at lower interest, cutting the cost of borrowing.' },
 ];
 export const GS_TECH_BY_ID = Object.fromEntries(GS_TECHS.map(x => [x.id, x]));
+// Risk tolerance of each AI personality (0 = very cautious, 1 = reckless). Used by war and treaty evaluation.
+export const GS_AI_RISK = {
+  expansionist: 0.75, defensive: 0.25, diplomatic: 0.3, economic: 0.3, industrial: 0.45, naval: 0.55, isolationist: 0.2,
+  opportunistic: 0.7, traditionalist: 0.3, ambitious: 0.65, balanced: 0.45, technological: 0.3, stability: 0.15, militaristic: 0.9,
+};
 
 // Military doctrines shape how a realm fights. Each realm can maintain one doctrine at a time.
 export const GS_DOCTRINES = {
@@ -275,6 +284,26 @@ export const GS_EVENTS = [
   { id: 'trade_dispute', category: 'Economic', title: 'A Dispute over Tolls', desc: 'Foreign merchants and local guilds clash over tolls and market rights.', trigger: 'trade_boom', weight: 7, cooldownDays: 240, choices: [
     { text: 'Impose higher customs duties.', effects: { gold: 70, relationAll: -3, estate: { merchants: -6, guilds: 4, officials: 3 } } },
     { text: 'Arbitrate a fair settlement.', effects: { prestige: 2, relationAll: 4, estate: { merchants: 5, burghers: 3 } } },
+  ] },
+  { id: 'recession_panic', category: 'Economic', title: 'Panic in the Markets', desc: 'Falling orders and anxious creditors have spread fear through the towns as the realm enters recession.', trigger: 'recession', weight: 12, cooldownDays: 240, choices: [
+    { text: 'Guarantee credit and fund public works.', effects: { gold: -120, stability: 2, estate: { merchants: 8, burghers: 5, guilds: 4, officials: 2 }, mods: { buildSpeed: 0.05 } } },
+    { text: 'Cut spending and let the market correct itself.', effects: { gold: 50, stability: -3, estate: { merchants: -8, peasantry: -5, guilds: -3 }, mods: { tradeMult: -0.03 } } },
+  ] },
+  { id: 'industrial_boom', category: 'Economic', title: 'The Workshops Hum', desc: 'Mills, forges and mines work through the night as the economic boom fills every order book.', trigger: 'economic_boom', weight: 9, cooldownDays: 300, choices: [
+    { text: 'Charter new companies and share the profits.', effects: { gold: 80, prestige: 2, estate: { merchants: 8, guilds: 6, burghers: 4 }, mods: { production: 0.03 } } },
+    { text: 'Let the guilds manage the expansion themselves.', effects: { stability: 2, estate: { guilds: 9, merchants: 2, peasantry: 2 }, mods: { tradeMult: 0.03 } } },
+  ] },
+  { id: 'infrastructure_failure', category: 'Infrastructure', title: 'A Bridge Gives Way', desc: 'Neglected roads and old crossings have failed under heavy traffic in a crowded province, cutting off markets and farms.', trigger: 'infrastructure_strain', weight: 9, cooldownDays: 260, choices: [
+    { text: 'Fund engineers and rebuild at once.', effects: { gold: -80, stability: 1, estate: { burghers: 4, guilds: 4, officials: 4 }, mods: { buildSpeed: 0.03 } } },
+    { text: 'Leave repairs to the local lords.', effects: { gold: -25, stability: -3, population: -800, estate: { peasantry: -5, nobility: 3 } } },
+  ] },
+  { id: 'border_dispute', category: 'Diplomatic', title: 'Shots on the Border', desc: 'Rival claims and a restless frontier have turned a local quarrel into a border dispute with a rival realm.', trigger: 'border_tension', weight: 9, cooldownDays: 260, choices: [
+    { text: 'Stand firm and demand full satisfaction.', effects: { prestige: 4, legitimacy: 2, relationAll: -5, estate: { military: 7, nobility: 4 } } },
+    { text: 'Submit the dispute to neutral arbiters.', effects: { gold: -50, prestige: -1, relationAll: 4, estate: { merchants: 4, burghers: 4, officials: 3 } } },
+  ] },
+  { id: 'grand_conference', category: 'Diplomatic', title: 'A Grand Conference of Realms', desc: 'With tension high across the continent, envoys propose a grand conference to settle borders, trade and peace.', trigger: 'high_tension', weight: 8, cooldownDays: 400, choices: [
+    { text: 'Host the conference in your capital.', effects: { gold: -90, prestige: 7, influence: 8, relationAll: 5, estate: { merchants: 5, officials: 4, nobility: 3 } } },
+    { text: 'Send only a modest embassy.', effects: { gold: -20, prestige: 2, relationAll: 2, estate: { officials: 3 } } },
   ] },
 ];
 export const GS_EVENT_BY_ID = Object.fromEntries(GS_EVENTS.map(e => [e.id, e]));

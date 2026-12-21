@@ -5,11 +5,12 @@ import { GS_BUILDINGS, GS_BUILDING_BY_ID, GS_RESOURCE_IDS, GS_TEMPLATE_BY_ID, GS
 import {
   getCountry, getProvince, countryProvinces, addHistory, notify, clampNum, dateKey, addEstateLoyalty, haveMilitaryAccess,
 } from './state.js';
-import { canPayCost, payCost, buildingCostFor, doMarketTrade, addResource, developProvince } from './economy.js';
+import { canPayCost, payCost, buildingCostFor, doMarketTrade, addResource, developProvince, setBudgetPriority } from './economy.js';
 import { changeLaw, changePolicy, enactDecision, decisionAvailable, appointAdvisor, dismissAdvisor, resolveEventChoice } from './politics.js';
 import {
   signTreaty, cancelTreaty, improveRelations, sendGift, declareWar as diploDeclareWar, proposePeace, respondPeaceOffer, respondTreatyOffer,
   evaluateTreaty, validatePeaceTerms, haveWar, TREATY_TYPES, TREATY_NAMES, setRival as diploSetRival, declareIndependence as diploDeclareIndependence,
+  offerProvincePurchase, applyDiplomaticPressure, provinceSalePrice, evaluateProvincePurchase, canSellProvince,
 } from './diplomacy.js';
 import {
   recruitArmy as milRecruitArmy, disbandArmy as milDisbandArmy, assignGeneral as milAssignGeneral, orderArmyMove, stopArmy,
@@ -114,6 +115,10 @@ export function dispatchCommand(state, playerId, command) {
     }
     case 'setPolicy': {
       const res = changePolicy(state, c, command.category, command.option);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'setBudgetPriority': {
+      const res = setBudgetPriority(state, c, command.area, command.level);
       return res.ok ? res : fail(res.reason);
     }
     case 'changeGovernment': {
@@ -224,6 +229,21 @@ export function dispatchCommand(state, playerId, command) {
     }
     case 'improveRelations': {
       const res = improveRelations(state, c.id, command.target); return res.ok ? res : fail(res.reason);
+    }
+    case 'offerProvincePurchase': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      if (!state.provinces[command.provinceId]) return fail('Province not found.');
+      const valid = canSellProvince(state, command.target, c.id, command.provinceId);
+      if (!valid.ok) return fail(valid.reason);
+      const res = offerProvincePurchase(state, c.id, command.target, command.provinceId);
+      if (res.ok === false) return fail(res.reason || 'The purchase failed.');
+      return res.accepted ? { ok: true, accepted: true, ...res } : { ok: true, accepted: false, reason: res.reason || 'Offer declined.', price: res.price };
+    }
+    case 'applyDiplomaticPressure': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      const res = applyDiplomaticPressure(state, c.id, command.target, command.kind, { rival: command.rival });
+      if (res.ok === false) return fail(res.reason || 'Pressure failed.');
+      return res.accepted ? { ok: true, accepted: true, ...res } : { ok: true, accepted: false, reason: res.reason || 'Pressure rejected.' };
     }
     case 'sendGift': {
       const res = sendGift(state, c.id, command.target); return res.ok ? res : fail(res.reason);
