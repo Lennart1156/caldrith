@@ -353,16 +353,22 @@ export function buildMarkers(state, opts = {}) {
       const top = hexRgb(c?.color2 || '#ffe5a0').concat(1);
       box(base.x, base.y, base.z, 0.007, 0.022 + Math.min(0.045, a.strength * 0.0026), col, top);
       if (a.order) octa(base.x, base.y + 0.072 + Math.min(0.03, a.strength * 0.0015), base.z, 0.007, 0.014, [1.0, 0.86, 0.42, 1]);
+      // 1.9.0: fieldworks and war-weariness are visible on the map: brass earthwork blocks for entrenchment, a grey notch when shaken.
+      const prov = state.provinces[a.province];
+      const ent = prov?.entrenchment || 0;
+      if (ent >= 15) box(base.x - 0.011, base.y, base.z, 0.0045, 0.006 + Math.min(0.018, ent * 0.00022), [0.44, 0.37, 0.25, 1], [0.84, 0.73, 0.5, 1]);
+      if (a.shaken) octa(base.x, base.y + 0.045 + Math.min(0.02, a.strength * 0.001), base.z, 0.0045, 0.009, [0.74, 0.74, 0.74, 1]);
     });
   }
   // Fleets: blue wedges at sea near the port province.
   for (const f of state.fleets) {
     const p = state.provinces[f.province]; if (!p) continue; const geo = byId.get(p.id); if (!geo) continue;
     const base = markerBase(geo.centerNorm.x - 0.016, geo.centerNorm.y + 0.02);
-    box(base.x, Math.max(base.y, 0.014), base.z, 0.007, 0.014, [0.25, 0.55, 0.78, 1], [0.7, 0.9, 1, 1]);
+    const fleetScale = Math.min(1.8, 0.75 + (f.strength || 0) * 0.012);
+    box(base.x, Math.max(base.y, 0.014), base.z, 0.007 * fleetScale, 0.014 * fleetScale, [0.25, 0.55, 0.78, 1], [0.7, 0.9, 1, 1]);
     const col = [0.93, 0.95, 1, 1];
-    const bx = base.x, bz = base.z, by = Math.max(base.y, 0.014) + 0.03;
-    tri([bx, by, bz], [bx + 0.014, by + 0.004, bz], [bx, by + 0.016, bz], col);
+    const bx = base.x, bz = base.z, by = Math.max(base.y, 0.014) + 0.03 * fleetScale;
+    tri([bx, by, bz], [bx + 0.014 * fleetScale, by + 0.004, bz], [bx, by + 0.016 * fleetScale, bz], col);
   }
   // Battles: red spikes above the battlefield.
   for (const b of state.battles) {

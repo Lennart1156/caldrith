@@ -4,7 +4,7 @@ import { getWorld } from './worldmap.js';
 import {
   getCountry, countryProvinces, controlledProvinces, addHistory, notify, advanceDate, dateKey, formatDate, recordYearlyStats,
   countryScore, eraOf, getRankings, clampNum, addProvinceHistory, normalizeDifficulty, provinceLandmarks,
-  provinceCityIdentityId, settlementTierOf,
+  provinceCityIdentityId, settlementTierOf, provinceCarryingCapacity,
 } from './state.js';
 import { processConstruction, processMonth } from './economy.js';
 import { processResearchFocus, processPoliticsMonth, processRulerLifecycle } from './politics.js';
@@ -15,6 +15,7 @@ import { initializeObjectives, processObjectives } from './objectives.js';
 import { GS_ESTATES, GS_ESTATE_KEYS, GS_DOCTRINE_KEYS, GS_DOCTRINES } from './data_politics.js';
 import { processCrisisMonth } from './crisis.js';
 import { processSocietyMonth } from './society.js';
+import { processLivingWorldMonth } from './livingworld.js';
 import { processEspionageDay, processEspionageMonth } from './espionage.js';
 
 // Rebuild non-serialised world links and fill fields on older saves.
@@ -43,6 +44,8 @@ export function initializeState(state, worldOverride = null) {
   state.diplomacy.ultimatums = state.diplomacy.ultimatums || [];
   state.diplomacy.sanctions = state.diplomacy.sanctions || [];
   state.diplomacy.congresses = state.diplomacy.congresses || [];
+  state.diplomacy.history = state.diplomacy.history || [];
+  state.diplomacy.guarantees = state.diplomacy.guarantees || [];
   if (state.diplomacy.conferenceUntil === undefined) state.diplomacy.conferenceUntil = null;
   state.inflation = state.inflation || { index: 100, rate: 0, moneySupply: 0, output: 0, history: [] };
   if (!Number.isFinite(state.inflation.index)) state.inflation.index = 100;
@@ -57,6 +60,13 @@ export function initializeState(state, worldOverride = null) {
   state.trade = state.trade || { prices: {}, agreements: [] };
   state.trade.agreements = state.trade.agreements || [];
   state.trade.prices = state.trade.prices || {};
+  state.trade.regional = state.trade.regional || {};
+  state.trade.priceHistory = state.trade.priceHistory || [];
+  state.trade.pressures = state.trade.pressures || {};
+  state.demographics = state.demographics || { history: [], last: null, yearAcc: null };
+  state.demographics.history = state.demographics.history || [];
+  if (!('last' in state.demographics)) state.demographics.last = null;
+  if (!('yearAcc' in state.demographics)) state.demographics.yearAcc = null;
   state.events = state.events || { queue: [], cooldowns: {} };
   state.events.queue = state.events.queue || [];
   state.events.cooldowns = state.events.cooldowns || {};
@@ -66,7 +76,7 @@ export function initializeState(state, worldOverride = null) {
   state.stats.yearly = state.stats.yearly || [];
   state.victory = state.victory || { achieved: false, winner: null, condition: null, continued: false };
   state.nextId = state.nextId || {};
-      for (const k of ['army', 'fleet', 'war', 'battle', 'treaty', 'trade', 'history', 'notification', 'event', 'front', 'construct', 'memory', 'loan', 'coalition', 'conference', 'mission', 'sanction', 'ultimatum', 'rebel']) {
+      for (const k of ['army', 'fleet', 'war', 'battle', 'treaty', 'trade', 'history', 'notification', 'event', 'front', 'construct', 'memory', 'loan', 'coalition', 'conference', 'mission', 'sanction', 'ultimatum', 'rebel', 'bond']) {
     if (!state.nextId[k]) state.nextId[k] = k === 'trade' ? 2 : 1;
   }
   state.settings = state.settings || { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false };
@@ -112,6 +122,17 @@ export function initializeState(state, worldOverride = null) {
       if (c.chronicle.length > 260) c.chronicle.splice(0, c.chronicle.length - 260);
     }
     c.ai = c.ai || { personality: c.personality || 'balanced', lastThink: -999 };
+    c.ai.decisions = Array.isArray(c.ai.decisions) ? c.ai.decisions : [];
+    c.ai.goals = c.ai.goals || [];
+    c.ai.threats = Array.isArray(c.ai.threats) ? c.ai.threats : [];
+    if (!c.ai.prep) c.ai.prep = null;
+    if (!c.ai.strategySince) c.ai.strategySince = c.ai.grandStrategySince ?? -999;
+    c.bonds = Array.isArray(c.bonds) ? c.bonds : [];
+    if (!c.creditRating) c.creditRating = 'BBB';
+    if (!c.reconstruction) c.reconstruction = { active: false, spend: 0, need: 0, provinces: 0 };
+    if (!Number.isFinite(c.reconstructionSpend)) c.reconstructionSpend = 0;
+    if (!c.warToll) c.warToll = { active: false, years: 0 };
+    if (!c.ai.decisions) c.ai.decisions = [];
     if (c.ai.grandStrategy === undefined) c.ai.grandStrategy = null;
     if (c.ai.grandStrategySince === undefined) c.ai.grandStrategySince = -999;
     if (c.ai.invasionPlan === undefined) c.ai.invasionPlan = null;
@@ -181,6 +202,16 @@ export function initializeState(state, worldOverride = null) {
     if (!p.settlementTier) { let st = 1; try { st = settlementTierOf(p); } catch { st = 1; } p.settlementTier = st; }
     if (p.siege === undefined) p.siege = null;
     if (!Array.isArray(p.minorities)) p.minorities = [];
+    p.migrationIn = Number.isFinite(p.migrationIn) ? p.migrationIn : 0;
+    p.migrationOut = Number.isFinite(p.migrationOut) ? p.migrationOut : 0;
+    p.refugeeIn = Number.isFinite(p.refugeeIn) ? p.refugeeIn : 0;
+    p.refugeesOut = Number.isFinite(p.refugeesOut) ? p.refugeesOut : 0;
+    if (!Number.isFinite(p.independence)) p.independence = 0;
+    if (!Number.isFinite(p.rebuildProgress)) p.rebuildProgress = Math.max(0, 100 - (p.devastation || 0) * 4);
+    if (!Number.isFinite(p.entrenchment)) p.entrenchment = 0;
+    if (!Number.isFinite(p.investment)) p.investment = 0;
+    if (p.specialization == null) { try { p.specialization = provinceSpecialization(p); } catch { p.specialization = null; } }
+    if (!p.demography) { const cap = provinceCarryingCapacity(state, p); p.demography = { birthRate: 1.05, deathRate: 0.75, births: 0, deaths: 0, natural: 0, growthRate: 0, urbanShare: p.urbanShare || 0.15, crowd: Math.round((p.population / Math.max(1000, cap)) * 100) / 100, war: false, famine: false, occupied: false }; }
   }
   for (const a of state.armies || []) { if (a.equipment === undefined) a.equipment = 70; if (a.supplyNeed === undefined) a.supplyNeed = a.strength * 0.8; }
   for (const f of state.frontlines || []) f.armies = f.armies || [];
@@ -221,6 +252,7 @@ export function advanceDay(state) {
   if (d.day === 1) {
     processMonth(state);
     processSocietyMonth(state);
+    processLivingWorldMonth(state);
     processCrisisMonth(state);
     processPoliticsMonth(state);
     processRulerLifecycle(state);

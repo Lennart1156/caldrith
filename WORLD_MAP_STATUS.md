@@ -1,6 +1,6 @@
 # GRAND STRATEGY — Unified Dynamic 2D / 3D World Map
 
-Version 1.7.0 · one world map for both views · shared state · no separate mode label
+Version 1.9.0 · one world map for both views · shared state · no separate mode label
 
 ## 1. Summary
 
@@ -10,6 +10,7 @@ The Grand Strategy map is **one shared world** with **one camera**. There is no 
 - **2D base map:** Canvas 2D `Map2D` (`src/grandstrategy/ui_map2d.js`) remains the fallback and also shares the same data. It is used automatically when WebGL2 is unavailable, initialisation fails or the context is lost.
 - **Fallback UX:** a clear panel offers **Continue with 2D map** and **Retry 3D view**; the simulation keeps running and saves are untouched.
 - **Camera persistence:** camera state is stored in `settings.camera` (and in save metadata) and restored on load.
+- **1.9.0 renderer refinements:** WebGL context-loss recovery rebuilds every GL resource (shaders, buffers, textures, terrain, borders, markers) on the same canvas after `webglcontextrestored` and the UI restores the unified map with a toast; adaptive quality drops the graphics preset high → medium → low when measured fps stays below 24; changing the selected province no longer rebuilds terrain (terrain signature excludes selection, selection only invalidates borders and labels); label repaint deadband skips small camera changes; markers show entrenchment blocks, a shaken notch and fleet size scale.
 - **1.7.0 renderer refinements:** terrain and border change detection use compact 32-bit hashes instead of rebuilding long strings every check; borders are rebuilt only when ownership, selection, map mode or border visibility changes; static roads/rivers are not rebuilt on every simulation day; marker geometry is rebuilt less often while the player drags or pinches the camera; label canvases are skipped while camera, selection and day are unchanged; dynamic map modes refresh at a slower cadence; touch pan and pinch keep working through pointer events; WebGL context loss still falls back to the Canvas 2D map with the same state and saves and offers a retry.
 - **Picking:** `pickProvince3D` works for both the flat orthographic 2D map and the tilted perspective relief map; clicks go through the normal UI selection path.
 

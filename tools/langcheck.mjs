@@ -125,7 +125,15 @@ async function registryKeys() {
     list(gsW.GS_ACHIEVEMENTS || [], ['name', 'desc'], 'gs-world');
     for (const p of Object.values(gsW.GS_POLICIES || {})) list(p, ['name', 'desc'], 'gs-world');
     list(gsC.GS_PROVINCE_SEEDS, ['name'], 'gs-countries');
-    for (const k of ['expansionist', 'diplomatic', 'defensive', 'economic', 'industrial', 'naval', 'isolationist', 'opportunistic', 'traditionalist', 'ambitious', 'balanced', 'technological', 'stability']) add(k, 'gs-ai');
+    for (const k of ['expansionist', 'diplomatic', 'defensive', 'economic', 'industrial', 'naval', 'isolationist', 'opportunistic', 'traditionalist', 'ambitious', 'balanced', 'technological', 'stability', 'militaristic']) add(k, 'gs-ai');
+    // 1.9.0 living-world tables and explainable AI decision catalogue.
+    const gsL = await import('../src/grandstrategy/data_living.js');
+    const gsAI = await import('../src/grandstrategy/ai.js');
+    dict(gsAI.AI_GRAND_STRATEGIES, ['name', 'desc'], 'gs-ai');
+    for (const st of gsL.GS_AUTONOMY_STAGES || []) fields(st, ['name', 'desc'], 'gs-living');
+    fields(gsL.GS_INVESTMENT || {}, ['name', 'desc'], 'gs-living');
+    dict(gsL.GS_AI_DECISIONS, ['label', 'text'], 'gs-living');
+    dict(gsL.GS_AI_REASONS, ['label', 'text'], 'gs-living');
     list(gsP.GS_TECHS, ['name', 'branch', 'desc'], 'gs-politics');
     dict(gsP.GS_GOVERNMENTS, ['name', 'desc'], 'gs-politics');
     dict(gsP.GS_DOCTRINES, ['name', 'desc'], 'gs-politics');

@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy Design
 
-Version 1.8.0 · menu entry **Grand Strategy** · one dynamic 2D/3D world map
+Version 1.9.0 · menu entry **Grand Strategy** · one dynamic 2D/3D world map
 
 ## 1. Vision
 
@@ -175,3 +175,17 @@ Version 1.8.0 deepens the world rather than adding another map:
 - **Espionage and statecraft.** Networks, six missions, secrets with expiry, secret treaties, ultimatums, sanctions and peace congresses give non-military power real teeth.
 - **Economy.** Inflation index, slower-indexed fixed income, upkeep scaling with the tax base, and an inflation tax on idle hoards bound long-run reserves while keeping early budgets near balance.
 - **Interface.** New Factions panel, extended History, Intelligence, Military, Diplomacy and province views, Unrest map mode, and new event windows. Everything is in EN/DE/PL.
+
+## 1.9.0 — The Living World Update
+
+Version 1.9.0 makes the world behave as a continuously evolving historical civilisation simulator:
+
+- **Living population.** Monthly demography records births, deaths, natural growth and urbanisation; people move between provinces and realms by appeal (living standard, unemployment, war damage, markets), with internal migration, cross-border minorities and refugees. Urbanisation rises with markets and prosperity.
+- **Taxation, war, famine and prosperity.** Population growth, living standards, unrest and migration react to taxes, war tolls, devastation, food shortages and unemployment; every drift has a real gameplay effect on output, manpower and stability.
+- **Culture, autonomy and independence.** Provinces move through five autonomy stages; cultural integration, minority share, tension, war and prosperity shape an independence target and monthly independence movement. Players and AI can grant home rule (costs gold and influence, raises autonomy, lowers independence and tension) or suppress a movement (lowers independence, raises tension). Hot provinces add crisis pressure and show in Factions and Intelligence.
+- **Regional economy.** Each realm prices resources from local supply, demand, seasonal factors and trade hub capacity; shortages raise local prices and slow research and construction. Crown Investment turns treasury into permanent provincial economy, infrastructure, output and specialisation. Trade routes report expected profit and risk from buyer local price, domestic opportunity cost, war and sanctions.
+- **Debt and credit.** Crown bonds pay monthly coupons, repay principal at maturity, extend at a higher rate if unpaid and default if the treasury cannot pay; credit ratings (AAA–CCC) price new bonds and derive from real finances. Bonds, reconstruction and investment give wealthy realms real sinks without gold deletion.
+- **Prolonged war and reconstruction.** Entrenchment, supply attrition, shaken recovery and war exhaustion make campaigns costly; wars beyond a year activate a war toll (income, manpower and stability), and peace funds reconstruction that heals devastation and restores output.
+- **Diplomacy.** Relationship history records wars, treaties, sweeteners, sanctions, tribute and privileges; refused treaties return a concrete minimal-sweetener counteroffer; vassals can be taxed or granted privileges and can negotiate independence with gold; broken guarantees and treaties have real consequences.
+- **AI overhaul.** Every personality remembers wars and betrayals, recognises dangerous neighbours, reacts to border build-up, plans long-term diplomacy, prepares its economy and army before war, seeks peace when defeat nears, recovers after losing territory and explains each decision in Intelligence.
+- **Unified map.** WebGL context-loss recovery, adaptive quality scaling, selection without terrain rebuilds and readable entrenchment/shaken/fleet markers.

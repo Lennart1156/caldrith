@@ -318,6 +318,7 @@ export class GrandStrategyUI {
         onSelect: (id) => this.selectProvince(id),
         onHover: (id) => this.hover3D(id),
         onContextLost: (reason) => this.handleContextLost(reason),
+        onContextRestored: () => this.handleContextRestored(),
         onBackground: () => {},
       });
       const init = r.init();
@@ -333,6 +334,9 @@ export class GrandStrategyUI {
     else if (initialMode === 'saved') {
       if (!this.game.state.settings.camera && savedCamera) r.setCameraState(savedCamera, true);
       if (savedCamera) this.game.state.settings.camera = savedCamera;
+    } else if (initialMode === 'keep') {
+      // Context restoration keeps the player's pre-loss camera (2D, 3D or in between).
+      if (savedCamera) { r.setCameraState(savedCamera, true); this.game.state.settings.camera = savedCamera; }
     } else r.camera.setViewPreset('2d', true);
     r.refresh();
     r.start();
@@ -379,6 +383,15 @@ export class GrandStrategyUI {
     this.persistCamera(true);
     this.showFallback(reason || 'WebGL context was lost.');
     this.toast(t('WebGL context was lost. Switched to the 2D map; the game and saves are unchanged.'), 'warn');
+  }
+  // 1.9.0: when the browser restores the WebGL context, the renderer rebuilds its resources and the unified map resumes.
+  handleContextRestored() {
+    if (!this.renderer3d || !this.renderer3d.ready) return;
+    this.ui.fallback3d = false; this.ui.fallbackReason = '';
+    const fb = this.$('gs3dFallback'); if (fb) fb.classList.add('hidden');
+    const cam = this.game?.state?.settings?.camera || this.settings.camera || null;
+    if (this.game) this.enableUnifiedMap('keep', cam);
+    this.toast(t('The 3D world view was restored.'), 'good');
   }
   // Compatibility helper for older callers/tests: switches smooth camera presets instead of a hard scene swap.
   setMode3D(on) {
@@ -596,7 +609,8 @@ export class GrandStrategyUI {
     const playerId = this.game.playerId;
     const res = this.game.dispatchCommand(playerId, cmd);
     if (!res.ok) { this.toast(this.reasonText(res.reason, 'That action is not possible.'), 'bad'); return res; }
-    if (res.accepted === false) this.toast(`${t('Offer declined')}: ${this.reasonText(res.reason || '')}`, 'warn');
+    if (res.counteroffer && res.counteroffer.sweetener != null) this.toast(`${t('Counter-offer')}: ${fmt(res.counteroffer.sweetener)} ${t('Gold')} ${t('sweetener')}.`, 'warn');
+    else if (res.accepted === false) this.toast(`${t('Offer declined')}: ${this.reasonText(res.reason || '')}`, 'warn');
     else if (res.accepted === true) this.toast(t('Offer accepted.'), 'good');
     else if (cmd.type === 'recruitArmy') this.toast(t('Army recruited.'), 'good');
     else if (cmd.type === 'buildFleet') this.toast(t('Fleet built.'), 'good');
@@ -842,6 +856,11 @@ export class GrandStrategyUI {
       case 'form-coalition': this.issueCmd({ type: 'formCoalition', target: d.target }); break;
       case 'leave-coalition': this.issueCmd({ type: 'leaveCoalition', coalitionId: d.id }); break;
       case 'request-guarantee': this.issueCmd({ type: 'requestGuarantee', target: d.target }); break;
+      case 'propose-treaty': {
+        const sweet = Math.max(0, Math.min(300, Math.round(Number(this.$(`gsSweetener_${d.target}`)?.value) || 0)));
+        if (d.target && d.treaty) this.issueCmd({ type: 'proposeTreaty', target: d.target, treaty: d.treaty, ...(sweet > 0 ? { sweetener: sweet } : {}) });
+        break;
+      }
       case 'event-choice': {
         const id = Number(d.id); const choiceIndex = Number(d.choice || 0);
         if (!this.game) break;

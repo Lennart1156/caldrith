@@ -236,6 +236,7 @@ export function occupyProvince(state, cid, p, silent = false, opts = {}) {
   p.occupiedSince = p.owner === cid ? null : state.dayCount;
   p.controlSince = state.dayCount;
   p.siege = null;
+  p.entrenchment = 0;
   // A fresh occupation starts with a small garrison and little resistance; retaking own land clears it.
   p.resistance = p.owner === cid ? 0 : 10 + (p.culture !== country.culture ? 10 : 0);
   if (opts.siege) addHistory(state, { type: 'siege', countryId: cid, text: `The siege of ${p.name} ended: ${country.name} took the province by assault.`, importance: 3, key: 'history.siegeEnded', vars: { province: p.name, country: country.name } });
@@ -313,6 +314,11 @@ function armyPower(state, army, isDefender, terrain, fort, p) {
     if (gen.traits.includes('Organized')) pow *= 1.03;
   }
   pow *= 1 + (isDefender ? (mods.armyDef || 0) : (mods.armyAtk || 0));
+  // 1.9.0: entrenchment, war exhaustion, a general's presence and cavalry remounts shape real combat power.
+  if (isDefender) pow *= 1 + clampNum(p.entrenchment || 0, 0, 100) * 0.0018;
+  if (c && (c.warExhaustion || 0) > 35) pow *= 1 - Math.min(0.18, ((c.warExhaustion || 0) - 35) * 0.0018);
+  if (gen) pow *= 1 + clampNum(genAbility(gen, 'morale'), 0, 12) * 0.005;
+  if (c && c.cavalryShortage && (tpl.cavalry || 0) > 0) pow *= 0.94;
   if (isDefender) pow *= (terrain.defense || 1) * (1 + (fort || 0) * 0.045) * (1 + (p.defenseBonus || 0)) * (p.controller === p.owner ? 1 : 0.95);
   else pow *= 1 + (terrain.attack || 0);
   const geo = state.world.provinces.find(g => g.id === p.id);
@@ -385,7 +391,7 @@ function applyBattleLosses(state, battle, armies, lossPerArmy, winner) {
   }
 }
 function retreatArmy(state, battle, a) {
-  a.battleId = null; a.stance = 'retreating';
+  a.battleId = null; a.stance = 'retreating'; a.shaken = state.dayCount;
   battle.armies = battle.armies.filter(id => id !== a.id);
   const p = getProvince(state, battle.province);
   const geo = state.world.provinces.find(x => x.id === battle.province);
@@ -520,7 +526,9 @@ export function processArmyUpkeepAndSupply(state) {
     const mods = owner ? effectiveModifiers(state, p.owner) : {};
     const weather = provinceWeather(state, geo?.lat || 50, geo?.lon || 10, seasonIndex(state.date));
     const wf = weather === 'Snow' || weather === 'Cold' ? 0.88 : weather === 'Storms' || weather === 'Rain' ? 0.92 : 1;
-    const cap = (p.supplyCapacity + 3 * (ter.supply || 1)) * (1 + (mods.supplyMult || 0)) * (p.controller === p.owner ? 1 : 0.65) * wf;
+    // 1.9.0: roads, bridges and infrastructure carry supply forward; weather and occupation choke the flow.
+    const infr = (p.infrastructure || 1) * 1.15 + (p.buildings?.road || 0) * 0.8 + (p.buildings?.bridge || 0) * 0.5;
+    const cap = (p.supplyCapacity + 3 * (ter.supply || 1) + infr) * (1 + (mods.supplyMult || 0)) * (p.controller === p.owner ? 1 : 0.65) * wf;
     let demand = 0;
     for (const a of here) {
       const gen0 = a.general ? findGeneral(state, a.country, a.general) : null;
@@ -528,18 +536,33 @@ export function processArmyUpkeepAndSupply(state) {
     }
     const ratio = demand > 0 ? clampNum(cap / demand, 0.15, 1.4) : 1;
     p.supplyRatio = ratio; p.supplyDemand = demand; p.supplyCap = cap;
+    // Fieldworks need defending troops and fade under occupation or an undersupplied garrison.
+    const holds = p.controller === p.owner && here.some(a => a.country === p.controller);
+    if (!holds) p.entrenchment = Math.max(0, (p.entrenchment || 0) - 0.35);
+    else if (here.length && ratio < 0.6) p.entrenchment = Math.max(0, (p.entrenchment || 0) - 0.1);
     for (const a of here) {
       const gen = a.general ? findGeneral(state, a.country, a.general) : null;
       const target = clampNum(ratio * 100, 20, 100);
       a.supply = clampNum(a.supply + (target - a.supply) * 0.12, 0, 100);
       if (a.battleId) continue;
       const friendly = p.controller === a.country || haveMilitaryAccess(state, a.country, p.controller);
+      // A broken army stays shaken for a while after a defeat or retreat and recovers more slowly.
+      if (a.shaken && state.dayCount - a.shaken > 90) a.shaken = null;
+      const shakenMult = a.shaken ? 0.55 : 1;
       if (a.supply < 45) {
         a.org = clampNum(a.org - 0.35, 5, 100); a.morale = clampNum(a.morale - 0.25, 5, 100); a.readiness = clampNum(a.readiness - 0.3, 10, 100);
         a.equipment = clampNum((a.equipment ?? 70) - 0.12, 10, 100);
+        // Real attrition when supply lines fail: men desert, starve or fall sick.
+        if (a.supply < 35 && !a.battleId) {
+          const att = Math.min(0.012, (35 - a.supply) * 0.0004);
+          const lost = a.strength * att;
+          a.strength = Math.max(0.15, a.strength - lost);
+          a.maxStrength = Math.max(a.maxStrength || a.strength, a.strength);
+          a.attrition = (a.attrition || 0) + lost;
+        }
       } else if (friendly && !a.order) {
         // Budget priority for the army raises drill, organisation recovery and equipment refits.
-        const rec = Math.max(0.35, 1 + (mods.armyRecovery || 0) + genAbility(gen, 'recovery'));
+        const rec = Math.max(0.35, 1 + (mods.armyRecovery || 0) + genAbility(gen, 'recovery')) * shakenMult;
         a.org = clampNum(a.org + 0.45 * rec, 0, 100); a.morale = clampNum(a.morale + 0.25 * rec, 0, 100); a.readiness = clampNum(a.readiness + 0.45 * rec, 0, 100);
         // Friendly depots and workshops replace worn weapons, harness and siege gear.
         const eqTarget = clampNum(55 + (mods.supplyMult || 0) * 40 + (ownerTechs.standing_companies ? 10 : 0) + (ownerTechs.blast_forges ? 8 : 0) + (mods.armyEquip || 0) * 25, 40, 100);
@@ -612,8 +635,10 @@ export function processSieges(state) {
     const force = besiegers.reduce((n, a) => n + a.strength, 0);
     const eq = besiegers.reduce((n, a) => n + (a.equipment ?? 70) * a.strength, 0) / Math.max(1, force);
     const sup = besiegers.reduce((n, a) => n + a.supply * a.strength, 0) / Math.max(1, force);
+    // 1.9.0: skilled commanders speed a siege, while entrenchments and stout walls slow the besiegers.
+    const siegeSkill = besiegers.reduce((n, a) => { const g = a.general ? findGeneral(state, a.country, a.general) : null; return n + Math.max(0, genAbility(g, 'attack') + genAbility(g, 'defense') * 0.5 + (g ? Math.max(0, (g.skill || 0) - 4) * 0.02 : 0)); }, 0);
     s.elapsed++; s.phaseElapsed++;
-    const rate = clampNum(0.65 + Math.min(1.4, force / Math.max(1.5, s.garrison * 1.6)) * 0.45 + (eq - 50) / 160 + (sup - 50) / 200 - (s.fort - 1) * 0.04, 0.3, 1.6);
+    const rate = clampNum(0.65 + Math.min(1.4, force / Math.max(1.5, s.garrison * 1.6)) * 0.45 + (eq - 50) / 160 + (sup - 50) / 200 - (s.fort - 1) * 0.04 + Math.min(0.35, siegeSkill) - clampNum(p.entrenchment || 0, 0, 100) * 0.0012, 0.3, 1.6);
     s.progress += rate / Math.max(1, s.phaseDays);
     if (s.phase === 'bombardment') { s.garrison = Math.max(0.8, s.garrison * (1 - 0.006 * rate)); p.devastation = Math.min(100, (p.devastation || 0) + 0.06); }
     if (s.phase === 'breach') {
@@ -652,6 +677,60 @@ export function setOccupationPolicy(state, cid, policy, silent = false) {
   addHistory(state, { type: 'politics', countryId: c.id, text: `${c.name} adopted a ${label.toLowerCase()} policy in occupied lands.`, importance: 1, key: 'history.occupationPolicy', vars: { country: c.name, policy: label } });
   if (!silent && state.playerId === c.id) notify(state, c.id, 'info', `Occupation policy: ${label}.`, { key: 'notify.occupationPolicy', vars: { policy: label } });
   return { ok: true, policy };
+}
+
+// 1.9.0 defensive preparations: an army digs fieldworks, raising the province's entrenchment against attack.
+export function entrenchArmy(state, cid, armyId) {
+  const c = getCountry(state, cid);
+  if (!c || c.defeated) return { ok: false, reason: 'Unknown realm.' };
+  const army = state.armies.find(a => a.id === armyId && a.country === cid);
+  if (!army) return { ok: false, reason: 'Army not found.' };
+  if (army.battleId) return { ok: false, reason: 'The army is in battle.' };
+  if (army.order) return { ok: false, reason: 'The army is on the march.' };
+  const p = getProvince(state, army.province);
+  if (!p) return { ok: false, reason: 'Unknown province.' };
+  if (p.controller !== cid) return { ok: false, reason: 'Fieldworks can only be dug in provinces you control.' };
+  if ((p.entrenchment || 0) >= 100) return { ok: false, reason: 'The province is already fully entrenched.' };
+  if (army.supply < 25) return { ok: false, reason: 'The army is too short of supply to dig in.' };
+  const cost = Math.round(14 * priceLevel(state));
+  if (c.treasury < cost) return { ok: false, reason: 'Not enough gold for tools and timber.' };
+  c.treasury -= cost;
+  const gain = Math.min(100 - (p.entrenchment || 0), 10 + Math.min(6, (army.strength || 0) / 8));
+  p.entrenchment = clampNum((p.entrenchment || 0) + gain, 0, 100);
+  army.org = clampNum((army.org || 50) - 4, 5, 100);
+  army.readiness = clampNum((army.readiness || 50) - 2, 10, 100);
+  addProvinceHistory(state, p, 'military', `Fieldworks were dug around ${p.name}.`, { key: 'province.entrenched', vars: { province: p.name } });
+  if (state.playerId === cid) notify(state, cid, 'info', `Defences prepared in ${p.name}: entrenchment ${Math.round(p.entrenchment)}%.`, { key: 'notify.entrenched', vars: { province: p.name, value: Math.round(p.entrenchment) } });
+  return { ok: true, entrenchment: p.entrenchment, cost };
+}
+// 1.9.0 reinforcement: replace losses from manpower, food, tools and gold up to the army's paper strength.
+export function reinforceArmy(state, cid, armyId) {
+  const c = getCountry(state, cid);
+  if (!c || c.defeated) return { ok: false, reason: 'Unknown realm.' };
+  const army = state.armies.find(a => a.id === armyId && a.country === cid);
+  if (!army) return { ok: false, reason: 'Army not found.' };
+  if (army.battleId) return { ok: false, reason: 'The army is in battle.' };
+  const p = getProvince(state, army.province);
+  if (!p || (p.controller !== cid && !haveMilitaryAccess(state, cid, p.controller))) return { ok: false, reason: 'The army must be in friendly or accessible territory to receive replacements.' };
+  const max = Math.max(army.maxStrength || 0, army.strength || 0);
+  const missing = max - (army.strength || 0);
+  if (missing < 0.25) return { ok: false, reason: 'The army is already at full strength.' };
+  // Fill up to a third of the paper strength per order so reinforcement stays a deliberate decision.
+  const fill = Math.min(missing, Math.max(0.5, Math.round(max * 0.34 * 10) / 10));
+  const pl = priceLevel(state);
+  const cost = { gold: Math.round(fill * 18 * pl), manpower: Math.round(fill * 380), food: Math.round(fill * 4), tools: Math.ceil(fill * 0.2) };
+  if (!canPayCost(c, cost)) return { ok: false, reason: 'Not enough gold, manpower, food or tools to reinforce.' };
+  if ((p.population || 0) < fill * 120) return { ok: false, reason: 'The province has too few people to draw replacements from.' };
+  payCost(state, c, cost);
+  p.population -= Math.round(fill * 60);
+  army.strength = Math.min(max, (army.strength || 0) + fill);
+  army.readiness = clampNum((army.readiness || 50) - 6, 10, 100);
+  army.org = clampNum((army.org || 50) - 2, 5, 100);
+  army.equipment = clampNum((army.equipment ?? 70) - 3, 10, 100);
+  if (army.shaken && fill > missing * 0.5) army.shaken = null;
+  addHistory(state, { type: 'military', countryId: cid, text: `${c.name} brought ${army.name} back up to strength (${army.strength.toFixed(1)}/${max}).`, importance: 1, key: 'history.armyReinforced', vars: { country: c.name, army: army.name, strength: army.strength.toFixed(1), max } });
+  if (state.playerId === cid) notify(state, cid, 'info', `${army.name} received replacements.`, { key: 'notify.armyReinforced', vars: { army: army.name } });
+  return { ok: true, strength: army.strength, maxStrength: max, cost };
 }
 
 // ------------------------------------------------------------------ naval invasion planner

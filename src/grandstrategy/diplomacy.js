@@ -7,6 +7,8 @@ import {
 } from './state.js';
 import { canPayCost, payCost, marketPrice } from './economy.js';
 import { GS_AI_RISK, GS_AI_DIFFICULTIES } from './data_politics.js';
+import { aiNote } from './ai_log.js';
+import { GS_AI_REASONS, GS_AI_PLANNING } from './data_living.js';
 
 export const TREATY_TYPES = ['non_aggression', 'trade_agreement', 'alliance', 'defensive_pact', 'federation', 'military_access', 'royal_marriage', 'guarantee', 'infrastructure_pact', 'trade_company', 'strategic_partnership'];
 export const TREATY_NAMES = {
@@ -45,6 +47,20 @@ export function addMemory(state, a, b, type, text, weight = 10, years = 10) {
   state.diplomacy.memories = state.diplomacy.memories || [];
   state.diplomacy.memories.push({ id: 'M' + (state.nextId.memory ? state.nextId.memory++ : (state.nextId.memory = 2) - 1), pair: pairKey(a, b), type, text, day: state.dayCount, date: formatDate(state.date), weight, expiresDay: state.dayCount + Math.round(years * 365) });
   if (state.diplomacy.memories.length > 200) state.diplomacy.memories.splice(0, state.diplomacy.memories.length - 200);
+}
+// 1.9.0 diplomatic history: every court keeps a dated record of treaty, war, peace and negotiation events with each partner.
+export function addDiplomaticHistory(state, a, b, type, text, extra = {}) {
+  state.diplomacy.history = state.diplomacy.history || [];
+  const { key, vars, importance, ...rest } = extra || {};
+  const entry = { id: state.nextId.diploHistory = (state.nextId.diploHistory || 0) + 1, pair: pairKey(a, b), a, b, day: state.dayCount, date: formatDate(state.date), year: state.date.year, type, text, importance: importance || 1, ...rest };
+  if (key) { entry.key = key; entry.vars = vars || {}; }
+  state.diplomacy.history.push(entry);
+  if (state.diplomacy.history.length > 800) state.diplomacy.history.splice(0, state.diplomacy.history.length - 800);
+  return entry;
+}
+export function getDiplomaticHistory(state, a, b, limit = 30) {
+  const key = pairKey(a, b);
+  return (state.diplomacy.history || []).filter(h => h.pair === key).slice(-limit).reverse();
 }
 // International tension is a public measure of wars, battles, rivalries and broken treaties. It shapes AI caution.
 export function worldTension(state) {
@@ -156,7 +172,7 @@ export function diplomaticStatus(state, a, b) {
 }
 
 // ------------------------------------------------------------------ treaties
-export function evaluateTreaty(state, from, to, type) {
+function evaluateTreatyCore(state, from, to, type, opts = {}) {
   const a = getCountry(state, from), b = getCountry(state, to);
   if (!a || !b || from === to) return { accept: false, reason: 'Invalid realm.' };
   if (haveWar(state, from, to)) return { accept: false, reason: 'We are at war.' };
@@ -213,34 +229,85 @@ export function evaluateTreaty(state, from, to, type) {
   if (memory > 0 && type !== 'non_aggression' && type !== 'trade_agreement') {
     if (type === 'alliance' || type === 'defensive_pact' || type === 'federation') accept = accept && trust >= 58 && score >= 0;
   }
-  return { accept, score, reason: accept ? 'Accepted.' : (memory > 0 ? 'They remember a broken treaty.' : 'Declined the offer.'), relation: rel, trust, memory, favor, reputation: issuerRep };
+  // 1.9.0 negotiation sweetener: gold offered by the proposer can bridge a close refusal, but not a deep hostility.
+  // A treaty that already passes on its own merits never charges a sweetener.
+  const baseAccept = accept;
+  const sweetenerRaw = baseAccept ? 0 : Math.max(0, Math.min(300, Math.round(Number(opts.sweetener) || 0)));
+  const sweetener = sweetenerRaw > 0 && canPayCost(a, { gold: sweetenerRaw }) ? sweetenerRaw : 0;
+  const sweetenerBonus = Math.min(40, Math.round(sweetener * 0.18 * 10) / 10);
+  if (sweetenerBonus > 0) score += sweetenerBonus;
+  if (!accept && sweetenerBonus > 0 && type !== 'vassalize' && pers !== 'isolationist' && !areRivals(state, from, to) && !(bigTreaty && issuerRep < 30)) {
+    const allied = hasTreaty(state, 'alliance', from, to) || hasTreaty(state, 'defensive_pact', from, to);
+    const ties = hasTreaty(state, 'non_aggression', from, to) || hasTreaty(state, 'trade_agreement', from, to) || hasTreaty(state, 'alliance', from, to) || hasTreaty(state, 'infrastructure_pact', from, to) || hasTreaty(state, 'trade_company', from, to);
+    const closeEnough = {
+      non_aggression: rel >= -18, trade_agreement: rel >= -6 && trust >= 28, alliance: rel >= 16 && trust >= 44 && !(memory > 0 && trust < 56),
+      defensive_pact: rel >= 12 && trust >= 40 && !(memory > 0 && trust < 54), federation: allied && rel >= 40 && trust >= 54 && memory === 0,
+      military_access: rel >= 12 && trust >= 38 && pers !== 'isolationist', royal_marriage: rel >= -4 && trust >= 28,
+      guarantee: rel >= 14 && strA >= strB * 0.6 && pers !== 'isolationist',
+      infrastructure_pact: rel >= 2 && trust >= 32 && canPayCost(a, TREATY_COSTS.infrastructure_pact) && canPayCost(b, TREATY_COSTS.infrastructure_pact),
+      trade_company: rel >= 6 && trust >= 35 && canPayCost(a, TREATY_COSTS.trade_company) && canPayCost(b, TREATY_COSTS.trade_company),
+      strategic_partnership: ties && rel >= 22 && trust >= 42 && issuerRep >= 35,
+    }[type];
+    if (closeEnough && score >= 18) accept = true;
+  }
+  return { accept, score, reason: accept ? 'Accepted.' : (memory > 0 ? 'They remember a broken treaty.' : 'Declined the offer.'), relation: rel, trust, memory, favor, reputation: issuerRep, sweetener, sweetenerBonus };
+}
+// Evaluate a treaty and, when refused, work out the smallest sweetener that would win acceptance (a concrete counteroffer).
+export function evaluateTreaty(state, from, to, type, opts = {}) {
+  const core = evaluateTreatyCore(state, from, to, type, opts);
+  if (core.accept || opts.noCounter || type === 'vassalize' || opts.sweetener) return core;
+  let requiredSweetener = null;
+  for (let amt = 10; amt <= 300; amt += 10) {
+    if (evaluateTreatyCore(state, from, to, type, { sweetener: amt }).accept) { requiredSweetener = amt; break; }
+  }
+  return { ...core, requiredSweetener, counteroffer: requiredSweetener != null ? { sweetener: requiredSweetener } : null };
 }
 function issuerRepCheck(c) { return getReputation(c); }
 export function haveWar(state, a, b) { return areAtWar(state, a, b); }
 export function areAtWarAny(state, cid) { return state.wars.some(w => !w.ended && (w.attackers.includes(cid) || w.defenders.includes(cid))); }
-export function signTreaty(state, from, to, type, silent = false) {
-  const ev = evaluateTreaty(state, from, to, type);
+export function signTreaty(state, from, to, type, silent = false, opts = {}) {
+  const ev = evaluateTreaty(state, from, to, type, { ...(opts || {}), noCounter: true });
   if (!ev.accept) return { ok: false, reason: ev.reason, evaluation: ev };
-  if (TREATY_COSTS[type]) {
-    const ca = getCountry(state, from), cb = getCountry(state, to);
-    if (!canPayCost(ca, TREATY_COSTS[type]) || !canPayCost(cb, TREATY_COSTS[type])) return { ok: false, reason: 'Both realms need enough gold to fund the agreement.' };
-    payCost(state, ca, TREATY_COSTS[type]); payCost(state, cb, TREATY_COSTS[type]);
+  const ca = getCountry(state, from), cb = getCountry(state, to);
+  const sweetener = Math.max(0, Math.min(300, Math.round(Number(opts?.sweetener) || 0)));
+  // A sweetener is paid only when it helped win the agreement; a refused bribe is never taken.
+  const sweetToPay = sweetener > 0 && ev.sweetener > 0 ? sweetener : 0;
+  const treatyCost = TREATY_COSTS[type] || null;
+  const costA = { ...(treatyCost || {}) };
+  if (sweetToPay > 0) costA.gold = (costA.gold || 0) + sweetToPay;
+  // Check every payment before anything changes, so a failed treaty never moves gold or relations.
+  if (!canPayCost(ca, costA) || (treatyCost && !canPayCost(cb, treatyCost))) {
+    return { ok: false, reason: sweetToPay > 0 ? 'Not enough gold for the offered sweetener.' : 'Both realms need enough gold to fund the agreement.' };
+  }
+  if (treatyCost) { payCost(state, ca, treatyCost); payCost(state, cb, treatyCost); }
+  let paidSweetener = 0;
+  if (sweetToPay > 0) {
+    payCost(state, ca, { gold: sweetToPay });
+    cb.treasury += sweetToPay;
+    paidSweetener = sweetToPay;
+    setRelation(state, from, to, 2);
+    addFavor(state, from, to, 1);
   }
   if (type === 'vassalize') {
     state.diplomacy.vassals[to] = from;
-    const c = getCountry(state, from), v = getCountry(state, to);
+    const c = ca, v = cb;
     c.prestige += 4;
     v.libertyDesire = 20;
     addHistory(state, { type: 'diplomacy', countryId: from, text: `${v.name} became a vassal of ${c.name}.`, importance: 3, key: 'history.vassalBecame', vars: { vassal: v.name, overlord: c.name } });
+    addDiplomaticHistory(state, from, to, 'vassalage', `${v.name} became a vassal of ${c.name}.`, { key: 'history.vassalBecame', vars: { vassal: v.name, overlord: c.name }, importance: 3 });
+    if (paidSweetener > 0) addDiplomaticHistory(state, from, to, 'sweetener', `${c.name} paid ${paidSweetener} gold to ${v.name} to seal the agreement.`, { key: 'history.sweetenerPaid', vars: { a: c.name, b: v.name, amount: paidSweetener, treaty: TREATY_NAMES.vassalage }, importance: 2 });
     notify(state, to, 'warn', `${c.name} made your realm its vassal.`, { key: 'notify.vassalMade', vars: { overlord: c.name } });
-    return { ok: true, type };
+    return { ok: true, type, sweetener: paidSweetener };
   }
   const treaty = { id: 'T' + state.nextId.treaty++, type, a: from, b: to, since: dateKey(state.date), sinceDay: state.dayCount };
+  if (paidSweetener > 0) treaty.sweetener = paidSweetener;
   state.diplomacy.treaties.push(treaty);
   const bigTreaty = type === 'alliance' || type === 'federation' || type === 'defensive_pact';
   setRelation(state, from, to, type === 'federation' ? 20 : bigTreaty ? 15 : type === 'royal_marriage' ? 12 : 6);
   setTrust(state, from, to, type === 'federation' ? 16 : bigTreaty ? 12 : 6);
   const a = getCountry(state, from), b = getCountry(state, to);
+  if (paidSweetener > 0) addDiplomaticHistory(state, from, to, 'sweetener', `${a.name} paid ${paidSweetener} gold to ${b.name} to seal the ${TREATY_NAMES[type]}.`, { key: 'history.sweetenerPaid', vars: { a: a.name, b: b.name, amount: paidSweetener, treaty: TREATY_NAMES[type] }, importance: 2 });
+  addDiplomaticHistory(state, from, to, 'treaty', `${a.name} and ${b.name} signed a ${TREATY_NAMES[type]}.`, { key: 'history.treatySigned', vars: { a: a.name, b: b.name, treaty: TREATY_NAMES[type] }, importance: type === 'federation' || type === 'strategic_partnership' ? 3 : 2, treaty: type });
   changeReputation(state, a, bigTreaty ? 2 : 1);
   if (type === 'federation') { a.prestige += 4; b.prestige += 4; }
   if (type === 'royal_marriage') {
@@ -259,7 +326,7 @@ export function signTreaty(state, from, to, type, silent = false) {
   if (state.playerId === to && (type === 'infrastructure_pact' || type === 'trade_company')) notify(state, to, 'good', `${a.name} and your realm began joint works and trade.`, { key: 'notify.treatySigned', vars: { country: a.name, treaty: TREATY_NAMES[type] } });
   addHistory(state, { type: 'diplomacy', countryId: from, text: `${a.name} and ${b.name} signed a ${TREATY_NAMES[type]}.`, importance: type === 'federation' || type === 'strategic_partnership' ? 3 : 2, key: 'history.treatySigned', vars: { a: a.name, b: b.name, treaty: TREATY_NAMES[type] } });
   if (!silent) notify(state, to, 'info', `${a.name} signed a ${TREATY_NAMES[type]} with you.`, { key: 'notify.treatySigned', vars: { country: a.name, treaty: TREATY_NAMES[type] } });
-  return { ok: true, treaty };
+  return { ok: true, treaty, sweetener: paidSweetener };
 }
 export function ensureTradeAgreement(state, a, b) {
   if (state.trade.agreements.some(ag => (ag.a === a && ag.b === b) || (ag.a === b && ag.b === a))) return;
@@ -287,6 +354,7 @@ export function cancelTreaty(state, a, b, type) {
   setRelation(state, a, b, severe ? -20 : -12); setTrust(state, a, b, severe ? -22 : -15);
   changeReputation(state, getCountry(state, a), severe ? -6 : -3, 'broke a treaty');
   addMemory(state, a, b, 'broken_treaty', `${getCountry(state, a)?.name || a} broke its ${TREATY_NAMES[type]} with ${getCountry(state, b)?.name || b}.`, severe ? 16 : 10, severe ? 12 : 8);
+  addDiplomaticHistory(state, a, b, 'broken_treaty', `${getCountry(state, a)?.name || a} broke its ${TREATY_NAMES[type]} with ${getCountry(state, b)?.name || b}.`, { key: 'history.treatyEnded', vars: { a: getCountry(state, a)?.name || a, b: getCountry(state, b)?.name || b, treaty: TREATY_NAMES[type] }, importance: 3, treaty: type });
   if (!TREATY_UPKEEP[type]) addHistory(state, { type: 'diplomacy', countryId: a, text: `${getCountry(state, a)?.name || a} cancelled its ${TREATY_NAMES[type]} with ${getCountry(state, b)?.name || b}.`, importance: 2, key: 'history.treatyEnded', vars: { a: getCountry(state, a)?.name || a, b: getCountry(state, b)?.name || b, treaty: TREATY_NAMES[type] } });
   return { ok: true };
 }
@@ -311,7 +379,96 @@ export function sendGift(state, from, to) {
   setRelation(state, from, to, 10); setTrust(state, from, to, 4);
   addFavor(state, from, to, 5);
   changeReputation(state, a, 1.5);
+  addDiplomaticHistory(state, from, to, 'gift', `${a.name} sent a gift of 80 gold to ${b.name}.`, { key: 'history.giftSent', vars: { a: a.name, b: b.name }, importance: 1 });
   return { ok: true, favor: getFavor(state, from, to) };
+}
+
+// ------------------------------------------------------------------ 1.9.0 vassals and negotiated independence
+export function demandVassalTribute(state, overlordId, vassalId, silent = false) {
+  const o = getCountry(state, overlordId), v = getCountry(state, vassalId);
+  if (!o || !v) return { ok: false, reason: 'Unknown realm.' };
+  if (!isVassalOf(state, vassalId, overlordId)) return { ok: false, reason: 'That realm is not your vassal.' };
+  if (state.dayCount - (o.lastTributeDemandDay || -999) < 180) return { ok: false, reason: 'Tribute was demanded too recently.' };
+  const amount = Math.max(10, Math.min(140, Math.round(Math.max(20, (v.treasury || 0) * 0.2))));
+  if ((v.treasury || 0) < amount) return { ok: false, reason: 'The vassal cannot pay tribute.' };
+  v.treasury -= amount; o.treasury += amount;
+  o.lastTributeDemandDay = state.dayCount;
+  v.libertyDesire = clampNum((v.libertyDesire || 0) + 12, 0, 100);
+  setRelation(state, overlordId, vassalId, -8); setTrust(state, overlordId, vassalId, -6);
+  o.prestige += 1;
+  addHistory(state, { type: 'diplomacy', countryId: overlordId, text: `${v.name} paid ${amount} gold in tribute to ${o.name}.`, importance: 2, key: 'history.vassalTribute', vars: { overlord: o.name, vassal: v.name, amount } });
+  addDiplomaticHistory(state, overlordId, vassalId, 'tribute', `${v.name} paid ${amount} gold in tribute to ${o.name}.`, { key: 'history.vassalTribute', vars: { overlord: o.name, vassal: v.name, amount }, importance: 2 });
+  if (state.playerId === overlordId && !silent) notify(state, overlordId, 'info', `${v.name} paid ${amount} gold in tribute.`, { key: 'notify.tributeReceived', vars: { vassal: v.name, amount } });
+  if (state.playerId === vassalId && !silent) notify(state, vassalId, 'warn', `${o.name} demanded ${amount} gold in tribute.`, { key: 'notify.tributePaid', vars: { overlord: o.name, amount } });
+  return { ok: true, amount, libertyDesire: v.libertyDesire };
+}
+export function grantVassalPrivileges(state, overlordId, vassalId, silent = false) {
+  const o = getCountry(state, overlordId), v = getCountry(state, vassalId);
+  if (!o || !v) return { ok: false, reason: 'Unknown realm.' };
+  if (!isVassalOf(state, vassalId, overlordId)) return { ok: false, reason: 'That realm is not your vassal.' };
+  if (state.dayCount - (o.lastPrivilegeGrantDay || -999) < 240) return { ok: false, reason: 'Privileges were granted too recently.' };
+  const cost = { influence: 12 };
+  if (!canPayCost(o, cost)) return { ok: false, reason: 'Not enough influence.' };
+  payCost(state, o, cost);
+  o.lastPrivilegeGrantDay = state.dayCount;
+  v.libertyDesire = clampNum((v.libertyDesire || 0) - 16, 0, 100);
+  v.stability = clampNum((v.stability || 55) + 2, 0, 100);
+  setRelation(state, overlordId, vassalId, 10); setTrust(state, overlordId, vassalId, 8);
+  addFavor(state, overlordId, vassalId, 2); changeReputation(state, o, 1);
+  addHistory(state, { type: 'diplomacy', countryId: overlordId, text: `${o.name} confirmed the privileges of ${v.name}, easing its desire for liberty.`, importance: 2, key: 'history.vassalPrivileges', vars: { overlord: o.name, vassal: v.name } });
+  addDiplomaticHistory(state, overlordId, vassalId, 'privileges', `${o.name} confirmed the privileges of ${v.name}.`, { key: 'history.vassalPrivileges', vars: { overlord: o.name, vassal: v.name }, importance: 2 });
+  if (state.playerId === overlordId && !silent) notify(state, overlordId, 'good', `${v.name} received privileges; its desire for liberty fell.`, { key: 'notify.vassalPrivileges', vars: { vassal: v.name } });
+  if (state.playerId === vassalId && !silent) notify(state, vassalId, 'good', `${o.name} confirmed your privileges.`, { key: 'notify.vassalPrivilegesWon', vars: { overlord: o.name } });
+  return { ok: true, libertyDesire: v.libertyDesire, cost };
+}
+function finishIndependence(state, vassal, overlord, paid) {
+  delete state.diplomacy.vassals[vassal.id];
+  vassal.libertyDesire = 0; vassal.prestige += 3; overlord.prestige += 1;
+  setRelation(state, vassal.id, overlord.id, 18); setTrust(state, vassal.id, overlord.id, 12);
+  changeReputation(state, overlord, 2); changeReputation(state, vassal, 1);
+  if (!state.diplomacy.treaties.some(t => t.type === 'non_aggression' && ((t.a === vassal.id && t.b === overlord.id) || (t.a === overlord.id && t.b === vassal.id)))) {
+    state.diplomacy.treaties.push({ id: 'T' + state.nextId.treaty++, type: 'non_aggression', a: vassal.id, b: overlord.id, since: dateKey(state.date), sinceDay: state.dayCount });
+  }
+  addHistory(state, { type: 'diplomacy', countryId: vassal.id, text: `${vassal.name} became independent from ${overlord.name} by negotiation.`, importance: 3, key: 'history.independenceNegotiated', vars: { vassal: vassal.name, overlord: overlord.name, amount: paid } });
+  addDiplomaticHistory(state, vassal.id, overlord.id, 'independence', `${vassal.name} became independent from ${overlord.name} by negotiation for ${paid} gold.`, { key: 'history.independenceNegotiated', vars: { vassal: vassal.name, overlord: overlord.name, amount: paid }, importance: 3 });
+  if (state.playerId === overlord.id) notify(state, overlord.id, 'info', `${vassal.name} is now independent after negotiation.`, { key: 'notify.independenceNegotiated', vars: { vassal: vassal.name, amount: paid } });
+  if (state.playerId === vassal.id) notify(state, vassal.id, 'good', `${overlord.name} recognised your independence.`, { key: 'notify.independenceWon', vars: { overlord: overlord.name } });
+}
+// Independence negotiation: a vassal buys its freedom, or an overlord offers it, without war.
+export function negotiateIndependence(state, initiatorId, otherId, opts = {}) {
+  const ini = getCountry(state, initiatorId), other = getCountry(state, otherId);
+  if (!ini || !other || initiatorId === otherId) return { ok: false, reason: 'Invalid realm.' };
+  const iniIsVassal = isVassalOf(state, initiatorId, otherId);
+  const otherIsVassal = isVassalOf(state, otherId, initiatorId);
+  if (!iniIsVassal && !otherIsVassal) return { ok: false, reason: 'One realm must be the vassal of the other.' };
+  const vassal = iniIsVassal ? ini : other;
+  const overlord = iniIsVassal ? other : ini;
+  const vassalAsks = iniIsVassal;
+  const offerGold = Math.max(0, Math.min(400, Math.round(Number(opts.gold) || 0)));
+  const price = clampNum(Math.round((vassal.treasury || 0) * 0.3), 60, 220);
+  const ovWilling = (overlord.warExhaustion || 0) >= 25 || (overlord.stability || 55) < 46 || areAtWarAny(state, overlord.id) || (vassal.libertyDesire || 0) >= 55 || militaryStrength(state, vassal.id) > militaryStrength(state, overlord.id) * 0.55;
+  if (vassalAsks) {
+    const pay = offerGold > 0 ? offerGold : price;
+    const canPay = (vassal.treasury || 0) >= pay;
+    const accept = canPay && (ovWilling || pay >= price * 1.35) && getRelation(state, vassal.id, overlord.id) > -35;
+    if (accept) {
+      vassal.treasury -= pay; overlord.treasury += pay;
+      finishIndependence(state, vassal, overlord, pay);
+    } else {
+      vassal.libertyDesire = clampNum((vassal.libertyDesire || 0) + 6, 0, 100);
+      setRelation(state, vassal.id, overlord.id, -4);
+    }
+    return { ok: true, accepted: accept, vassalAsks, price: pay, libertyDesire: vassal.libertyDesire, reason: accept ? 'Independence granted.' : (vassal.treasury < pay ? 'The vassal cannot pay the price.' : 'The overlord refuses to release the realm.') };
+  }
+  // Overlord offers freedom: the vassal accepts if it desires liberty or the terms are generous.
+  const pay = offerGold > 0 ? Math.min(offerGold, price) : price;
+  const canPay = (vassal.treasury || 0) >= pay;
+  const accept = (vassal.libertyDesire || 0) >= 25 || getRelation(state, vassal.id, overlord.id) >= 35 || offerGold >= price * 1.2;
+  if (accept) {
+    if (canPay && pay > 0) { vassal.treasury -= pay; overlord.treasury += pay; }
+    finishIndependence(state, vassal, overlord, canPay ? pay : 0);
+  } else setRelation(state, vassal.id, overlord.id, -2);
+  return { ok: true, accepted: accept, vassalAsks, price: pay, libertyDesire: vassal.libertyDesire, reason: accept ? 'The vassal accepted independence.' : 'The vassal prefers to remain under your protection.' };
 }
 
 // ------------------------------------------------------------------ territorial negotiations and diplomatic pressure
@@ -468,6 +625,7 @@ export function sendAid(state, fromId, toId, amount = 60, silent = false) {
   changeReputation(state, from, inNeed ? 2.5 : 1.2);
   if (inNeed) { to.stability = clampNum(to.stability + 1, 0, 100); to.warExhaustion = clampNum((to.warExhaustion || 0) - 1.5, 0, 100); }
   addHistory(state, { type: 'diplomacy', countryId: fromId, text: `${from.name} sent ${amount} gold in aid to ${to.name}.`, importance: 2, key: 'history.aidSent', vars: { from: from.name, to: to.name, amount } });
+  addDiplomaticHistory(state, fromId, toId, 'aid', `${from.name} sent ${amount} gold in aid to ${to.name}.`, { key: 'history.aidSent', vars: { from: from.name, to: to.name, amount }, importance: 2 });
   if (!silent) {
     if (state.playerId === fromId) notify(state, fromId, 'good', `You sent ${amount} gold to ${to.name}.`, { key: 'notify.aidSent', vars: { country: to.name, amount } });
     if (state.playerId === toId) notify(state, toId, 'good', `${from.name} sent ${amount} gold in aid.`, { key: 'notify.aidReceived', vars: { country: from.name, amount } });
@@ -883,7 +1041,21 @@ export function declareWar(state, aggressor, target, opts = {}) {
     if (c.id === aggressor || c.id === target) continue;
     const coalitionDef = (state.diplomacy.coalitions || []).find(k => k.active && k.target === aggressor && k.members.includes(target) && k.members.includes(c.id));
     if (coalitionDef) { defenders.push(c.id); addFavor(state, target, c.id, 3); continue; }
-    const defTreaty = hasTreaty(state, 'alliance', target, c.id) || hasTreaty(state, 'defensive_pact', target, c.id) || hasTreaty(state, 'federation', target, c.id) || hasTreaty(state, 'guarantee', target, c.id);
+    const allianceDef = hasTreaty(state, 'alliance', target, c.id) || hasTreaty(state, 'defensive_pact', target, c.id) || hasTreaty(state, 'federation', target, c.id);
+    const guaranteeDef = hasTreaty(state, 'guarantee', target, c.id);
+    let defTreaty = allianceDef;
+    // 1.9.0 believable guarantees: a guarantor enters the war unless isolationist or utterly exhausted; a refusal breaks the treaty.
+    if (guaranteeDef && !allianceDef) {
+      const honor = c.personality !== 'isolationist' && (c.warExhaustion || 0) < 70;
+      if (honor) defTreaty = true;
+      else {
+        state.diplomacy.treaties = state.diplomacy.treaties.filter(t => !(t.type === 'guarantee' && ((t.a === target && t.b === c.id) || (t.a === c.id && t.b === target))));
+        addMemory(state, target, c.id, 'broken_treaty', `${c.name} failed to honour its guarantee of ${b.name}.`, 12, 10);
+        addDiplomaticHistory(state, target, c.id, 'broken_treaty', `${c.name} failed to honour its guarantee of ${b.name}.`, { key: 'history.guaranteeBroken', vars: { guarantor: c.name, target: b.name }, importance: 3 });
+        changeReputation(state, c, -5, 'broke a guarantee');
+        continue;
+      }
+    }
     const atkTreaty = (hasTreaty(state, 'alliance', aggressor, c.id) || hasTreaty(state, 'federation', aggressor, c.id)) && c.personality !== 'isolationist' && getRelation(state, aggressor, c.id) >= 10;
     if (defTreaty) {
       defenders.push(c.id);
@@ -908,6 +1080,7 @@ export function declareWar(state, aggressor, target, opts = {}) {
   revealSecretTreaties(state, aggressor, target);
   a.lastWarStartDay = state.dayCount; b.lastWarStartDay = state.dayCount;
   addHistory(state, { type: 'war', countryId: aggressor, text: `${a.name} declared war on ${b.name}: ${war.reason}.`, importance: 3, key: 'history.warDeclared', vars: { a: a.name, b: b.name, reason: war.reason } });
+  addDiplomaticHistory(state, aggressor, target, 'war', `${a.name} declared war on ${b.name}: ${war.reason}.`, { key: 'history.warDeclared', vars: { a: a.name, b: b.name, reason: war.reason }, importance: 3, breakTreaty: brokeTreaty });
   notify(state, target, 'warn', `${a.name} declared war on you!`, { key: 'notify.warOnYou', vars: { a: a.name } });
   if (state.playerId && def.includes(state.playerId) && state.playerId !== target) notify(state, state.playerId, 'warn', `${a.name} declared war on your ally ${b.name}.`, { key: 'notify.warOnAlly', vars: { a: a.name, ally: b.name } });
   // Clear stale movement orders into now hostile territory is handled by military checks each day.
@@ -1030,6 +1203,7 @@ export function applyPeace(state, war, proposer, accepter, terms = {}) {
   changeReputation(state, prop, 2); changeReputation(state, acc, 2);
   addFavor(state, acc.id, prop.id, 1);
   addHistory(state, { type: 'peace', countryId: proposer, text: `Peace signed between ${prop.name} and ${acc.name}.`, importance: 3, key: 'history.peaceSigned', vars: { a: prop.name, b: acc.name } });
+  addDiplomaticHistory(state, proposer, accepter, 'peace', `Peace signed between ${prop.name} and ${acc.name}.`, { key: 'history.peaceSigned', vars: { a: prop.name, b: acc.name }, importance: 3, transfer: valid.transfer, reparations: valid.reparations });
   notify(state, accepter, 'info', `Peace signed with ${prop.name}.`, { key: 'notify.peaceSigned', vars: { country: prop.name } });
   notify(state, proposer, 'info', `Peace signed with ${acc.name}.`, { key: 'notify.peaceSigned', vars: { country: acc.name } });
   // A realm that lost its last province is defeated.
@@ -1129,7 +1303,7 @@ export function respondTreatyOffer(state, offerId, accept) {
     setRelation(state, offer.from, offer.to, -2);
     return { ok: true, accepted: false };
   }
-  const res = signTreaty(state, offer.from, offer.to, offer.type);
+  const res = signTreaty(state, offer.from, offer.to, offer.type, false, { sweetener: offer.sweetener || 0 });
   return { ...res, accepted: res.ok !== false };
 }
 
@@ -1162,9 +1336,25 @@ export function aiThreatAssessment(state, cid) {
     if (ratio > 1.4) { score += 22; factors.push('stronger_army'); } else if (ratio > 1) { score += 10; factors.push('larger_army'); } else if (ratio < 0.5) { score -= 8; factors.push('weaker_army'); }
     if (['expansionist', 'opportunistic', 'militaristic', 'ambitious'].includes(o.personality)) { score += 6; factors.push('aggressive_ai'); }
     if ((o.warExhaustion || 0) > 35) { score -= 8; factors.push('war_weary'); }
+    // 1.9.0: detect troops massed in provinces on our common border (border buildup).
+    let borderTroops = 0, totalTroops = 0;
+    const nearOurBorder = new Set();
+    for (const p of countryProvinces(state, cid)) {
+      const g = state.world?.provinces?.find(x => x.id === p.id);
+      for (const ni of g?.neighbors || []) { const ng = state.world.provinces[ni]; if (ng) nearOurBorder.add(ng.id); }
+      nearOurBorder.add(p.id);
+    }
+    for (const a of state.armies) {
+      if (a.country !== o.id || a.strength <= 0.1) continue;
+      totalTroops += a.strength;
+      const pOwn = state.provinces[a.province];
+      const adjacent = nearOurBorder.has(a.province) || (pOwn && (pOwn.owner === cid || pOwn.controller === cid));
+      if (adjacent) borderTroops += a.strength * (0.6 + clampNum(a.readiness ?? 60, 0, 100) / 250);
+    }
+    if (borderTroops >= 10 && (borderTroops > ownStrength * 0.55 || (totalTroops > 0 && borderTroops / totalTroops >= 0.5))) { score += 14; factors.push('border_buildup'); }
     score = Math.round(clampNum(score, 0, 100));
     const level = score >= 65 ? 'high' : score >= 38 ? 'elevated' : score >= 16 ? 'guarded' : 'low';
-    threats.push({ id: o.id, name: o.name, score, level, factors, landBorder: land, seaRoute: sea, relation: Math.round(rel), ratio: Math.round(ratio * 100) / 100 });
+    threats.push({ id: o.id, name: o.name, score, level, factors, landBorder: land, seaRoute: sea, relation: Math.round(rel), ratio: Math.round(ratio * 100) / 100, borderTroops: Math.round(borderTroops * 10) / 10 });
   }
   threats.sort((a, b) => b.score - a.score);
   const top = threats[0] || null;
@@ -1192,8 +1382,18 @@ export function aiDiplomacy(state, c) {
   aiDiplomacyAdvanced(state, c);
   const goalIds = new Set(((c.ai && c.ai.goals) || []).map(g => g.id));
   const diff = GS_AI_DIFFICULTIES[state.settings?.difficulty] || GS_AI_DIFFICULTIES.standard;
-  // A vassal with strong liberty desire may break free when its overlord is weak or busy at war.
   const ovId = overlordOf(state, c.id);
+  // 1.9.0: a vassal that wants liberty first tries to buy it by negotiation instead of immediate war.
+  if (ovId && (c.libertyDesire || 0) >= 50 && (c.treasury || 0) >= 60 && state.dayCount - (c.lastIndependenceAsk || -999) > 720) {
+    const ov = getCountry(state, ovId);
+    if (ov && !ov.defeated && !areAtWar(state, c.id, ovId)) {
+      const offer = Math.round(Math.min((c.treasury || 0) * 0.3, 200));
+      const res = negotiateIndependence(state, c.id, ovId, { gold: offer });
+      if (res.ok && res.accepted) return;
+      if (res.ok) c.lastIndependenceAsk = state.dayCount - 540; // a failed bid does not freeze diplomacy for two years
+    }
+  }
+  // A vassal with strong liberty desire may break free when its overlord is weak or busy at war.
   if (ovId && (c.libertyDesire || 0) >= 72) {
     const ov = getCountry(state, ovId);
     if (ov && !ov.defeated && state.dayCount - (c.lastIndependenceAsk || -999) > 720) {
@@ -1227,6 +1427,37 @@ export function aiDiplomacy(state, c) {
     if (target && getRelation(state, c.id, target.id) < 70) {
       const res = improveRelations(state, c.id, target.id);
       if (res.ok) c.lastDiplomacyDay = state.dayCount;
+    }
+  }
+  // 1.9.0: balance against a dangerous neighbour by seeking partners before the storm breaks.
+  if (!cInWar && state.dayCount - (c.lastThreatDiplomacyDay || -999) > 240 && c.personality !== 'isolationist') {
+    const assess = aiThreatAssessment(state, c.id);
+    const danger = assess.threats.find(t => t.score >= 38 && t.ratio >= 1.0);
+    if (danger) {
+      const partners = others.filter(o => o.id !== danger.id && !areAtWar(state, c.id, o.id) && !areRivals(state, c.id, o.id) && o.personality !== 'isolationist')
+        .filter(o => !hasTreaty(state, 'alliance', c.id, o.id) && !hasTreaty(state, 'defensive_pact', c.id, o.id) && !hasTreaty(state, 'federation', c.id, o.id))
+        .filter(o => shareBorder(state, o.id, danger.id) || shareBorder(state, c.id, o.id) || militaryStrength(state, o.id) >= militaryStrength(state, c.id) * 0.75)
+        .sort((a, b) => (militaryStrength(state, b.id) + getRelation(state, c.id, b.id)) - (militaryStrength(state, a.id) + getRelation(state, c.id, a.id)));
+      const p = partners[0];
+      if (p) {
+        c.lastThreatDiplomacyDay = state.dayCount;
+        const type = getRelation(state, c.id, p.id) >= 20 ? 'defensive_pact' : 'non_aggression';
+        const sweet = c.treasury > 260 ? 30 : 0;
+        aiNote(state, c, 'ally_sought', { target: p.name, aggressor: danger.name });
+        const ev = evaluateTreaty(state, c.id, p.id, type, { sweetener: sweet });
+        if (ev.accept) {
+          if (p.id === state.playerId) {
+            state.diplomacy.offers = state.diplomacy.offers || [];
+            if (!state.diplomacy.offers.some(of => of.kind === 'treaty' && of.from === c.id && of.type === type)) {
+              state.diplomacy.offers.push({ id: 'O' + (state.nextId.notification++), kind: 'treaty', from: c.id, to: p.id, type, sweetener: sweet, day: state.dayCount });
+              notify(state, p.id, 'diplomacy', `${c.name} offers a ${TREATY_NAMES[type]}. Open Diplomacy to answer.`, { key: 'notify.treatyOffer', vars: { country: c.name, treaty: TREATY_NAMES[type] } });
+            }
+          } else {
+            const res = signTreaty(state, c.id, p.id, type, true, { sweetener: sweet });
+            if (res.ok) aiNote(state, c, 'ally_signed', { treaty: TREATY_NAMES[type], target: p.name, aggressor: danger.name });
+          }
+        }
+      }
     }
   }
   // Propose treaties that fit the AI's position. Sloppy AI realms skip some openings.
@@ -1323,7 +1554,9 @@ export function aiDiplomacy(state, c) {
   const cautious = c.personality === 'stability' || goalIds.has('stability') || c.personality === 'defensive' || c.personality === 'isolationist';
   const phase = c.cycle?.phase || 'Stable';
   const weakEconomy = phase === 'Recession' || phase === 'Depression' || c.treasury < 60 || !!(c.economy.lastMonth && c.economy.lastMonth.balance < -8 && c.treasury < 220);
-  if (!inWar && !cautious && wantsWar && !weakEconomy && tension < 82 && c.warExhaustion < 20 && c.stability > 45 && c.treasury > 60 && state.dayCount - (c.lastWarDay || -999) > 480 && state.dayCount > 120) {
+  // 1.9.0: aggressive realms that are still preparing their economy and army wait before striking.
+  const prepReady = !c.ai?.prep || c.ai.prep.ready || state.dayCount - (c.ai.prep.sinceDay ?? -999) > GS_AI_PLANNING.prepMaxDays;
+  if (!inWar && !cautious && wantsWar && !weakEconomy && prepReady && tension < 82 && c.warExhaustion < 20 && c.stability > 45 && c.treasury > 60 && state.dayCount - (c.lastWarDay || -999) > 480 && state.dayCount > 120) {
     const alliedStrength = (cid) => {
       let n = 0;
       for (const o of others) {
@@ -1357,6 +1590,7 @@ export function aiDiplomacy(state, c) {
       .sort((a, b) => (b.margin - a.margin) || (a.defSide - b.defSide));
     if (candidates.length && (c.personality !== 'balanced' || goalIds.has('expand') || state.dayCount > 240)) {
       const t = candidates[0].o;
+      aiNote(state, c, 'war_declared', { target: t.name, ratio: (mySide / Math.max(1, candidates[0].defSide)).toFixed(2) });
       declareWar(state, c.id, t.id, { reason: 'Border claims', objective: t.capital });
       c.lastWarDay = state.dayCount;
       return;
@@ -1373,10 +1607,13 @@ export function aiDiplomacy(state, c) {
     const occupiedByEnemy = war.attackers.includes(c.id) ? war.occupiedD : war.occupiedA;
     const warDays = state.dayCount - war.startDay;
     let terms = null, proposer = null, accepter = null;
-    if (margin < -5 && occupiedByEnemy.length) {
-      // I am losing: the enemy proposes and I accept ceding one occupied province (never the capital unless it is the only one held).
-      const offered = occupiedByEnemy.find(pid => state.provinces[pid] && !state.provinces[pid].capital) || occupiedByEnemy[0];
-      terms = { transfer: [offered], reparations: 0 }; proposer = enemy.id; accepter = c.id;
+    const capitalLost = occupiedByEnemy.includes(c.capital);
+    if ((margin < -5 || (capitalLost && margin < -2)) && occupiedByEnemy.length) {
+      // I am losing: the enemy proposes and I accept ceding occupied provinces (never the capital).
+      // When the capital has fallen or defeat is overwhelming, offer more land at once to end the war sooner.
+      const nonCap = occupiedByEnemy.filter(pid => state.provinces[pid] && !state.provinces[pid].capital && state.provinces[pid].owner === c.id);
+      const offeredList = ((capitalLost && margin < -4) || margin < -10) && nonCap.length > 1 ? nonCap.slice(0, 2) : [nonCap[0] || occupiedByEnemy.find(pid => state.provinces[pid] && !state.provinces[pid].capital) || occupiedByEnemy[0]];
+      terms = { transfer: offeredList, reparations: 0 }; proposer = enemy.id; accepter = c.id;
     } else if (margin > 5 && occupiedByMe.length) {
       // I am winning: demand several occupied provinces when the victory is clear, plus reparations from a rich enemy.
       const sorted = occupiedByMe.filter(pid => state.provinces[pid]).sort((a, b) => (Number(state.provinces[a].capital) - Number(state.provinces[b].capital)) || provinceSwapValue(state, b) - provinceSwapValue(state, a));
@@ -1399,6 +1636,7 @@ export function aiDiplomacy(state, c) {
     const ev = evaluatePeace(state, war, proposer, accepter, terms);
     if (!ev.accept) continue;
     c.lastPeaceAsk = state.dayCount;
+    if (accepter === c.id) aiNote(state, c, 'peace_seek', { target: enemy.name, reason: capitalLost ? GS_AI_REASONS.capital_threat.text : (margin < -4 ? GS_AI_REASONS.losing_war.text : GS_AI_REASONS.war_exhaustion.text) });
     if (enemy.id === state.playerId) {
       state.diplomacy.offers = state.diplomacy.offers || [];
       const key = [war.id, proposer, accepter, (terms.transfer || []).join(',')].join('|');
@@ -1456,6 +1694,27 @@ function aiDiplomacyAdvanced(state, c) {
     }
   }
   if (c.civilWar) return;
+  // 1.9.0 vassal management: privileges calm a restless vassal; loyal wealthy vassals pay tribute.
+  if (state.dayCount - (c.lastVassalActionDay || -999) > 180) {
+    for (const vid of vassalsOf(state, c.id)) {
+      const v = state.countries[vid]; if (!v || v.defeated) continue;
+      if ((v.libertyDesire || 0) >= 55) {
+        const r = grantVassalPrivileges(state, c.id, vid, true);
+        if (r.ok) { c.lastVassalActionDay = state.dayCount; aiNote(state, c, 'vassal_privileges', { vassal: v.name }); break; }
+      } else if ((v.libertyDesire || 0) < 35 && (v.treasury || 0) > 130 && c.treasury > 80 && c.personality !== 'diplomatic') {
+        const r = demandVassalTribute(state, c.id, vid, true);
+        if (r.ok) { c.lastVassalActionDay = state.dayCount; aiNote(state, c, 'vassal_tribute', { vassal: v.name, amount: r.amount }); break; }
+      }
+    }
+  }
+  // 1.9.0: protect important trade routes by aiding a trade partner under attack.
+  if (state.dayCount - (c.lastTradeProtectDay || -999) > 180 && c.treasury > 140) {
+    const partners = others.filter(o => !areAtWar(state, c.id, o.id) && getRelation(state, c.id, o.id) >= 10 && areAtWarAny(state, o.id) && state.diplomacy.treaties.some(t => t.type === 'trade_agreement' && ((t.a === c.id && t.b === o.id) || (t.b === c.id && t.a === o.id))));
+    for (const o of partners.slice(0, 2)) {
+      const res = sendAid(state, c.id, o.id, 40, true);
+      if (res.ok) { c.lastTradeProtectDay = state.dayCount; aiNote(state, c, 'trade_aid', { target: o.name }); break; }
+    }
+  }
   // Secret treaties with a friendly court that is not yet an open ally.
   if (state.dayCount - (c.lastSecretTreatyDay || -999) > 500 && !isWar && c.treasury > 90 && ['diplomatic', 'opportunistic', 'economic', 'traditionalist', 'defensive'].includes(c.personality)) {
     const cands = others.filter(o => o.personality !== 'isolationist' && !areAtWar(state, c.id, o.id) && !areRivals(state, c.id, o.id))
@@ -1698,6 +1957,7 @@ function resolveUltimatum(state, ult, accept, silent = false) {
   if (accept) {
     ult.status = 'accepted';
     const terms = ult.terms || {};
+    addDiplomaticHistory(state, from.id, to.id, 'ultimatum', `${to.name} accepted the ultimatum of ${from.name}.`, { key: 'history.ultimatumAccepted', vars: { a: from.name, b: to.name, demand: terms.type === 'province' ? (state.provinces[terms.provinceId]?.name || '') : `${terms.gold || 0} gold` }, importance: 3 });
     if (terms.type === 'province') {
       const p = state.provinces[terms.provinceId];
       if (!p || p.owner !== to.id || p.controller !== to.id) { ult.status = 'void'; setRelation(state, from.id, to.id, -15); return { ok: false, accepted: false, reason: 'The province is no longer held by the target.' }; }
@@ -1724,6 +1984,7 @@ function resolveUltimatum(state, ult, accept, silent = false) {
   addMemory(state, from.id, to.id, 'ultimatum', `${to.name} defied an ultimatum from ${from.name}.`, 10, 8);
   addHistory(state, { type: 'diplomacy', countryId: from.id, text: `${to.name} defied the ultimatum of ${from.name}.`, importance: 3, key: 'history.ultimatumRejected', vars: { a: from.name, b: to.name } });
   addHistory(state, { type: 'diplomacy', countryId: to.id, text: `${to.name} defied the ultimatum of ${from.name}.`, importance: 2, key: 'history.ultimatumRejectedTarget', vars: { a: from.name, b: to.name } });
+  addDiplomaticHistory(state, from.id, to.id, 'ultimatum', `${to.name} defied the ultimatum of ${from.name}.`, { key: 'history.ultimatumRejected', vars: { a: from.name, b: to.name }, importance: 3 });
   if (state.playerId === from.id && !silent) notify(state, from.id, 'warn', `${to.name} defied your ultimatum.`, { key: 'notify.ultimatumRejected', vars: { country: to.name } });
   if (state.playerId === to.id && !silent) notify(state, to.id, 'warn', `You defied the ultimatum of ${from.name}.`, { key: 'notify.ultimatumDefied', vars: { country: from.name } });
   // An AI ruler answers defiance with war when it is stronger and not bound by a treaty.
@@ -1788,6 +2049,7 @@ export function imposeSanctions(state, fromId, targetId, silent = false) {
   setRelation(state, fromId, targetId, -8); setTrust(state, fromId, targetId, -5);
   changeReputation(state, from, -1);
   addHistory(state, { type: 'diplomacy', countryId: targetId, text: `${from.name} imposed diplomatic sanctions on ${target.name}.`, importance: 2, key: 'history.sanctionsImposed', vars: { from: from.name, target: target.name } });
+  addDiplomaticHistory(state, fromId, targetId, 'sanction', `${from.name} imposed diplomatic sanctions on ${target.name}.`, { key: 'history.sanctionsImposed', vars: { from: from.name, target: target.name }, importance: 2 });
   if (state.playerId === targetId && !silent) notify(state, targetId, 'warn', `${from.name} imposed sanctions on your realm. Trade suffers.`, { key: 'notify.sanctionsImposed', vars: { country: from.name } });
   if (state.playerId === fromId && !silent) notify(state, fromId, 'info', `Sanctions imposed on ${target.name}.`, { key: 'notify.sanctionsOwn', vars: { country: target.name } });
   return { ok: true, sanction: s, cost };
@@ -1801,6 +2063,7 @@ export function liftSanctions(state, fromId, targetId, silent = false) {
   const from = getCountry(state, fromId), target = getCountry(state, targetId);
   if (from && target) {
     addHistory(state, { type: 'diplomacy', countryId: targetId, text: `${from.name} lifted its sanctions on ${target.name}.`, importance: 1, key: 'history.sanctionsLifted', vars: { from: from.name, target: target.name } });
+    addDiplomaticHistory(state, fromId, targetId, 'sanction', `${from.name} lifted its sanctions on ${target.name}.`, { key: 'history.sanctionsLifted', vars: { from: from.name, target: target.name }, importance: 1 });
     if (!silent && state.playerId === targetId) notify(state, targetId, 'good', `${from.name} lifted its sanctions.`, { key: 'notify.sanctionsLifted', vars: { country: from.name } });
   }
   return { ok: true };

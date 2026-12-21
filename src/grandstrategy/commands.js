@@ -13,15 +13,19 @@ import {
   offerProvincePurchase, applyDiplomaticPressure, provinceSalePrice, evaluateProvincePurchase, canSellProvince,
   proposeProvinceSwap, sendAid, proposeLoan, repayLoan, hostConference, mediatePeace, formCoalition, leaveCoalition,
   signSecretTreaty, inviteToWar, sendUltimatum, respondUltimatum, imposeSanctions, liftSanctions, openPeaceCongress, respondWarCall,
+  demandVassalTribute, grantVassalPrivileges, negotiateIndependence,
 } from './diplomacy.js';
 import {
   recruitArmy as milRecruitArmy, disbandArmy as milDisbandArmy, assignGeneral as milAssignGeneral, orderArmyMove, stopArmy,
   buildFleet as milBuildFleet, moveFleet as milMoveFleet, assignAdmiral as milAssignAdmiral, canNavalInvade, createFrontline as milCreateFrontline,
   deleteFrontline as milDeleteFrontline, assignArmyToFrontline, setDoctrine as milSetDoctrine,
   planNavalInvasion as milPlanNavalInvasion, cancelInvasionPlan as milCancelInvasionPlan, setOccupationPolicy as milSetOccupationPolicy, invasionTargetsFor,
+  entrenchArmy as milEntrenchArmy, reinforceArmy as milReinforceArmy,
 } from './military.js';
 import { startCivilWar as crisisStartCivilWar, endCivilWar as crisisEndCivilWar, negotiateRebellion, suppressRebellion } from './crisis.js';
 import { grantCulturalAutonomy } from './society.js';
+import { grantHomeRule, suppressMovement } from './livingworld.js';
+import { issueBond, repayBond, investProvince } from './economy.js';
 import { startMission as espStartMission } from './espionage.js';
 
 export const GS_SPEEDS = [0, 1, 2, 3, 4, 5];
@@ -228,8 +232,36 @@ export function dispatchCommand(state, playerId, command) {
       const res = milSetOccupationPolicy(state, c.id, command.policy);
       return res.ok ? res : fail(res.reason);
     }
+    case 'entrenchArmy': {
+      const res = milEntrenchArmy(state, c.id, command.armyId);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'reinforceArmy': {
+      const res = milReinforceArmy(state, c.id, command.armyId);
+      return res.ok ? res : fail(res.reason);
+    }
     case 'grantCulturalAutonomy': {
       const res = grantCulturalAutonomy(state, c, command.provinceId);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'grantHomeRule': {
+      const res = grantHomeRule(state, c, command.provinceId);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'suppressMovement': {
+      const res = suppressMovement(state, c, command.provinceId);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'investProvince': {
+      const res = investProvince(state, c, command.provinceId);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'issueBond': {
+      const res = issueBond(state, c, command.amount);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'repayBond': {
+      const res = repayBond(state, c, command.bondId);
       return res.ok ? res : fail(res.reason);
     }
     case 'startCivilWar': {
@@ -376,18 +408,20 @@ export function dispatchCommand(state, playerId, command) {
     }
     case 'requestGuarantee': {
       if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
-      const ev = evaluateTreaty(state, command.target, c.id, 'guarantee');
-      if (!ev.accept) return { ok: true, accepted: false, reason: ev.reason };
-      const res = signTreaty(state, command.target, c.id, 'guarantee');
-      return res.ok ? { ok: true, accepted: true } : fail(res.reason);
+      const sweetener = Math.max(0, Math.min(300, Math.round(Number(command.sweetener) || 0)));
+      const ev = evaluateTreaty(state, command.target, c.id, 'guarantee', { sweetener });
+      if (!ev.accept) return { ok: true, accepted: false, reason: ev.reason, counteroffer: ev.counteroffer || null, evaluation: ev };
+      const res = signTreaty(state, command.target, c.id, 'guarantee', false, { sweetener });
+      return res.ok ? { ok: true, accepted: true, sweetener: res.sweetener || 0 } : fail(res.reason);
     }
     case 'proposeTreaty': {
       if (!TREATY_TYPES.includes(command.treaty) && command.treaty !== 'vassalize') return fail('Unknown treaty type.');
       if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
-      const ev = evaluateTreaty(state, c.id, command.target, command.treaty);
-      if (!ev.accept) return { ok: true, accepted: false, reason: ev.reason, evaluation: ev };
-      const res = signTreaty(state, c.id, command.target, command.treaty);
-      return res.ok ? { ok: true, accepted: true, treaty: res.treaty } : fail(res.reason);
+      const sweetener = Math.max(0, Math.min(300, Math.round(Number(command.sweetener) || 0)));
+      const ev = evaluateTreaty(state, c.id, command.target, command.treaty, { sweetener });
+      if (!ev.accept) return { ok: true, accepted: false, reason: ev.reason, counteroffer: ev.counteroffer || null, evaluation: ev };
+      const res = signTreaty(state, c.id, command.target, command.treaty, false, { sweetener });
+      return res.ok ? { ok: true, accepted: true, treaty: res.treaty, sweetener: res.sweetener || 0 } : fail(res.reason);
     }
     case 'cancelTreaty': {
       const res = cancelTreaty(state, c.id, command.target, command.treaty); return res.ok ? res : fail(res.reason);
@@ -436,6 +470,22 @@ export function dispatchCommand(state, playerId, command) {
       c.prestige += 2;
       addHistory(state, { type: 'diplomacy', countryId: c.id, text: `${c.name} released ${vassal.name} as an independent realm.`, importance: 2, key: 'history.vassalReleased', vars: { country: c.name, vassal: vassal.name } });
       return { ok: true };
+    }
+    case 'demandVassalTribute': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      const res = demandVassalTribute(state, c.id, command.target);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'grantVassalPrivileges': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      const res = grantVassalPrivileges(state, c.id, command.target);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'negotiateIndependence': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      const res = negotiateIndependence(state, c.id, command.target, { gold: command.gold });
+      if (!res.ok) return fail(res.reason);
+      return res.accepted ? { ok: true, accepted: true, ...res } : { ok: true, accepted: false, reason: res.reason, price: res.price };
     }
     case 'createTradeRoute': {
       if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');

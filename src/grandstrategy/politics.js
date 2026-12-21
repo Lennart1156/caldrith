@@ -54,7 +54,9 @@ export function processResearchFocus(state) {
       const tech = GS_TECH_BY_ID[c.research.id];
       if (!tech) c.research = null;
       else {
-        c.research.progress += 1 * (1 + (mods.researchMult || 0) + lagBonus);
+        // 1.9.0: missing tools or iron and a war-weary realm slow research just as they slow public works.
+        const exhaustSlow = 1 - Math.min(0.2, Math.max(0, (c.warExhaustion || 0) - 50) / 250);
+        c.research.progress += 1 * (1 + (mods.researchMult || 0) + lagBonus) * (c.researchPenalty ?? 1) * exhaustSlow;
         if (c.research.progress >= tech.days) {
           c.techs[tech.id] = true;
           c.research = null;

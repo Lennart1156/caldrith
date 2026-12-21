@@ -128,6 +128,37 @@ export function migrateSave(raw) {
     }
     schema = 4;
   }
+  if (schema < 5) {
+    // Schema 5 (1.9.0): living world demography, regional markets, bonds and crown investment, entrenchment and AI memory.
+    state.diplomacy = state.diplomacy || {};
+    state.diplomacy.history = state.diplomacy.history || [];
+    state.diplomacy.guarantees = state.diplomacy.guarantees || [];
+    state.trade = state.trade || {};
+    state.trade.regional = state.trade.regional || {};
+    state.trade.priceHistory = state.trade.priceHistory || [];
+    state.trade.pressures = state.trade.pressures || {};
+    state.demographics = state.demographics || { history: [], last: null, yearAcc: null };
+    state.nextId = state.nextId || {};
+    if (!state.nextId.bond) state.nextId.bond = 1;
+    for (const c of Object.values(state.countries || {})) {
+      c.bonds = Array.isArray(c.bonds) ? c.bonds : [];
+      if (!c.creditRating) c.creditRating = 'BBB';
+      if (!c.reconstruction) c.reconstruction = { active: false, spend: 0, need: 0, provinces: 0 };
+      if (!Number.isFinite(c.reconstructionSpend)) c.reconstructionSpend = 0;
+      if (!c.warToll) c.warToll = { active: false, years: 0 };
+      c.ai = c.ai || {};
+      if (!Array.isArray(c.ai.decisions)) c.ai.decisions = [];
+    }
+    for (const p of Object.values(state.provinces || {})) {
+      if (!Number.isFinite(p.independence)) p.independence = 0;
+      if (!Number.isFinite(p.entrenchment)) p.entrenchment = 0;
+      if (!Number.isFinite(p.investment)) p.investment = 0;
+      if (!Number.isFinite(p.rebuildProgress)) p.rebuildProgress = Math.max(0, 100 - (p.devastation || 0) * 4);
+      if (p.demography === undefined) p.demography = null;
+      if (p.specialization === undefined) p.specialization = null;
+    }
+    schema = 5;
+  }
   if (!state.countries || typeof state.countries !== 'object' || !Object.keys(state.countries).length) throw new Error('Save data has no realms.');
   if (!state.provinces || typeof state.provinces !== 'object' || !Object.keys(state.provinces).length) throw new Error('Save data has no provinces.');
   state.schema = GS_SCHEMA;

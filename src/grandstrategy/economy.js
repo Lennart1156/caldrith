@@ -9,6 +9,7 @@ import {
   clampNum, dateKey, formatDate, provinceWeather, hashStr, seasonIndex, addProvinceHistory,
   provinceSpecialization, provinceTradeHubLevel, provinceLandmarks, priceLevel, provinceCarryingCapacity,
 } from './state.js';
+import { GS_CREDIT, GS_INVESTMENT, GS_TRADE, GS_RECONSTRUCTION } from './data_living.js';
 
 export const BUDGET_AREAS = ['army', 'works', 'court'];
 export const BUDGET_LEVEL_NAMES = ['Low', 'Standard', 'High'];
@@ -88,6 +89,89 @@ export function updateEconomicCycle(state, c, output) {
 export function marketPrice(state, resource) {
   return state.trade.prices[resource] || GS_RESOURCE_BY_ID[resource]?.basePrice || 1;
 }
+// 1.9.0 regional prices: each realm's market factors real local supply, demand and season into the world price.
+export function regionalPrice(state, cid, resource) {
+  return state.trade?.regional?.[cid]?.[resource] || 1;
+}
+export function localMarketPrice(state, cid, resource) {
+  return marketPrice(state, resource) * regionalPrice(state, cid, resource);
+}
+export function updateRegionalPrices(state) {
+  const season = seasonIndex(state.date);
+  const seasonal = { food: [0.08, 0.05, -0.03, -0.08][season], cloth: [0.05, 0, -0.02, -0.03][season], timber: [0.03, 0, -0.02, -0.03][season] };
+  const regional = state.trade.regional = state.trade.regional || {};
+  const pressures = state.trade.pressures = state.trade.pressures || {};
+  for (const c of Object.values(state.countries)) {
+    if (c.defeated) { regional[c.id] = {}; pressures[c.id] = {}; continue; }
+    const prod = {}, need = {};
+    for (const r of GS_RESOURCE_IDS) { prod[r] = 0; need[r] = 0; }
+    let pop = 0, army = 0;
+    for (const p of countryProvinces(state, c.id)) {
+      if (p.controller !== c.id) continue;
+      const out = provinceOutput(state, p);
+      for (const r of GS_RESOURCE_IDS) prod[r] += out[r] || 0;
+      pop += p.population;
+    }
+    for (const p of Object.values(state.provinces)) {
+      if (p.controller !== c.id || p.owner === c.id) continue;
+      const out = provinceOutput(state, p);
+      for (const r of GS_RESOURCE_IDS) prod[r] += (out[r] || 0) * 0.6;
+      pop += p.population * 0.6;
+    }
+    army = state.armies.filter(a => a.country === c.id).reduce((n, a) => n + a.strength, 0);
+    need.food = (pop / 1000) * 0.42;
+    need.timber = 1 + pop / 900000;
+    need.stone = 1 + pop / 1100000;
+    need.iron = army * 0.05 + pop / 1200000;
+    need.horses = army * 0.04 + 0.4;
+    need.tools = army * 0.07 + pop / 600000;
+    need.cloth = army * 0.03 + pop / 130000;
+    need.salt = pop / 110000;
+    need.luxury = pop / 240000 + 0.5;
+    const row = {}, prow = {};
+    for (const r of GS_RESOURCE_IDS) {
+      const denom = Math.max(need[r], prod[r], 0.8);
+      const balance = clampNum((need[r] - prod[r]) / denom, -1, 1);
+      // Imported goods ease a local shortage; the world price is the anchor.
+      const factor = clampNum(1 + balance * 0.34 + (seasonal[r] || 0), GS_TRADE.regionalMin, GS_TRADE.regionalMax);
+      row[r] = Math.round(factor * 100) / 100;
+      prow[r] = Math.round(balance * 100) / 100;
+    }
+    regional[c.id] = row; pressures[c.id] = prow;
+  }
+  // Price history for the economy panel: bounded monthly snapshots.
+  state.trade.priceHistory = state.trade.priceHistory || [];
+  state.trade.priceHistory.push({ year: state.date.year, month: state.date.month, prices: { ...state.trade.prices } });
+  if (state.trade.priceHistory.length > GS_TRADE.priceHistoryMax) state.trade.priceHistory.splice(0, state.trade.priceHistory.length - GS_TRADE.priceHistoryMax);
+}
+// Trade-route risk and profitability: a route earns the buyer's local price, minus the merchant share, while war,
+// sanctions and hostile relations raise the risk of loss.
+export function routeRisk(state, ag) {
+  let risk = GS_TRADE.routeRiskBase;
+  const rel = state.diplomacy.relations?.[ag.a < ag.b ? ag.a + '|' + ag.b : ag.b + '|' + ag.a] ?? 0;
+  risk += clampNum(-rel * 0.0015, -0.02, 0.06);
+  const sanctioned = (state.diplomacy.sanctions || []).some(s => (s.from === ag.a && s.target === ag.b) || (s.from === ag.b && s.target === ag.a));
+  if (sanctioned) risk += GS_TRADE.sanctionRouteRisk;
+  for (const w of state.wars) {
+    if (w.ended) continue;
+    if (w.attackers.includes(ag.a) || w.defenders.includes(ag.a) || w.attackers.includes(ag.b) || w.defenders.includes(ag.b)) { risk += 0.05; break; }
+  }
+  return clampNum(Math.round(risk * 100) / 100, 0.02, 0.9);
+}
+export function tradeRouteProfit(state, ag) {
+  const seller = state.countries[ag.a], buyer = state.countries[ag.b];
+  const base = { revenue: 0, domestic: 0, profit: 0, risk: 0.06, buyPrice: 0, verdict: 'weak' };
+  if (!seller || !buyer) return base;
+  const buyPrice = localMarketPrice(state, buyer.id, ag.resource);
+  const domestic = localMarketPrice(state, seller.id, ag.resource);
+  const risk = routeRisk(state, ag);
+  const revenue = ag.amount * buyPrice * 0.85;
+  const expected = revenue * (1 - risk);
+  const domesticValue = ag.amount * domestic;
+  const profit = Math.round((expected - domesticValue) * 100) / 100;
+  const verdict = profit > 0.5 ? 'good' : profit > -0.5 ? 'fair' : 'weak';
+  return { revenue: Math.round(revenue * 100) / 100, domestic: Math.round(domesticValue * 100) / 100, profit, risk, buyPrice: Math.round(buyPrice * 100) / 100, verdict, sanctioned: (state.diplomacy.sanctions || []).some(s => (s.from === ag.a && s.target === ag.b) || (s.from === ag.b && s.target === ag.a)) };
+}
 export function canPayCost(country, cost = {}) {
   for (const [k, v] of Object.entries(cost || {})) {
     if (k === 'gold') { if (country.treasury < v) return false; }
@@ -152,10 +236,14 @@ export function computeTradePriceTargets(state) {
 export function updatePrices(state) {
   const targets = computeTradePriceTargets(state);
   const pl = priceLevel(state);
+  const season = seasonIndex(state.date);
   for (const r of GS_RESOURCE_IDS) {
     const cur = state.trade.prices[r] || GS_RESOURCE_BY_ID[r].basePrice;
     // Market prices follow supply and demand around the base price, raised by the general price level.
-    const target = (targets[r] ?? GS_RESOURCE_BY_ID[r].basePrice) * pl;
+    let target = (targets[r] ?? GS_RESOURCE_BY_ID[r].basePrice) * pl;
+    // Seasonal pressure: food and fuel rise in winter and fall after harvest; other goods follow real scarcity.
+    if (r === 'food') target *= [1.18, 1.07, 0.95, 0.88][season];
+    else if (r === 'timber') target *= [1.08, 1.0, 0.97, 0.95][season];
     state.trade.prices[r] = Math.round((cur + (target - cur) * 0.25) * 100) / 100;
   }
 }
@@ -204,6 +292,7 @@ export function updateInflation(state) {
 // Monthly province production, national budget, upkeep, trade agreements, food and manpower.
 export function processMonth(state) {
   updatePrices(state);
+  updateRegionalPrices(state);
   const pl = priceLevel(state);
   // Fixed dues, rents and customary taxes adjust only slowly; costs, purchases and upkeep rise fully with the price level.
   const indexedIncome = 1 + 0.08 * (pl - 1);
@@ -215,8 +304,13 @@ export function processMonth(state) {
     const seller = state.countries[ag.a], buyer = state.countries[ag.b];
     if (!seller || !buyer) continue;
     if (state.wars.some(w => !w.ended && ((w.attackers.includes(ag.a) && w.defenders.includes(ag.b)) || (w.attackers.includes(ag.b) && w.defenders.includes(ag.a))))) continue;
-    const price = marketPrice(state, ag.resource);
+    // Sanctions block trade between the sender and the target: the route stops until the sanctions are lifted.
+    if ((state.diplomacy.sanctions || []).some(s => (s.from === ag.a && s.target === ag.b) || (s.from === ag.b && s.target === ag.a))) { ag.blocked = state.dayCount; continue; }
+    // The buyer pays its own local market price; scarcity abroad makes a route more valuable to the seller.
+    const price = marketPrice(state, ag.resource) * regionalPrice(state, ag.b, ag.resource);
     const avail = Math.min(ag.amount, Math.floor(seller.resources[ag.resource] || 0));
+    ag.lastVolume = avail;
+    ag.lastSettled = state.dayCount;
     if (!avail) continue;
     const value = avail * price;
     const paid = Math.min(value, Math.max(0, buyer.treasury));
@@ -225,6 +319,8 @@ export function processMonth(state) {
     buyer.resources[ag.resource] = (buyer.resources[ag.resource] || 0) + avail;
     agGold[seller.id] = (agGold[seller.id] || 0) + paid * 0.85;
     agGold[buyer.id] = (agGold[buyer.id] || 0) - paid;
+    ag.lastValue = Math.round(paid * 100) / 100;
+    ag.lastRisk = routeRisk(state, ag);
   }
   for (const c of Object.values(state.countries)) {
     const mods = effectiveModifiers(state, c.id);
@@ -314,14 +410,22 @@ export function processMonth(state) {
     c.shortages = shortageList;
     c.equipmentShortage = shortageList.includes('tools') || shortageList.includes('iron');
     c.cavalryShortage = shortageList.includes('horses');
+    c.buildSpeedShortage = shortageList.includes('tools') || shortageList.includes('iron');
+    c.researchPenalty = c.buildSpeedShortage ? 1 - GS_TRADE.shortageTaxSlowdown : 1;
     if (shortageList.length) {
-      c.stability = clampNum(c.stability - 0.1 * shortageList.length, 0, 100);
-      c.unrest = clampNum(c.unrest + 0.12 * shortageList.length, 0, 100);
-      if (shortageList.includes('salt') || shortageList.includes('luxury')) c.approval = clampNum(c.approval - 0.2, 0, 100);
+      // Shortages now carry real consequences: tools and iron slow building and research, missing horses weaken cavalry,
+      // and missing cloth, salt or luxuries turn subjects against the crown.
+      c.stability = clampNum(c.stability - 0.14 * shortageList.length, 0, 100);
+      c.unrest = clampNum(c.unrest + 0.18 * shortageList.length, 0, 100);
+      const consumerHits = ['cloth', 'salt', 'luxury'].filter(r => shortageList.includes(r)).length;
+      const militaryHits = ['tools', 'iron', 'horses'].filter(r => shortageList.includes(r)).length;
+      c.approval = clampNum(c.approval - consumerHits * GS_TRADE.shortageApprovalDrop - militaryHits * 0.2, 0, 100);
+      c.supplyCrisis = shortageList.length >= 3 || (consumerHits + militaryHits) >= 2;
+      if (c.supplyCrisis) c.stability = clampNum(c.stability - 0.3, 0, 100);
       if (state.playerId === c.id) {
         for (const r of shortageList) if (!prevShort.has(r)) notify(state, c.id, 'warn', `Strategic shortage: ${GS_RESOURCE_BY_ID[r]?.name || r} is scarce. Armies and towns feel the lack.`, { key: 'notify.strategicShortage', vars: { resource: GS_RESOURCE_BY_ID[r]?.name || r } });
       }
-    }
+    } else c.supplyCrisis = false;
 
     // War recovery: a realm at peace after a hard war earns a temporary reconstruction dividend.
     const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
@@ -378,9 +482,25 @@ export function processMonth(state) {
       else if (tr.type === 'trade_company') treatyUpkeep += 1.6;
       else if (tr.type === 'strategic_partnership') treatyUpkeep += 0.6;
     }
+    // Post-war reconstruction: at peace, a share of the tax base pays for tools, seed and hire in war-torn provinces.
+    const reconProvs = !atWar ? ownedProvs.filter(p => (p.devastation || 0) > 0.5) : [];
+    const reconNeed = reconProvs.reduce((n, p) => n + (p.devastation || 0), 0);
+    let reconSpend = 0;
+    if (!atWar && reconNeed > 0.5) {
+      reconSpend = Math.min(taxBase * GS_RECONSTRUCTION.shareOfTaxBase * pl, reconNeed * 6 * pl, Math.max(0, c.treasury + totalIncome - 10));
+      reconSpend = Math.round(reconSpend * 100) / 100;
+    }
+    c.reconstructionSpend = reconSpend;
+    c.reconstruction = { active: reconProvs.length > 0, spend: reconSpend, need: Math.round(reconNeed * 10) / 10, provinces: reconProvs.length };
     const expenses = { army: armyUpkeep, fleet: fleetUpkeep, admin: adminUpkeep, court: courtUpkeep, buildings: buildingUpkeep, research: researchCost, interest, treaties: treatyUpkeep };
     let totalExpenses = 0;
     for (const k of Object.keys(expenses)) { expenses[k] = expenses[k] * pl; totalExpenses += expenses[k]; }
+    expenses.reconstruction = reconSpend;
+    totalExpenses += reconSpend;
+    // Domestic bonds: monthly coupons are paid here, principal is repaid at maturity. A missed maturity extends the bond at a higher rate.
+    const bondLine = settleBonds(state, c, c.treasury + totalIncome - totalExpenses);
+    expenses.bonds = Math.round((bondLine.interest + bondLine.principal) * 100) / 100;
+    totalExpenses += expenses.bonds;
     // Inflation tax on idle hoards: coin held beyond about a third of a year's income in real terms loses purchasing power
     // each month while money grows faster than real output. This is a real cost, so it is part of the monthly budget.
     const annualIncome = Math.max(1, totalIncome * 12);
@@ -416,6 +536,8 @@ export function processMonth(state) {
       c.debt = Math.max(0, -c.treasury);
       if (c.debt > 400) { c.stability = clampNum(c.stability - 0.4, 0, 100); if (state.playerId === c.id && !c.debtWarned) { notify(state, c.id, 'warn', 'The treasury is in debt. Reduce spending or raise income.', { key: 'notify.debtWarn' }); c.debtWarned = true; } }
     } else { c.debt = 0; c.debtWarned = false; }
+    updateCreditRating(state, c);
+    c.bondLine = { interest: Math.round(bondLine.interest * 100) / 100, principal: Math.round(bondLine.principal * 100) / 100, defaulted: bondLine.defaulted };
 
     // Monthly manpower: war exhaustion slows recovery.
     const pop = provs.reduce((n, p) => n + p.population, 0);
@@ -425,7 +547,7 @@ export function processMonth(state) {
     c.income = totalIncome;
     c.expense = totalExpenses;
     c.taxIncome = 0; c.tradeIncome = 0; c.agreementGold = 0;
-    c.economy.lastMonth = { month: dateKey(state.date), tax: provTax, trade: provTrade, agreements: agreementGold, totalIncome, expenses, totalExpenses, balance: totalIncome - totalExpenses, cycle: c.cycle?.phase || 'Stable', cycleTaxMult: cycMult.tax * warIncomeMult, cycleTradeMult: cycMult.trade * warIncomeMult, warIncomeMult, overextension, recovery: recovering, shortages: shortageList.slice(), overTaxMult };
+    c.economy.lastMonth = { month: dateKey(state.date), tax: provTax, trade: provTrade, agreements: agreementGold, totalIncome, expenses, totalExpenses, balance: totalIncome - totalExpenses, cycle: c.cycle?.phase || 'Stable', cycleTaxMult: cycMult.tax * warIncomeMult, cycleTradeMult: cycMult.trade * warIncomeMult, warIncomeMult, overextension, recovery: recovering, shortages: shortageList.slice(), overTaxMult, creditRating: c.creditRating, debt: realmDebtSummary(state, c), inflationIndex: c.inflationIndex };
     c.economy.history.push(c.economy.lastMonth);
     if (c.economy.history.length > 120) c.economy.history.shift();
     updateEconomicCycle(state, c, cycleOutput);
@@ -438,7 +560,6 @@ export function processMonth(state) {
 }
 
 export function processPopulationMonth(state) {
-  const season = seasonIndex(state.date);
   for (const p of Object.values(state.provinces)) {
     const owner = state.countries[p.owner];
     const mods = owner ? effectiveModifiers(state, p.owner) : {};
@@ -451,47 +572,11 @@ export function processPopulationMonth(state) {
     p.unemployment = clampNum((p.unemployment ?? 0.06) + (unTarget - (p.unemployment ?? 0.06)) * 0.05, 0.01, 0.4);
     const litTarget = clampNum(0.06 + (p.buildings.school || 0) * 0.11 + (p.buildings.university || 0) * 0.22 + p.urbanShare * 0.22 + (p.livingStandard - 40) * 0.002 + (p.buildings.church || 0) * 0.02, 0.02, 0.85);
     p.literacy = clampNum((p.literacy ?? 0.12) + (litTarget - (p.literacy ?? 0.12)) * 0.02, 0.02, 0.85);
-    const foodGood = (owner && owner.foodShortage) ? -0.0015 : (season === 0 ? 0.00004 : 0.00012);
-    const climateBirth = p.climate === 'Subarctic' ? -0.00002 : p.climate === 'Mediterranean' ? 0.00003 : 0;
-    const cycPhase = owner?.cycle?.phase;
-    const cycleGrowth = cycPhase === 'Depression' ? -0.0006 : cycPhase === 'Recession' ? -0.00025 : cycPhase === 'Boom' ? 0.0001 : 0;
-    let natural = foodGood + climateBirth + cycleGrowth + (mods.popGrowth || 0) / 10 + hub * 0.00002 + (p.stability - 55) / 300000 + (p.livingStandard - 50) / 400000 + (out.weather === 'Drought' ? -0.0002 : 0);
-    // Logistic growth against the province's carrying capacity: growth slows near the limit and turns negative when crowded.
-    const cap = provinceCarryingCapacity(state, p);
-    const crowd = p.population / Math.max(1000, cap);
-    const crowdFactor = clampNum(1.15 - Math.pow(crowd, 1.8) * 0.9, -0.7, 1.1);
-    natural = natural * crowdFactor;
-    let rate = (p.controller !== p.owner ? -0.0012 : 0) + natural - Math.max(0, (p.unemployment || 0) - 0.12) * 0.002 * (cycPhase === 'Boom' ? 0.6 : 1) - ((p.culturalTension || 0) > 55 ? 0.0002 : 0);
-    rate = clampNum(rate, -0.003, 0.0018);
-    p.population = Math.max(800, Math.round(p.population * (1 + rate)));
-    // Urbanisation grows with trade, markets and schools.
-    const urbanTarget = clampNum(0.12 + (p.buildings.market || 0) * 0.035 + (p.buildings.exchange || 0) * 0.035 + (p.buildings.school || 0) * 0.015 + (p.buildings.port || 0) * 0.02 + (p.buildings.workshop || 0) * 0.012 + hub * 0.01 + (p.terrain === 'coast' ? 0.04 : 0), 0.08, 0.5);
+    // 1.9.0: births, deaths and migration live in livingworld.js. Here society values and urbanisation drift.
+    // Urbanisation responds to prosperity, markets, trade hubs and schools; unemployment and hardship slow it.
+    const urbanTarget = clampNum(0.12 + (p.buildings.market || 0) * 0.035 + (p.buildings.exchange || 0) * 0.035 + (p.buildings.school || 0) * 0.015 + (p.buildings.port || 0) * 0.02 + (p.buildings.workshop || 0) * 0.012 + hub * 0.01 + (p.terrain === 'coast' ? 0.04 : 0) + ((p.livingStandard || 45) - 45) * 0.0025 - ((p.unemployment || 0.06) - 0.06) * 0.9 + (p.investment || 0) * 0.012, 0.08, 0.55);
     p.urbanShare += (urbanTarget - p.urbanShare) * 0.02;
     p.ruralShare = 1 - p.urbanShare;
-    // Migration: people move to neighbouring provinces of the same realm with better work, trade hubs and living standards.
-    p.migrationNet = (p.migrationNet || 0) * 0.9;
-    if (state.dayCount % 30 === 0 && p.controller === p.owner) {
-      const geo = state.world.provinces[p.index];
-      if (!geo) continue;
-      const score = (x) => x.livingStandard + provinceTradeHubLevel(x) * 4 + x.economy * 8 - (x.unemployment || 0) * 100 + (x.stability - 55) * 0.1;
-      const here = score(p);
-      let dest = null, best = here + 4;
-      for (const nb of geo.neighbors) {
-        const q = state.world.provinces[nb];
-        const cand = state.provinces[q.id];
-        if (!cand || cand.owner !== p.owner || cand.controller !== p.owner) continue;
-        if (cand.population > p.population * 2.4) continue;
-        const sc = score(cand);
-        if (sc > best) { best = sc; dest = cand; }
-      }
-      if (dest) {
-        const move = Math.min(Math.round(p.population * 0.0025), Math.round(p.population * 0.0005 + (best - here) * 3));
-        if (move > 0) {
-          p.population -= move; dest.population += move;
-          p.migrationNet = (p.migrationNet || 0) - move; dest.migrationNet = (dest.migrationNet || 0) + move;
-        }
-      }
-    }
   }
 }
 
@@ -502,11 +587,15 @@ export function processConstruction(state) {
     const mods = effectiveModifiers(state, c.id);
     const capacity = 1 + ((c.adminEfficiency || 50) >= 65 ? 1 : 0) + (c.techs.guild_masons ? 1 : 0);
     const queue = c.construction.slice().sort((a, b) => (b.priority || 1) - (a.priority || 1) || a.id - b.id);
+    // Missing tools or iron and a war-weary realm slow public works.
+    const shortageSlow = c.buildSpeedShortage ? 1 - GS_TRADE.shortageTaxSlowdown : 1;
+    const exhaustSlow = 1 - Math.min(GS_TRADE.warExhaustionBuildSlowdown, Math.max(0, (c.warExhaustion || 0) - 50) / 200);
+    const workMult = shortageSlow * exhaustSlow;
     let active = 0;
     for (const proj of queue) {
       if (active >= capacity) break;
       active++;
-      proj.progress += 1 + (mods.buildSpeed || 0) * 0.7;
+      proj.progress += (1 + (mods.buildSpeed || 0) * 0.7) * workMult;
       if (proj.progress >= proj.days) {
         finishBuilding(state, c, proj);
         c.construction = c.construction.filter(x => x !== proj);
@@ -570,7 +659,9 @@ export function processProjects(state) {
     const owned = countryProvinces(state, c.id).filter(p => p.controller === c.id);
     if (!owned.length) { c.activeProject = null; continue; }
     const mods = effectiveModifiers(state, c.id);
-    ap.progress += 1 + Math.max(0, mods.buildSpeed || 0) * 0.6;
+    const shortageSlow = c.buildSpeedShortage ? 1 - GS_TRADE.shortageTaxSlowdown : 1;
+    const exhaustSlow = 1 - Math.min(GS_TRADE.warExhaustionBuildSlowdown, Math.max(0, (c.warExhaustion || 0) - 50) / 200);
+    ap.progress += (1 + Math.max(0, mods.buildSpeed || 0) * 0.6) * shortageSlow * exhaustSlow;
     if (ap.progress < ap.days) continue;
     c.projects = c.projects || {};
     const lv = Math.min(def.maxLevel || 5, (c.projects[ap.id] || 0) + 1);
@@ -671,23 +762,153 @@ export function buildingCostFor(state, country, def, province = null) {
 export function doMarketTrade(state, country, resource, dir, amount = 100) {
   if (!GS_RESOURCE_BY_ID[resource] || resource === 'gold') return { ok: false, reason: 'Unknown resource.' };
   amount = Math.max(10, Math.min(500, Math.round(amount)));
-  const price = marketPrice(state, resource);
+  // One-off purchases use the country's local market price, which reflects regional scarcity.
+  // The world price itself moves only a little: the regional factor must never be folded into it.
+  const world = marketPrice(state, resource);
+  const price = world * regionalPrice(state, country.id, resource);
   if (dir === 'buy') {
     const cost = Math.round(amount * price * 1.08);
     if (country.treasury < cost) return { ok: false, reason: 'Not enough gold.' };
     country.treasury -= cost;
     country.resources[resource] = (country.resources[resource] || 0) + amount;
     // Buying raises the price a little; selling lowers it.
-    state.trade.prices[resource] = Math.round(price * 1.015 * 100) / 100;
-    return { ok: true, cost, amount, price };
+    state.trade.prices[resource] = Math.round(world * 1.015 * 100) / 100;
+    return { ok: true, cost, amount, price, world };
   }
   if (dir === 'sell') {
     if ((country.resources[resource] || 0) < amount) return { ok: false, reason: 'Not enough goods.' };
     const gain = Math.round(amount * price * 0.92);
     country.resources[resource] -= amount;
     country.treasury += gain;
-    state.trade.prices[resource] = Math.round(price * 0.985 * 100) / 100;
-    return { ok: true, gain, amount, price };
+    state.trade.prices[resource] = Math.round(world * 0.985 * 100) / 100;
+    return { ok: true, gain, amount, price, world };
   }
   return { ok: false, reason: 'Bad trade direction.' };
+}
+
+// ------------------------------------------------------------------ 1.9.0 credit, bonds and crown investment
+// Credit rating comes from real finances: reserves, debt burden, stability, war exhaustion, balance and defaults.
+export function creditScore(state, c) {
+  if (!c) return 40;
+  let score = 50;
+  score += clampNum((c.treasury || 0) / 30, -25, 20);
+  score += clampNum(((c.stability ?? 55) - 50) * 0.6, -18, 18);
+  score -= clampNum((c.warExhaustion || 0) * 0.25, 0, 20);
+  const lastBalance = c.economy?.lastMonth?.balance ?? 0;
+  score += clampNum(lastBalance * 0.4, -8, 8);
+  if ((c.treasury || 0) < -50) score -= 15;
+  const sinceDefault = Number.isFinite(c.lastDefaultDay) ? state.dayCount - c.lastDefaultDay : 1e9;
+  if (sinceDefault < 1825) score -= 12;
+  if (c.warToll?.active) score -= 5;
+  return clampNum(score, 0, 100);
+}
+export function creditRatingOf(state, c) {
+  const score = creditScore(state, c);
+  for (const r of GS_CREDIT.ratings) if (score >= r.min) return r;
+  return GS_CREDIT.ratings[GS_CREDIT.ratings.length - 1];
+}
+export function updateCreditRating(state, c) {
+  const rating = creditRatingOf(state, c);
+  const prev = c.creditRating;
+  c.creditRating = rating.id;
+  c.creditScore = Math.round(creditScore(state, c));
+  if (prev && prev !== rating.id) {
+    // A downgrade is public news for the player; upgrades are silent unless it crosses into investment grade.
+    const order = GS_CREDIT.ratings.map(r => r.id);
+    if (state.playerId === c.id && order.indexOf(rating.id) > order.indexOf(prev)) {
+      notify(state, c.id, 'warn', `Credit rating changed: ${rating.id}.`, { key: 'notify.creditRating', vars: { rating: rating.id } });
+    }
+  }
+  return rating;
+}
+export function realmDebtSummary(state, c) {
+  const bonds = Array.isArray(c.bonds) ? c.bonds : [];
+  const principal = bonds.reduce((n, b) => n + (b.principal || 0), 0);
+  const monthlyInterest = bonds.reduce((n, b) => n + (b.principal || 0) * (b.rate || 0), 0);
+  const rating = creditRatingOf(state, c);
+  return { principal: Math.round(principal), monthlyInterest: Math.round(monthlyInterest * 100) / 100, bonds: bonds.length, rating: rating.id, rate: rating.rate, score: Math.round(creditScore(state, c)) };
+}
+// Issue domestic crown bonds: gold now, a monthly coupon, and principal repayment at maturity.
+export function issueBond(state, c, amount) {
+  if (!c) return { ok: false, reason: 'Unknown realm.' };
+  const raw = Number(amount);
+  if (!Number.isFinite(raw)) return { ok: false, reason: 'Choose a valid bond amount.' };
+  const amt = Math.round(raw);
+  if (amt < GS_CREDIT.minAmount || amt > GS_CREDIT.maxAmount) return { ok: false, reason: `Bond amount must be between ${GS_CREDIT.minAmount} and ${GS_CREDIT.maxAmount} gold.` };
+  c.bonds = Array.isArray(c.bonds) ? c.bonds : [];
+  if (c.bonds.length >= GS_CREDIT.maxActive) return { ok: false, reason: 'Too many bonds are already outstanding.' };
+  const rating = creditRatingOf(state, c);
+  const bond = { id: 'bond_' + (c.id || 'x') + '_' + (state.nextId?.bond || 1), principal: amt, rate: rating.rate, monthsLeft: GS_CREDIT.maturityMonths, issuedDay: state.dayCount, date: formatDate(state.date), rating: rating.id };
+  state.nextId.bond = (state.nextId?.bond || 1) + 1;
+  c.bonds.push(bond);
+  c.treasury += amt;
+  addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} issued crown bonds for ${amt} gold at ${(rating.rate * 100).toFixed(2)}% monthly interest.`, importance: 2, key: 'history.bondIssued', vars: { country: c.name, amount: amt, rate: (rating.rate * 100).toFixed(2) } });
+  if (state.playerId === c.id) notify(state, c.id, 'info', `Crown bonds issued: ${amt} gold at ${(rating.rate * 100).toFixed(2)}% monthly interest.`, { key: 'notify.bondIssued', vars: { amount: amt, rate: (rating.rate * 100).toFixed(2) } });
+  return { ok: true, bond, rating: rating.id };
+}
+export function repayBond(state, c, bondId) {
+  if (!c) return { ok: false, reason: 'Unknown realm.' };
+  const bonds = Array.isArray(c.bonds) ? c.bonds : [];
+  const bond = bonds.find(b => b.id === bondId) || (bondId == null ? bonds[0] : null);
+  if (!bond) return { ok: false, reason: 'No such bond is outstanding.' };
+  if (c.treasury < bond.principal) return { ok: false, reason: 'Not enough gold to repay the bond principal.' };
+  c.treasury -= bond.principal;
+  c.bonds = bonds.filter(b => b !== bond);
+  c.lastBondRepayDay = state.dayCount;
+  addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} repaid crown bonds of ${bond.principal} gold.`, importance: 1, key: 'history.bondRepaid', vars: { country: c.name, amount: bond.principal } });
+  if (state.playerId === c.id) notify(state, c.id, 'good', `Repaid crown bonds of ${bond.principal} gold.`, { key: 'notify.bondRepaid', vars: { amount: bond.principal } });
+  return { ok: true, amount: bond.principal };
+}
+// Monthly bond settlement: coupons always fall due; maturities are paid from available funds or extended at a higher rate.
+function settleBonds(state, c, available) {
+  let interest = 0, principal = 0, defaulted = false;
+  const bonds = Array.isArray(c.bonds) ? c.bonds.slice() : [];
+  for (const b of bonds) {
+    interest += (b.principal || 0) * (b.rate || 0);
+    b.monthsLeft = (b.monthsLeft ?? GS_CREDIT.maturityMonths) - 1;
+    if (b.monthsLeft <= 0) {
+      if (available - interest - principal >= b.principal) {
+        principal += b.principal;
+        c.bonds = c.bonds.filter(x => x !== b);
+        c.lastBondRepayDay = state.dayCount;
+      } else {
+        // Missed maturity: the bond is extended by six months at a penalty rate and the credit rating suffers.
+        b.monthsLeft = 6; b.rate = Math.min(0.035, (b.rate || GS_CREDIT.baseRate) + 0.004);
+        defaulted = true;
+        c.lastDefaultDay = state.dayCount;
+        c.stability = clampNum((c.stability || 55) - 1.2, 0, 100);
+        addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} could not repay its maturing bonds; creditors extended the loan at a higher rate.`, importance: 2, key: 'history.bondExtended', vars: { country: c.name } });
+        if (state.playerId === c.id) notify(state, c.id, 'warn', 'Maturing bonds could not be repaid and were extended at a higher rate.', { key: 'notify.bondExtended' });
+      }
+    }
+  }
+  return { interest, principal, defaulted };
+}
+// Crown Investment: a lasting sink for late-game gold that raises the province's real economy, not just a hoard.
+export function crownInvestmentCost(state, c, p) {
+  const lvl = Math.max(0, Math.min(GS_INVESTMENT.maxLevel, Math.floor(p?.investment || 0)));
+  return Math.round(GS_INVESTMENT.baseCost * Math.pow(GS_INVESTMENT.costGrowth, lvl) * priceLevel(state));
+}
+export function investProvince(state, c, provinceId) {
+  const p = typeof provinceId === 'string' ? state.provinces[provinceId] : provinceId;
+  if (!c) return { ok: false, reason: 'Unknown realm.' };
+  if (!p) return { ok: false, reason: 'Province not found.' };
+  if (p.owner !== c.id || p.controller !== c.id) return { ok: false, reason: 'You can only invest in your own, unoccupied provinces.' };
+  const level = Math.max(0, Math.floor(p.investment || 0));
+  if (level >= GS_INVESTMENT.maxLevel) return { ok: false, reason: 'This province is already fully invested.' };
+  const cost = crownInvestmentCost(state, c, p);
+  if (c.treasury < cost) return { ok: false, reason: 'Not enough gold for crown investment.' };
+  c.treasury -= cost;
+  p.investment = level + 1;
+  const e = GS_INVESTMENT.effects;
+  p.economy = Math.min(3.2, (p.economy || 1) + (e.economy || 0));
+  p.infrastructure = Math.min(6, (p.infrastructure || 1) + (e.infrastructure || 0));
+  p.localMods = p.localMods || {};
+  p.localMods.tradeMult = (p.localMods.tradeMult || 0) + (e.tradeMult || 0);
+  p.localMods.taxMult = (p.localMods.taxMult || 0) + (e.taxMult || 0);
+  p.livingStandard = clampNum((p.livingStandard || 45) + 1, 10, 95);
+  addProvinceHistory(state, p, 'development', `Crown investment reached level ${p.investment} in ${p.name}.`, { key: 'province.crownInvestment', vars: { province: p.name, level: p.investment } });
+  addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} invested ${cost} gold in ${p.name} (level ${p.investment}).`, importance: 1, key: 'history.crownInvestment', vars: { country: c.name, province: p.name, amount: cost, level: p.investment } });
+  if (state.playerId === c.id) notify(state, c.id, 'good', `Crown investment completed in ${p.name} (level ${p.investment}).`, { key: 'notify.crownInvestment', vars: { province: p.name, level: p.investment } });
+  return { ok: true, level: p.investment, cost };
 }

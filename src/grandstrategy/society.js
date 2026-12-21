@@ -122,7 +122,8 @@ export function processSocietyMonth(state) {
     if (!owner || p.controller !== p.owner) continue;
     // Autonomy drifts with the realm's cultural policy.
     const pol = owner.policies?.culture || 'cultural_autonomy';
-    if (pol === 'cultural_autonomy') p.culturalAutonomy = clampNum((p.culturalAutonomy || 0) + 0.25, 0, 60);
+    // Policy drift never revokes a charter of home rule or federal partnership already granted to a province.
+    if (pol === 'cultural_autonomy' && (p.culturalAutonomy || 0) < 60) p.culturalAutonomy = clampNum((p.culturalAutonomy || 0) + 0.25, 0, 60);
     else if (pol === 'integration') p.culturalAutonomy = clampNum((p.culturalAutonomy || 0) - 0.35, 0, 100);
     // Integration slowly assimilates a province of another culture; autonomy protects it.
     const b = p.buildings || {};
@@ -143,55 +144,8 @@ export function processSocietyMonth(state) {
     else if (pol === 'patronage') scaleMinorities(p, 0.999);
     if ((b.school || 0) + (b.university || 0) > 0 && pol === 'integration') scaleMinorities(p, 0.997);
   }
-  // Cross-border migration: people leave provinces with poor prospects for richer neighbours across a peaceful border.
-  if (state.dayCount % 30 === 0) crossBorderMigration(state);
+  // Migration is processed in livingworld.js with internal, cross-border and refugee movement from the same appeal model.
   processResistanceMonth(state);
-}
-
-function crossBorderMigration(state) {
-  let events = 0;
-  for (const p of Object.values(state.provinces)) {
-    if (p.controller !== p.owner) continue;
-    const owner = state.countries[p.owner]; if (!owner || owner.defeated) continue;
-    const geo = state.world.provinces.find(g => g.id === p.id) || state.world.provinces[p.index];
-    if (!geo || !geo.neighbors?.length) continue;
-    const score = (x) => (x.livingStandard ?? 45) + (x.stability - 55) * 0.2 - (x.unemployment ?? 0.06) * 90 - (x.devastation || 0) * 0.1;
-    const here = score(p);
-    let dest = null, best = here + 9;
-    for (const ni of geo.neighbors) {
-      const ng = state.world.provinces[ni]; const q = ng ? state.provinces[ng.id] : null;
-      if (!q || q.owner === p.owner) continue;
-      if (q.controller !== q.owner || areAtWar(state, p.owner, q.owner) || areAtWar(state, p.owner, q.controller)) continue;
-      if ((q.livingStandard ?? 45) < 42) continue;
-      const sc = score(q);
-      if (sc > best) { best = sc; dest = q; }
-    }
-    if (!dest) continue;
-    // Only a small stream moves in each month, and only when the destination is not already crowded beyond capacity.
-    const move = Math.min(Math.round(p.population * 0.0007), Math.max(0, Math.round((best - here) * 8)));
-    if (move < 5) continue;
-    const destCountry = state.countries[dest.owner];
-    if (!destCountry) continue;
-    p.population = Math.max(800, p.population - move);
-    const newPop = dest.population + move;
-    // Arriving families bring their own tongue and custom to the destination.
-    if (p.culture !== dest.culture) {
-      const oldShare = (dest.minorities || []).find(m => m.culture === p.culture)?.share || 0;
-      const addedShare = move / Math.max(1, newPop);
-      addMinority(dest, p.culture, addedShare);
-      void oldShare;
-    }
-    dest.population = newPop;
-    p.migrationNet = (p.migrationNet || 0) - move;
-    dest.migrationNet = (dest.migrationNet || 0) + move;
-    // A destination of another culture gains a little tension from newcomers before it adapts.
-    if (p.culture !== dest.culture) dest.culturalTension = clampNum((dest.culturalTension || 0) + 0.6, 0, 100);
-    if (events < 3 && move > 60 && state.dayCount % 180 === 0) {
-      events++;
-      addProvinceHistory(state, dest, 'migration', `Settlers from ${p.name} arrived in ${dest.name}.`, { key: 'province.migrantsArrived', vars: { province: dest.name, origin: p.name, count: move } });
-    }
-    void owner;
-  }
 }
 
 // Occupation resistance: conquered provinces do not stay calm by themselves. Those with a different culture,

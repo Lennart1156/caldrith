@@ -12,8 +12,8 @@ import {
 import { getWorld, GRID_W, GRID_H, lonToGrid } from './worldmap.js';
 import { GS_CITY_IDENTITIES } from './data_history.js';
 
-export const GS_SCHEMA = 4;
-export const GS_GAME_VERSION = '1.8.0';
+export const GS_SCHEMA = 5;
+export const GS_GAME_VERSION = '1.9.0';
 export const FACTIONS = GS_ESTATE_KEYS;
 export const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'];
 
@@ -481,8 +481,14 @@ export function provinceOutput(state, p) {
     grain: { food: 1.07 }, timber: { timber: 1.1 }, mining: { stone: 1.1, iron: 1.1 }, crafts: { tools: 1.12, cloth: 1.12 },
     maritime: { salt: 1.1, trade: 1.1 }, pastoral: { horses: 1.12 }, frontier: {}, trade: { trade: 1.06 },
   }[role] || {};
-  const roleMult = (k) => roleBonus[k] || 1;
-  const prodMult = (1 + Math.min(0.5, (local.production || 0) + (mods.production || 0))) * (1 + integ) * idProd * localOrder;
+  // 1.9.0 living world: home rule trades a modest share of dues and tolls for loyalty; crown investment and deep specialisation raise output.
+  const autonomy = clampNum(p.culturalAutonomy || 0, 0, 100);
+  const autonomyCost = autonomy > 40 ? 1 - Math.min(0.15, (autonomy - 40) * 0.0025) : 1;
+  const investMult = 1 + clampNum(p.investment || 0, 0, 5) * 0.02;
+  const specKey = p.specialization || role;
+  const specDepth = clampNum(Math.max(0, (p.development - 2)) * 0.008 + ((b.market || 0) + (b.workshop || 0) + (b.mine || 0) + (b.farm || 0) + (b.port || 0)) * 0.006, 0, 0.12);
+  const roleMult = (k) => (roleBonus[k] || 1) * (k !== 'trade' && specKey === role ? 1 + specDepth : 1);
+  const prodMult = (1 + Math.min(0.5, (local.production || 0) + (mods.production || 0))) * (1 + integ) * idProd * localOrder * investMult;
   const food = (popK * 0.55 * p.agriculture * ter.food * seasonFood * weatherFood * dev * stab * (1 + Math.min(0.7, mods.foodMult || 0) + Math.min(0.3, local.foodMult || 0)) + (b.farm || 0) * 2.4) * roleMult('food') * (1 + integ * 0.4);
   // Timber follows real woodland: timber provinces and forests outproduce open grain country.
   const timberBase = def.resource === 'timber' ? 1.7 : def.terrain === 'forest' ? 0.95 : def.resource === 'grain' ? 0.45 : 0.35;
@@ -507,8 +513,8 @@ export function provinceOutput(state, p) {
   const taxRateBonus = 1 + Math.max(-0.2, Math.min(0.45, mods.taxRate || 0));
   const adminBonus = 1 + Math.min(0.3, (mods.adminMult || 0) * 0.25);
   const localTax = (1 + Math.min(0.25, local.taxMult || 0)) * (1 + hub * 0.025);
-  const tax = economy * 0.94 * taxBonus * taxRateBonus * adminBonus * localTax;
-  const trade = economy * 0.18 * (1 + Math.min(0.45, (mods.tradeMult || 0) * 0.4)) * localTrade * terrainTrade * roleMult('trade') * idTrade;
+  const tax = economy * 0.94 * taxBonus * taxRateBonus * adminBonus * localTax * autonomyCost * investMult;
+  const trade = economy * 0.18 * (1 + Math.min(0.45, (mods.tradeMult || 0) * 0.4)) * localTrade * terrainTrade * roleMult('trade') * idTrade * autonomyCost * investMult;
   const taxAfterIdentity = tax * idTax;
   const supplyCap = 8 + (p.infrastructure - 1) * 1.1 + (b.warehouse || 0) * 3 + (b.road || 0) * 1.2 + (b.port || 0) * 1.5 + integ * 5 + hub * 0.5 + (role === 'frontier' ? 2 : 0);
   return { food, timber, stone, iron, horses, tools, cloth, salt, luxury, economy, tax: taxAfterIdentity, trade, supplyCap, seasonFood, weather, climate, localOrder };
@@ -605,10 +611,11 @@ export function createState(opts = {}) {
     seed, rng: (hashStr(String(seed) + scenario.id, 17) >>> 0) || 1,
     date: parseDate(scenario.startDate), startDate: parseDate(scenario.startDate), endDate: parseDate(scenario.endDate), dayCount: 0,
     speed: 1, paused: false, playerId, observer,
-    countries: {}, provinces: {}, diplomacy: { relations: {}, trust: {}, treaties: [], wars: [], vassals: {}, offers: [], marriages: [], rivals: [], memories: [], loans: [], coalitions: [], conferences: [], ultimatums: [], sanctions: [], congresses: [] }, wars: [],
+    countries: {}, provinces: {}, diplomacy: { relations: {}, trust: {}, treaties: [], wars: [], vassals: {}, offers: [], marriages: [], rivals: [], memories: [], loans: [], coalitions: [], conferences: [], ultimatums: [], sanctions: [], congresses: [], history: [], guarantees: [] }, wars: [],
     armies: [], fleets: [], battles: [], battleReports: [], victory: { achieved: false, winner: null, condition: null, continued: false },
-    trade: { prices: {}, agreements: [] }, events: { queue: [], cooldowns: {} }, history: [], notifications: [],
+    trade: { prices: {}, agreements: [], regional: {}, priceHistory: [], pressures: {} }, events: { queue: [], cooldowns: {} }, history: [], notifications: [],
     inflation: { index: 100, rate: 0, moneySupply: 0, output: 0, history: [] },
+    demographics: { history: [], last: null, yearAcc: null },
     stats: { yearly: [] }, mapHistory: [], nextId: { army: 1, fleet: 1, war: 1, battle: 1, treaty: 1, trade: 1, history: 1, notification: 1, event: 1, front: 1, mission: 1, sanction: 1, ultimatum: 1, rebel: 1 },
     settings: { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false, historyYear: null, difficulty },
   };
@@ -636,7 +643,7 @@ export function createState(opts = {}) {
       taxRate: startDef.taxRate ?? 0.5, laws: {}, policies: { culture: 'cultural_autonomy', religion: 'established_faith', ...(startDef.policies || {}) },
       techs: { ...(startDef.techs || {}) }, research: null, focus: null, focusDone: [], modifiers: [], decisions: {}, estates: {},
       court: { active: {}, candidates: {}, history: [] }, generals: [], admirals: [],
-      ai: { personality: def.personality, lastThink: -999, lastWarT: -999, aim: null, goals: [], lastGoalDay: -999, difficulty: state.settings.difficulty, lastPlan: null },
+      ai: { personality: def.personality, lastThink: -999, lastWarT: -999, aim: null, goals: [], lastGoalDay: -999, difficulty: state.settings.difficulty, lastPlan: null, decisions: [] },
       economy: { income: {}, expense: {}, lastMonth: null, history: [] },
       budget: { army: 1, works: 1, court: 1 },
       cycle: { phase: 'Stable', momentum: 0, outputIndex: 100, sinceYear: startYear, badMonths: 0, goodMonths: 0, ema: null, history: [] },
@@ -647,6 +654,8 @@ export function createState(opts = {}) {
       crisis: { pressure: 0, stage: 'calm', sinceDay: 0, peak: 0 }, civilWar: null, lastRevolutionDay: null, lastCrisisDay: null, occupationPolicy: 'measured',
       lastSpyScandalDay: null, lastUltimatumDay: null, chronicle: [],
       score: 0,
+      bonds: [], creditRating: 'BBB', reconstruction: { active: false, spend: 0, need: 0, provinces: 0 }, reconstructionSpend: 0,
+      warToll: { active: false, years: 0 },
     };
     c.ruler.age = Math.max(18, c.ruler.age || 30);
     c.rulerLineage.push(lineageEntry(c.ruler));
@@ -715,6 +724,8 @@ export function createState(opts = {}) {
       buildings, port: !!(buildings.port > 0 && geo && geo.coastal), devastation: 0, occupiedSince: null, controlSince: null,
       buildingsQueue: [], events: [], history: [], landmarks: [], migrationNet: 0,
       minorities: [], culturalAutonomy: 0, culturalTension: 0, resistance: 0, identity: null, identitySinceYear: null, settlementTier: 1, siege: null,
+      demography: { birthRate: 1.05, deathRate: 0.75, births: 0, deaths: 0, natural: 0, growthRate: 0, urbanShare: 0.14 + hf2 * 0.18, crowd: 0, war: false, famine: false, occupied: false },
+      migrationIn: 0, migrationOut: 0, refugeeIn: 0, refugeesOut: 0, independence: 0, rebuildProgress: 0, entrenchment: 0, investment: 0, specialization: null,
     };
     // Apply realm-specific starting buildings and development from the country identity profile.
     const cdef = GS_COUNTRY_BY_ID[def.country];
@@ -872,6 +883,11 @@ export function recordYearlyStats(state, initial = false) {
       debt: Math.max(0, Math.round(-c.treasury)), fleets: state.fleets.filter(f => f.country === c.id).reduce((n, f) => n + f.ships, 0),
       projects: GS_PROJECTS.reduce((n, def) => n + (c.projects?.[def.id] || 0), 0),
       overextension: Math.round(c.overextension || 0),
+      urbanisation: provs.length ? Math.round(provs.reduce((n, p) => n + (p.urbanShare || 0.15) * p.population, 0) / Math.max(1, pop) * 1000) / 10 : 0,
+      independence: Math.round(provs.reduce((n, p) => n + (p.independence || 0), 0) / Math.max(1, provs.length) * 10) / 10,
+      bonds: Math.round((c.bonds || []).reduce((n, b) => n + (b.principal || 0), 0)),
+      investment: provs.reduce((n, p) => n + (p.investment || 0), 0),
+      warExhaustion: Math.round(c.warExhaustion || 0),
     };
   }
   snap.tension = typeof state.worldTension === 'number' ? state.worldTension : 0;

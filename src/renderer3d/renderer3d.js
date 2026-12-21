@@ -40,7 +40,8 @@ export class Renderer3D {
     this.fps = new FrameCounter();
     this.raf = 0; this.lastNow = 0; this.lastTerrainBuild = 0; this.lastMarkerBuild = 0; this.lastHover = 0;
     this.terrainSig = -1; this.borderSig = -1; this._lastLabelKey = ''; this.lastBuildDay = -1; this.lastDynamicDay = -1; this._lastDetail = -1; this._lastSigCheck = 0;
-    this.stats = { triangles: 0, drawCalls: 0, labels: 0, resolution: '0×0', lod: 1, blend: 0, view: '2d', shadows: false };
+    this.stats = { triangles: 0, drawCalls: 0, labels: 0, resolution: '0×0', lod: 1, blend: 0, view: '2d', shadows: false, autoQuality: null, contextRecoveries: 0 };
+    this._eventsBound = false; this._lastAdaptCheck = 0; this._contextRestoreCount = 0;
     this.keys = new Set();
     this.drag = null; this.pointers = new Map(); this.pinch = 0; this.pinchMid = null;
     this.hoverId = null;
@@ -98,7 +99,7 @@ export class Renderer3D {
       this.water = this.makeFlatLayer(buildWaterPlane().positions);
       this.cloud = this.makeFlatLayer(buildCloudPlane().positions);
       this.initShadowMap();
-      this.bindEvents();
+      if (!this._eventsBound) { this.bindEvents(); this._eventsBound = true; }
       this.ready = true;
       return { ok: true };
     } catch (err) {
@@ -201,8 +202,45 @@ export class Renderer3D {
   setMapMode(mode) { this.mapMode = mode; this.terrainSig = -1; this.borderSig = -1; }
   setSelection(provinceId, countryId) {
     if (this.selProvince === provinceId && this.selCountry === countryId) return;
-    this.selProvince = provinceId || null; this.selCountry = countryId || null; this.terrainSig = -1; this.borderSig = -1; this._lastLabelKey = '';
+    this.selProvince = provinceId || null; this.selCountry = countryId || null;
+    // Selection only changes outlines, borders and labels; the terrain mesh itself is not rebuilt.
+    this.borderSig = -1; this._lastLabelKey = '';
     if (this.ready && this.state) { this.rebuildBorders(); this.rebuildHighlight(); }
+  }
+  // Full recovery from a lost WebGL context: programs, buffers and shadow map are recreated on the same canvas.
+  recoverContext() {
+    if (!this.gl) return false;
+    try {
+      this.failed = null; this.contextLost = false;
+      this.terrain = null; this.borders = null; this.markers = null; this.routes = null; this.highlight = null; this.roads = null; this.rivers = null;
+      this.water = null; this.cloud = null; this.shadowFbo = null; this.shadowTex = null; this.shadowReady = false; this.shadowSize = 0; this.dummyTex = null;
+      this.progTerrain = null; this.progWater = null; this.progLine = null; this.progCloud = null; this.progDepth = null;
+      const res = this.init();
+      if (res.ok) {
+        this.terrainSig = -1; this.borderSig = -1; this._lastLabelKey = ''; this.lastBuildDay = -1; this.lastDynamicDay = -1; this._lastSigCheck = 0; this._lastDetail = -1; this._lastShadowSun = null;
+        this._contextRestoreCount++; this.stats.contextRecoveries = this._contextRestoreCount;
+        if (this.state) this.rebuildTerrain();
+        if (this.active || this.opts.autoResumeOnRestore !== false) this.start();
+        if (this.opts.onContextRestored) { try { this.opts.onContextRestored(this.getDebug()); } catch { /* listener errors must not break the renderer */ } }
+      }
+      return res.ok;
+    } catch (err) {
+      this.failed = String(err?.message || err); this.ready = false;
+      return false;
+    }
+  }
+  // Adaptive quality: step the preset down when the frame rate stays low, so weaker GPUs keep a usable map.
+  adaptQuality(now) {
+    if (this.graphics.adaptive === false) return;
+    const fps = this.fps.fps;
+    if (!fps || now - this._lastAdaptCheck < 3500) return;
+    this._lastAdaptCheck = now;
+    if (fps < 24 && this.graphics.quality !== 'low' && this.graphics.quality !== 'custom') {
+      const next = this.graphics.quality === 'high' ? 'medium' : 'low';
+      this.setGraphics({ quality: next });
+      this.stats.autoQuality = next;
+      this.resize();
+    }
   }
   setGraphics(graphics = {}) {
     const prevShadowSize = this.graphics.shadowSize;
@@ -284,7 +322,7 @@ export class Renderer3D {
     const s = this.state; if (!s) return -1;
     let h = 2166136261;
     const add = (str) => { for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } };
-    add(this.mapMode); add(s.settings?.colorblind ? 'c' : '-'); add(this.selCountry || ''); add(String(s.settings?.historyYear || 'live'));
+    add(this.mapMode); add(s.settings?.colorblind ? 'c' : '-'); add(String(s.settings?.historyYear || 'live'));
     for (const p of Object.values(s.provinces)) { add(p.owner || ''); add('>'); add(p.controller || ''); add(p.controller === p.owner ? 'o' : 'x'); }
     return h | 0;
   }
@@ -323,7 +361,8 @@ export class Renderer3D {
     }
     if (!this.terrain || !this.terrain.vao) return;
     const detail = this.detailLevel();
-    const detailChanged = detail !== this._lastDetail;
+    // A small deadband stops detail levels from flickering at the threshold while zooming.
+    const detailChanged = Math.abs(detail - this._lastDetail) > 0.08;
     if (detailChanged) this.rebuildStatic();
     const dynamicMap = this.mapMode === 'weather' || this.mapMode === 'stability' || this.mapMode === 'supply' || this.mapMode === 'trade';
     if (s.dayCount !== this.lastBuildDay && now - this.lastTerrainBuild > 1500) {
@@ -545,7 +584,7 @@ export class Renderer3D {
   loop(now) {
     if (!this.active) return;
     this.fps.tick(now);
-    try { this.renderFrame(now); } catch (err) { console.error('world render', err); this.failed = String(err?.message || err); }
+    try { this.renderFrame(now); this.adaptQuality(now); } catch (err) { console.error('world render', err); this.failed = String(err?.message || err); }
     this.raf = requestAnimationFrame((n) => this.loop(n));
   }
   start() { if (!this.ready) return; this.active = true; if (!this.raf) { this._timeStart = performance.now(); this.raf = requestAnimationFrame((n) => this.loop(n)); } }
@@ -577,7 +616,13 @@ export class Renderer3D {
       this.contextLost = true; this.failed = 'WebGL context was lost.'; this.ready = false; this.stop();
       if (this.opts.onContextLost) { try { this.opts.onContextLost(this.failed); } catch { /* UI fallback must not throw */ } }
     });
-    on(c, 'webglcontextrestored', () => { this.contextLost = true; if (this.opts.onContextRestored) { try { this.opts.onContextRestored(); } catch { /* ignore */ } } });
+    on(c, 'webglcontextrestored', () => {
+      this.contextLost = false;
+      // Restore programs, buffers and layers in place, then repaint the same simulation state.
+      const ok = this.recoverContext();
+      if (ok) this.refresh();
+      else if (this.opts.onContextRestored) { try { this.opts.onContextRestored(null); } catch { /* ignore */ } }
+    });
     on(c, 'contextmenu', (e) => e.preventDefault());
     on(c, 'pointerdown', (e) => {
       c.setPointerCapture?.(e.pointerId);

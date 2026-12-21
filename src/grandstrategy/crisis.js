@@ -7,6 +7,7 @@ import {
   chance, hashStr, createArmy, effectiveModifiers, formatDate, dateKey, pairKey,
 } from './state.js';
 import { GS_ESTATE_KEYS } from './data_politics.js';
+import { independencePressure } from './livingworld.js';
 
 export const CRISIS_STAGES = ['calm', 'tension', 'crisis', 'civil_war', 'revolution'];
 export const CRISIS_STAGE_LABELS = { calm: 'Calm', tension: 'Tension', crisis: 'Political crisis', civil_war: 'Civil war', revolution: 'Revolution' };
@@ -53,6 +54,10 @@ export function crisisPressure(state, c) {
     const occupied = provs.filter(x => x.controller !== c.id).length;
     p += Math.min(16, occupied * 3);
     if (provs.some(x => (x.resistance || 0) > 55)) p += 4;
+    // 1.9.0: strong independence movements and restless regions raise political pressure and can lead to secession.
+    const indep = independencePressure(state, c);
+    p += Math.max(0, indep - 18) * 0.45;
+    p += Math.min(9, provs.filter(x => (x.independence || 0) >= 55).length * 3);
   }
   const avgEstate = GS_ESTATE_KEYS.reduce((n, k) => n + est(k), 0) / GS_ESTATE_KEYS.length;
   if (avgEstate > 62 && (c.stability ?? 55) > 60) p -= 5;

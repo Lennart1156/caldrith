@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy AI Design
 
-Version 1.8.0 (living world, advanced warfare and dynamic history) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
+Version 1.9.0 (the living world update) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
 
 ## 1. Goals
 
@@ -156,3 +156,16 @@ Version 1.8.0 keeps the same no-bonus, staggered-thinking AI and adds:
 - **Faction and society AI:** occupation policy is chosen by situation; cultural autonomy is granted to tense minority provinces; AI manages stability and unrest through laws, decisions and budgets.
 
 Observed limits (1.8.0 matrix, `docs/BALANCE_REPORT_1.8.0.md`): AI ultimatums (0.0) and AI peace congresses (0.0) did not occur in 13 observer runs; AI sanctions (6.0 at 100 years), secret treaties (2.0) and espionage entries (189.0) occur at low rates; naval landings were rare (0.3) and revolutions rare (1.0 at 100 years), while civil-war entries (79.3) and active civil wars (2.0) do occur. These tools are implemented for AI with the same costs and rules as the player, but the observed frequency is low.
+
+## 1.9.0 — living-world intelligence, memory and war preparation
+
+Version 1.9.0 keeps the same no-bonus, staggered-thinking AI and adds:
+
+- **Memory of wars and betrayals:** AI realms keep `aiHistory`/`aiThreats` entries for wars fought, broken treaties and betrayals; threat assessment combines neighbours' armies, borders, relations, rivalries, treaties and remembered hostility.
+- **Dangerous neighbours and border build-up:** `aiThreatAssessment` tracks dangerous neighbours and reacting armies; `aiUpdateThreatMemory` records threat levels over time, notices military build-up near borders and records a decision (`threat_alert`).
+- **Long-term diplomatic strategy:** grand strategies (`GS_AI_GRAND_STRATEGIES`, including `recover_lands`) steer treaty choices, alliances against powerful aggressors, guarantees and rivalry management. AI declares war only after preparation when required (`c.ai.prep.ready`).
+- **War preparation:** `aiUpdateWarPrep` sets a preparation plan (`c.ai.prep`, bounded by `GS_AI_PLANNING.prepMaxDays`) that raises readiness, reinforces and entrenches before war, and AI avoids unnecessary wars when its economy is weak.
+- **Peace-seeking and recovery:** when defeat is likely the AI evaluates peace offers and sues for terms; after losing territory it takes the `recover_lands` strategy, rebuilds through reconstruction and Crown Investment, and focuses on survival.
+- **Trade routes and economic crises:** AI protects important trade routes (`tradeProtection`), reacts to economic crises via bonds (`aiFinanceBondsAndCrisis`), credit rating and spending cuts, and slows or resumes construction to match its situation.
+- **Province development by personality:** construction and Crown Investment follow personality specialisation (`provinceBordersRealm`, `frontierOpposite`, `aiCrownInvestment`), while internal unrest is managed with autonomy, home rule or suppression (`aiInternalUnrest`).
+- **Explainable decisions:** every AI decision is recorded via `aiNote` (`ai_log.js`) with a stable key, reason and variables, shown in the Intelligence panel (`recentDecisions`) and translated in EN/DE/PL through `entryText()`.

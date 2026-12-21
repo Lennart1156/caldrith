@@ -4,20 +4,23 @@ import { GS_TECHS, GS_FOCUSES, GS_FOCUS_BY_ID, GS_DECISIONS, GS_DECISION_BY_ID, 
 import { GS_BUILDINGS, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_RESOURCE_IDS, GS_TERRAINS, GS_PROJECTS, GS_RESOURCE_BY_ID } from './data_world.js';
 import {
   getCountry, getProvince, countryProvinces, controlledProvinces, areAtWar, addHistory, notify, effectiveModifiers,
-  clampNum, hashStr, seasonIndex, provinceOutput,
+  clampNum, hashStr, seasonIndex, provinceOutput, provinceSpecialization, getRelation, hasTreaty, areAtWar as stateAtWar,
 } from './state.js';
-import { canPayCost, payCost, buildingCostFor, doMarketTrade, developProvince, setBudgetPriority, projectCost, projectDays, projectLevel, startNationalProject } from './economy.js';
+import { canPayCost, payCost, buildingCostFor, doMarketTrade, developProvince, setBudgetPriority, projectCost, projectDays, projectLevel, startNationalProject, issueBond, repayBond, investProvince, crownInvestmentCost, creditRatingOf, tradeRouteProfit } from './economy.js';
 import { chooseAIEvent, resolveEventChoice, changeLaw, reformGovernment, enactDecision, decisionAvailable, appointAdvisor, applyEffects, getEventDef } from './politics.js';
 import { aiDiplomacy, declareWar, militaryStrength, alliancePartners, aiThreatAssessment } from './diplomacy.js';
 import {
   recruitArmy, orderArmyMove, findArmyPath, findGeneral, assignGeneral, createFrontline, buildFleet, canEnterProvince, setDoctrine, templateCost,
-  planNavalInvasion, cancelInvasionPlan, invasionTargetsFor, setOccupationPolicy,
+  planNavalInvasion, cancelInvasionPlan, invasionTargetsFor, setOccupationPolicy, entrenchArmy, reinforceArmy,
 } from './military.js';
 import { GS_DOCTRINES } from './data_politics.js';
 import { GS_CIVIL_WAR_FACTIONS } from './data_history.js';
 import { crisisPressure, factionSupport, pickFaction, suppressRebellion, updateCrisisState } from './crisis.js';
 import { grantCulturalAutonomy } from './society.js';
 import { startMission, networkOf } from './espionage.js';
+import { aiNote, aiRecentDecisions } from './ai_log.js';
+import { GS_AI_PLANNING, GS_AI_REASONS, GS_INVESTMENT, GS_CREDIT } from './data_living.js';
+import { highIndependenceProvinces, grantHomeRule, suppressMovement, independencePressure } from './livingworld.js';
 
 const PERSONALITY = {
   expansionist: { build: { fort: 0.8, farm: 0.9, market: 0.9, workshop: 1.0, road: 1.0 }, military: 1.35, research: { military: 1.5, logistics: 1.2, metallurgy: 1.2, administration: 1.0 }, trade: 0.9, diplo: 0.8, war: 1.3, focus: { Military: 1.5, Economy: 1.0, Politics: 0.8 }, recruit: 'balanced' },
@@ -98,6 +101,17 @@ export function aiExplain(state, c) {
     invasionPlan: c.ai?.invasionPlan || null,
     intelNetworks: Object.keys(c.intel?.networks || {}).length, activeMissions: (c.intel?.missions || []).filter(m => m.status === 'active').length,
     inflationIndex: Math.round(state.inflation?.index || 100),
+    // 1.9.0 explainability: recent decisions, remembered threats, war preparation and recovery plans.
+    recentDecisions: aiRecentDecisions(c, 6),
+    threats: (c.ai?.threats || threat.threats || []).slice(0, 4),
+    borderBuildup: (c.ai?.threats || threat.threats || []).some(t => (t.factors || []).includes('border_buildup')),
+    credit: { rating: c.creditRating || 'BBB', bonds: (c.bonds || []).length, principal: (c.bonds || []).reduce((n, b) => n + (b.principal || 0), 0), score: c.creditScore ?? null },
+    warPrep: c.ai?.prep || null,
+    recovery: c.reconstruction || null,
+    independence: { pressure: Math.round(independencePressure(state, c) * 10) / 10, provinces: highIndependenceProvinces(state, c, 40).map(p => ({ id: p.id, name: p.name, value: Math.round(p.independence || 0) })) },
+    warExhaustion: Math.round(c.warExhaustion || 0), warToll: c.warToll || null,
+    tradePartners: (state.trade?.agreements || []).filter(ag => ag.a === c.id || ag.b === c.id).length,
+    investments: countryProvinces(state, c.id).reduce((n, p) => n + (p.investment || 0), 0),
   };
 }
 
@@ -111,18 +125,24 @@ export const AI_GRAND_STRATEGIES = {
   preserve_order: { name: 'Preserve the Old Order', desc: 'Keep the estates loyal, the faith strong and the peace.' },
   consolidate: { name: 'Consolidate the Realm', desc: 'Develop the homeland and integrate its provinces.' },
   isolation: { name: 'Splendid Isolation', desc: 'Guard the borders and stay out of foreign wars.' },
+  recover_lands: { name: 'Recover the Lost Lands', desc: 'Rebuild the army and home front, then win back what was lost.' },
 };
 export function aiChooseGrandStrategy(state, c) {
   c.ai = c.ai || {};
   const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
   const cur = c.ai.grandStrategy;
-  const emergency = atWar && cur && cur.id !== 'survive' && ((c.crisis?.pressure || 0) > 32 && (c.stability || 50) < 48);
-  if (cur && state.dayCount - (c.ai.grandStrategySince ?? -999) < 1460 && !emergency) return cur;
   const threat = aiThreatAssessment(state, c.id);
   const pers = c.personality || 'balanced';
+  const occupiedOwn = countryProvinces(state, c.id).filter(p => p.controller !== c.id).length;
+  const sinceLoss = c.lastWarLostDay != null ? state.dayCount - c.lastWarLostDay : 1e9;
+  const recovering = occupiedOwn > 0 || (sinceLoss < GS_AI_PLANNING.recoveryLossDays && (c.warToll?.recoveredDay != null || c.reconstruction?.active || (c.warExhaustion || 0) > 8));
+  const emergency = (atWar && cur && cur.id !== 'survive' && ((c.crisis?.pressure || 0) > 32 && (c.stability || 50) < 48)) || (cur && cur.id === 'expand_empire' && recovering && !atWar);
+  const warChanged = cur ? (!!cur.war !== atWar || !!cur.lost !== recovering) : false;
+  if (cur && state.dayCount - (c.ai.grandStrategySince ?? -999) < 1460 && !emergency && !warChanged) return cur;
   let id = 'consolidate';
   if (atWar && (threat.score >= 45 || (c.warExhaustion || 0) > 40 || (c.stability || 50) < 45)) id = 'survive';
   else if (c.crisis && c.crisis.pressure >= 52 && !c.civilWar && ['stability', 'traditionalist', 'diplomatic'].includes(pers)) id = 'preserve_order';
+  else if (!atWar && recovering && (occupiedOwn > 0 || sinceLoss < GS_AI_PLANNING.recoveryLossDays)) id = 'recover_lands';
   else if (c.treasury < 40 || ['Recession', 'Depression'].includes(c.cycle?.phase)) id = 'mercantile';
   else if (pers === 'naval' || goalIdsHas(c, 'naval_dominance')) id = 'naval_empire';
   else if (['expansionist', 'ambitious', 'militaristic', 'opportunistic'].includes(pers)) id = 'expand_empire';
@@ -131,9 +151,10 @@ export function aiChooseGrandStrategy(state, c) {
   else if (pers === 'isolationist') id = 'isolation';
   else if (['defensive', 'traditionalist', 'stability'].includes(pers)) id = 'preserve_order';
   if (!cur || cur.id !== id) {
-    c.ai.grandStrategy = { id, name: AI_GRAND_STRATEGIES[id].name, desc: AI_GRAND_STRATEGIES[id].desc, sinceDay: state.dayCount };
+    c.ai.grandStrategy = { id, name: AI_GRAND_STRATEGIES[id].name, desc: AI_GRAND_STRATEGIES[id].desc, sinceDay: state.dayCount, war: atWar, lost: recovering };
     c.ai.grandStrategySince = state.dayCount;
-  }
+    if (cur && cur.id !== id) aiNote(state, c, 'strategy_change', { strategy: AI_GRAND_STRATEGIES[id].name });
+  } else { cur.war = atWar; cur.lost = recovering; }
   return c.ai.grandStrategy;
 }
 function goalIdsHas(c, id) { return ((c.ai && c.ai.goals) || []).some(g => g.id === id); }
@@ -147,7 +168,7 @@ export function aiUpdateGoals(state, c) {
   if (c.ai.goals && c.ai.goals.length && state.dayCount - (c.ai.lastGoalDay ?? -999) < 730 && c.ai.goalWar === atWarNow && hadRecovery === weakNow) return c.ai.goals;
   const atWar = atWarNow;
   const goals = [];
-  const add = (id, priority) => goals.push({ id, priority });
+  const add = (id, priority) => { const ex = goals.find(g => g.id === id); if (ex) ex.priority = Math.max(ex.priority, priority); else goals.push({ id, priority }); };
   if (atWar) add('survive', 100);
   if (weakNow) add('economic_recovery', 96);
   if (c.foodShortage || (c.resources.food || 0) < 80) add('food_security', 95);
@@ -165,8 +186,19 @@ export function aiUpdateGoals(state, c) {
   if (pers === 'stability') add('stability', 78);
   if (pers === 'balanced') add('develop_homeland', 62);
   if (atWar) add('war_economy', 80);
-  if ((c.crisis?.pressure || 0) >= 45 || c.civilWar) add('restore_order', 91);
-  if ((state.inflation?.index ?? 100) >= 130) add('sound_coin', 78);
+  // 1.9.0: fresh priorities react to occupation, war-torn provinces, independence movements, trade threats and war preparation.
+  // New situations feed the existing goal vocabulary so every priority below is actually acted on by the AI.
+  const occupiedOwn = countryProvinces(state, c.id).filter(p => p.controller !== c.id).length;
+  if (occupiedOwn > 0) add('survive', 88); // recover lost territory
+  const hurtProv = countryProvinces(state, c.id).some(p => p.controller === c.id && (p.devastation || 0) > 3);
+  if (!atWar && hurtProv) add('develop_homeland', 84); // rebuild the homeland
+  if (highIndependenceProvinces(state, c, 45).length > 0) add('stability', 82); // internal unity
+  const partnerAtWar = (state.trade?.agreements || []).some(ag => { if (ag.a !== c.id && ag.b !== c.id) return false; const other = ag.a === c.id ? ag.b : ag.a; return state.wars.some(w => !w.ended && (w.attackers.includes(other) || w.defenders.includes(other))); });
+  if (partnerAtWar) add('treasury', 60); // trade security
+  const wantsWarGoal = ['expansionist', 'opportunistic', 'militaristic', 'ambitious'].includes(pers) && !atWar && !weakNow;
+  if (wantsWarGoal && (c.ai.prep && !c.ai.prep.ready)) add('military_readiness', 76); // prepare for war
+  if ((c.crisis?.pressure || 0) >= 45 || c.civilWar) add('stability', 91); // restore order
+  if ((state.inflation?.index ?? 100) >= 130) add('treasury', 78); // sound coin
   if (weakNow && !goals.some(g => g.id === 'economic_recovery')) add('economic_recovery', 92);
   if (!goals.length) add('develop_homeland', 60);
   goals.sort((a, b) => b.priority - a.priority);
@@ -182,14 +214,18 @@ export function aiThink(state, c) {
   const p = PERSONALITY[c.personality] || PERSONALITY.balanced;
   c.ai = c.ai || { personality: c.personality || 'balanced' };
   c.ai.difficulty = state.settings?.difficulty || 'standard';
+  aiUpdateThreatMemory(state, c);
+  aiUpdateWarPrep(state, c, p);
   aiUpdateGoals(state, c);
   aiChooseGrandStrategy(state, c);
   aiCrisisResponse(state, c, p);
+  aiInternalUnrest(state, c, p);
   aiResolveEvents(state, c);
   aiBudget(state, c, p);
   aiFinance(state, c, p);
   aiProjects(state, c, p);
   aiConstruction(state, c, p);
+  aiCrownInvestment(state, c, p);
   aiResearch(state, c, p);
   aiFocus(state, c, p);
   aiPolitics(state, c, p);
@@ -221,6 +257,92 @@ export function aiTickAll(state) {
         else aiThink(state, c);
       }
     }
+  }
+}
+
+// 1.9.0 threat memory: keep the latest threat picture and raise an alert when troops mass on the border.
+function aiUpdateThreatMemory(state, c) {
+  if (state.dayCount - (c.ai.lastThreatDay ?? -999) < 6 && Array.isArray(c.ai.threats)) return c.ai.threats;
+  const assess = aiThreatAssessment(state, c.id);
+  c.ai.lastThreatDay = state.dayCount;
+  c.ai.threats = assess.threats;
+  c.ai.threatLevel = assess.level;
+  c.ai.threatScore = assess.score;
+  const buildup = assess.threats.find(t => (t.factors || []).includes('border_buildup'));
+  if (buildup && state.dayCount - (c.ai.lastBuildupAlertDay ?? -999) > 180) {
+    c.ai.lastBuildupAlertDay = state.dayCount;
+    aiNote(state, c, 'threat_alert', { target: buildup.name });
+  }
+  return assess.threats;
+}
+// 1.9.0 war preparation: aggressive realms judge whether economy and army are ready before seeking war.
+function aiUpdateWarPrep(state, c, p) {
+  const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
+  if (atWar) { c.ai.prep = null; return null; }
+  const pers = c.personality || 'balanced';
+  const aggressive = ['expansionist', 'opportunistic', 'militaristic', 'ambitious'].includes(pers);
+  if (!aggressive) { c.ai.prep = null; return null; }
+  const armies = state.armies.filter(a => a.country === c.id && a.strength > 0.1);
+  const strength = armies.reduce((n, a) => n + a.strength, 0);
+  const avgOrg = strength > 0 ? armies.reduce((n, a) => n + a.strength * (a.org || 0), 0) / strength : 0;
+  const avgEq = strength > 0 ? armies.reduce((n, a) => n + a.strength * (a.equipment ?? 60), 0) / strength : 0;
+  const score = Math.round(clampNum(
+    Math.min(1.25, (c.treasury || 0) / GS_AI_PLANNING.warReadyTreasury) * 22 +
+    Math.min(1.25, (c.resources.food || 0) / GS_AI_PLANNING.warReadyFood) * 16 +
+    Math.min(1.5, ((c.resources.tools || 0) + (c.resources.iron || 0) * 0.6) / GS_AI_PLANNING.warReadyStrategic) * 14 +
+    Math.min(1.25, avgOrg / GS_AI_PLANNING.warReadyOrg) * 20 +
+    Math.min(1.25, avgEq / GS_AI_PLANNING.warReadyEquipment) * 14 +
+    (c.warExhaustion < 20 ? 8 : 0) + (c.stability > 45 ? 6 : 0), 0, 100));
+  const threat = (c.ai.threats || [])[0];
+  const since = c.ai.prep?.sinceDay ?? state.dayCount;
+  const ready = score >= 78 || state.dayCount - since > GS_AI_PLANNING.prepMaxDays;
+  c.ai.prep = { active: !ready, ready, score, sinceDay: since, target: threat?.name || null, updatedDay: state.dayCount };
+  if (ready && state.dayCount - (c.ai.lastWarReadyNoteDay ?? -999) > 360 && threat) {
+    c.ai.lastWarReadyNoteDay = state.dayCount;
+    aiNote(state, c, 'war_ready', { target: threat.name, score });
+  }
+  return c.ai.prep;
+}
+// 1.9.0 internal unity: strong independence movements meet home rule or suppression according to the realm's character.
+function aiInternalUnrest(state, c, p) {
+  if (c.civilWar || c.isRebel) return;
+  if (state.dayCount - (c.ai.lastUnrestActionDay ?? -999) < 150) return;
+  const hot = highIndependenceProvinces(state, c, 42);
+  if (!hot.length) return;
+  const top = hot[0];
+  const harsh = ['militaristic', 'expansionist', 'ambitious'].includes(c.personality) || c.government === 'absolute_monarchy';
+  if (!harsh && (top.independence || 0) >= 45 && c.treasury >= 40 && c.influence >= 14) {
+    const res = grantHomeRule(state, c, top.id);
+    if (res.ok) { c.ai.lastUnrestActionDay = state.dayCount; aiNote(state, c, 'autonomy_granted', { province: top.name }); }
+  } else if (harsh && (top.independence || 0) >= 50 && c.treasury >= 70 && c.influence >= 8) {
+    const res = suppressMovement(state, c, top.id);
+    if (res.ok) { c.ai.lastUnrestActionDay = state.dayCount; aiNote(state, c, 'movement_suppressed', { province: top.name }); }
+  } else if ((top.independence || 0) >= 55 && c.treasury >= 40 && c.influence >= 14) {
+    const res = grantHomeRule(state, c, top.id);
+    if (res.ok) { c.ai.lastUnrestActionDay = state.dayCount; aiNote(state, c, 'autonomy_granted', { province: top.name }); }
+  }
+}
+// 1.9.0 crown investment: surplus gold goes into lasting provincial improvements instead of idling in the treasury.
+function aiCrownInvestment(state, c, p) {
+  if (c.isRebel || c.civilWar) return;
+  const diff = aiDifficulty(state);
+  const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
+  const reserve = (atWar ? 260 : 150) + Math.max(0, diff.reserveBuffer || 0) * 0.5 + (c.reconstruction?.active ? 80 : 0);
+  if (c.treasury < reserve + 200) return;
+  const provs = countryProvinces(state, c.id).filter(pr => pr.controller === c.id && (pr.investment || 0) < GS_INVESTMENT.maxLevel);
+  if (!provs.length) return;
+  const pers = c.personality || 'balanced';
+  const roleWeight = (pr) => {
+    const role = provinceSpecialization(pr);
+    const pref = { economic: ['trade', 'crafts', 'maritime'], industrial: ['mining', 'crafts', 'timber'], naval: ['maritime', 'trade'], technological: ['trade', 'grain'], militaristic: ['mining', 'frontier', 'pastoral'], defensive: ['frontier', 'grain'] }[pers] || [];
+    return pref.includes(role) ? 1.25 : 1;
+  };
+  provs.sort((a, b) => ((b.population * (1 + (b.economy || 1)) * roleWeight(b)) / (1 + (b.investment || 0) * 0.7)) - ((a.population * (1 + (a.economy || 1)) * roleWeight(a)) / (1 + (a.investment || 0) * 0.7)));
+  for (const pr of provs.slice(0, 3)) {
+    const cost = crownInvestmentCost(state, c, pr);
+    if (c.treasury < cost + reserve) continue;
+    const res = investProvince(state, c, pr.id);
+    if (res.ok) { aiNote(state, c, 'investment', { amount: cost, province: pr.name, level: res.level }); return; }
   }
 }
 
@@ -294,6 +416,7 @@ function aiFinance(state, c, p) {
       if (sell >= 10) { doMarketTrade(state, c, r, 'sell', sell); break; }
     }
   }
+  aiFinanceBondsAndCrisis(state, c, Array.isArray(c.bonds) ? c.bonds : []);
   // Raise taxes in war or debt, lower them in prosperity and peace.
   if (state.dayCount - (c.ai.lastTaxDay || -999) > 240 && c.influence > 20) {
     const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
@@ -306,6 +429,34 @@ function aiFinance(state, c, p) {
   }
 }
 function aiLawCooldown(c, state) { c.ai.lastLawDay = state.dayCount; }
+// 1.9.0 debt, reconstruction and crisis record: bonds bridge wars, surplus repays them, and the realm reacts to crises.
+function aiFinanceBondsAndCrisis(state, c, bonds) {
+  const diff = aiDifficulty(state);
+  const atWarNow = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
+  const rating = creditRatingOf(state, c);
+  // A solvent realm repays its smallest bond early once its reserve is comfortably above the buffer.
+  if (bonds.length && c.treasury > 900 + Math.max(0, diff.reserveBuffer || 0) && state.dayCount - (c.ai.lastBondRepayDay ?? -999) > 120) {
+    const sorted = bonds.slice().sort((a, b) => (a.principal || 0) - (b.principal || 0));
+    const res = repayBond(state, c, sorted[0].id);
+    if (res.ok) c.ai.lastBondRepayDay = state.dayCount;
+  }
+  if (bonds.length < GS_CREDIT.maxActive && rating.id !== 'CCC' && state.dayCount > 90) {
+    const distress = (c.treasury < 30 && (atWarNow || (c.economy?.lastMonth?.balance ?? 0) < -4)) || (atWarNow && c.treasury < 70);
+    if (distress && state.dayCount - (c.ai.lastBondIssueDay ?? -999) > 240) {
+      const amount = Math.min(GS_CREDIT.maxAmount, atWarNow ? 180 : 120);
+      const res = issueBond(state, c, amount);
+      if (res.ok) { c.ai.lastBondIssueDay = state.dayCount; aiNote(state, c, 'bond_issued', { amount, rate: ((res.bond?.rate || rating.rate) * 100).toFixed(2) }); }
+    }
+  }
+  if (c.reconstruction?.active && (c.reconstruction.spend || 0) > 0 && state.dayCount - (c.ai.lastReconNoteDay ?? -999) > 240) {
+    c.ai.lastReconNoteDay = state.dayCount;
+    aiNote(state, c, 'reconstruction', { n: c.reconstruction.provinces || 1 });
+  }
+  if ((['Recession', 'Depression'].includes(c.cycle?.phase) || c.treasury < 40) && state.dayCount - (c.ai.lastEcoNoteDay ?? -999) > 240) {
+    c.ai.lastEcoNoteDay = state.dayCount;
+    aiNote(state, c, 'economy_first', { reason: ['Recession', 'Depression'].includes(c.cycle?.phase) ? GS_AI_REASONS.weak_economy.text : GS_AI_REASONS.low_treasury.text });
+  }
+}
 
 // National projects turn surplus gold into lasting infrastructure. Personality, goals, war and treasury decide which programme starts.
 function aiProjects(state, c, p) {
@@ -416,6 +567,10 @@ function aiConstruction(state, c, p) {
       if (diff.foresight >= 0.7 && def.id === 'road') score += pr.population / 80000 + (border.has(pr.id) ? 4 : 0) + (pr.infrastructure || 1) * 1.5;
       if (threatened.has(pr.id) && atWar && (e.fortification || e.defense)) score += 8 * diff.foresight;
       if (diff.foresight >= 0.7 && pr.terrain === 'mountains' && !['road', 'bridge', 'fort', 'granary', 'farm'].includes(def.id)) score -= 4;
+      // 1.9.0 regional specialisation: each realm develops provinces toward their real role.
+      const role = pr.specialization || provinceSpecialization(pr);
+      const roleFit = { grain: ['farm', 'granary', 'warehouse'], timber: ['lumber', 'road', 'workshop'], mining: ['mine', 'workshop', 'road'], crafts: ['workshop', 'market', 'exchange'], maritime: ['port', 'market', 'warehouse'], pastoral: ['market', 'road', 'warehouse'], frontier: ['fort', 'road', 'mine'], trade: ['market', 'exchange', 'warehouse', 'road'] }[role] || [];
+      if (roleFit.includes(def.id)) score += 7 + (p.build[def.id] || 0.8) * 3;
       score += (10 - pr.development) * 0.6 + pr.population / 120000;
       // Don't buy what the treasury cannot sustain. An almost unarmed realm saves for a garrison first.
       const reserve = cost.gold + (atWar ? 25 : 70) + (armyNeed ? 210 : 0) + (diff.reserveBuffer || 0);
@@ -764,7 +919,7 @@ function aiMilitary(state, c, p) {
   const largestArmy = Math.max(4, ...state.armies.filter(a => a.country === c.id).map(a => a.strength));
   const needTransports = Math.min(6, Math.max(2, Math.ceil(largestArmy / 2)));
   const haveTransports = myFleets.reduce((n, f) => n + (f.transports || 0), 0);
-  const wantsNaval = c.personality === 'naval' || goalIds.has('naval_dominance') || (enemyIds.length > 0 && !enemyIds.some(id => shareLandBorder(state, c.id, id)));
+  const wantsNaval = c.personality === 'naval' || goalIds.has('naval_dominance') || (enemyIds.length > 0 && !enemyIds.some(id => shareLandBorder(state, c.id, id))) || (enemyIds.length > 0 && ['expansionist', 'ambitious', 'opportunistic'].includes(c.personality) && haveTransports < needTransports && c.treasury > 420);
   const needFleet = c.personality === 'naval' ? (myFleets.length < (richNaval ? 3 : 2) || haveTransports < needTransports) : (enemyIds.length > 0 && (myFleets.length < 1 || (wantsNaval && haveTransports < needTransports)));
   if (ports.length && !weakEco && c.treasury > 190 && needFleet) {
     const ships = c.personality === 'naval' ? 3 : 2;
@@ -827,12 +982,76 @@ function aiMilitary(state, c, p) {
     const target = chooseAIWarTarget(state, c, a, enemyIds);
     if (target) orderArmyMove(state, c.id, a.id, target);
   }
+  // 1.9.0: react to a military buildup on the border by posting an army facing the threatening realm in peace.
+  if (!atWar) {
+    const threat = (c.ai.threats || [])[0];
+    if (threat && threat.score >= 38 && threat.landBorder && myArmies.length) {
+      const post = frontierOpposite(state, c, threat.id);
+      const field = myArmies.filter(a => !a.battleId && !a.order).sort((a, b) => b.strength - a.strength)[0];
+      if (field && post && field.province !== post && state.dayCount - (c.ai.lastBorderMoveDay ?? -999) > 180) {
+        orderArmyMove(state, c.id, field.id, post);
+        c.ai.lastBorderMoveDay = state.dayCount;
+        aiNote(state, c, 'border_defense', { army: field.name, target: threat.name });
+      }
+    }
+  }
+  aiReinforceAndEntrench(state, c, p, wars, enemyIds);
   // 1.8.0: occupation policy and the naval invasion planner use real orders and fleets.
   aiManageOccupationPolicy(state, c);
   aiNavalInvasion(state, c, enemyIds, atWar, ports);
   // Peace feelers are handled by aiDiplomacy; opportunistic war declarations too.
 }
 
+// 1.9.0 reinforcement and defensive preparation: fill depleted armies and dig fieldworks on threatened borders.
+function aiReinforceAndEntrench(state, c, p, wars, enemyIds) {
+  const atWar = wars.length > 0;
+  const armies = state.armies.filter(a => a.country === c.id && !a.battleId);
+  const reserve = atWar ? 60 : 140;
+  for (const a of armies) {
+    if ((a.strength || 0) >= (a.maxStrength || 0) * 0.8) continue;
+    if (a.order && !atWar) continue;
+    if (c.treasury < reserve + 60 || c.manpower < 400) continue;
+    const res = reinforceArmy(state, c.id, a.id);
+    if (res.ok && state.dayCount - (c.ai.lastReinforceNoteDay ?? -999) > 180) { c.ai.lastReinforceNoteDay = state.dayCount; aiNote(state, c, 'reinforce', { army: a.name }); }
+    break;
+  }
+  if (state.dayCount - (c.ai.lastEntrenchDay ?? -999) < 90) return;
+  const threat = (c.ai.threats || [])[0];
+  const targetId = enemyIds[0] || (threat && threat.score >= 30 ? threat.id : null);
+  if (!targetId || c.treasury < 40) return;
+  const candidates = armies.filter(a => !a.order && (a.supply || 0) >= 30 && (a.org || 0) >= 30);
+  for (const a of candidates) {
+    const pr = state.provinces[a.province];
+    if (!pr || pr.controller !== c.id || (pr.entrenchment || 0) >= 60) continue;
+    if (!provinceBordersRealm(state, pr.id, targetId) && a.province !== c.capital) continue;
+    const res = entrenchArmy(state, c.id, a.id);
+    if (res.ok) {
+      c.ai.lastEntrenchDay = state.dayCount;
+      if (state.dayCount - (c.ai.lastEntrenchNoteDay ?? -999) > 240) { c.ai.lastEntrenchNoteDay = state.dayCount; aiNote(state, c, 'entrench', { province: pr.name, value: Math.round(res.entrenchment) }); }
+      break;
+    }
+  }
+}
+function provinceBordersRealm(state, pid, targetId) {
+  const geo = state.world.provinces.find(g => g.id === pid);
+  if (!geo) return false;
+  for (const ni of geo.neighbors || []) {
+    const ng = state.world.provinces[ni];
+    const q = ng ? state.provinces[ng.id] : null;
+    if (q && (q.owner === targetId || q.controller === targetId)) return true;
+  }
+  return false;
+}
+function frontierOpposite(state, c, targetId) {
+  let best = null, bestScore = -1;
+  for (const pr of countryProvinces(state, c.id)) {
+    if (pr.controller !== c.id) continue;
+    if (!provinceBordersRealm(state, pr.id, targetId)) continue;
+    const score = (pr.fortification || 0) * 4 + (pr.entrenchment || 0) * 0.08 + (pr.id === c.capital ? 10 : 0) + (pr.supplyCapacity || 0) * 0.2;
+    if (score > bestScore) { bestScore = score; best = pr.id; }
+  }
+  return best;
+}
 function shareLandBorder(state, a, b) {
   for (const p of countryProvinces(state, a)) {
     const geo = state.world.provinces.find(g => g.id === p.id); if (!geo) continue;
@@ -884,7 +1103,7 @@ function aiNavalInvasion(state, c, enemyIds, atWar, ports) {
     if (!best || best.score < -10) continue;
     const res = planNavalInvasion(state, c.id, army.id, best.t.targetId);
     c.ai.lastNavalPlanDay = state.dayCount;
-    if (res.ok) return;
+    if (res.ok) { aiNote(state, c, 'naval_invasion', { province: state.provinces[best.t.targetId]?.name || best.t.name, army: army.name }); return; }
   }
 }
 // A defensive front posts armies in a friendly province that borders an enemy, or at the capital if none exists.
