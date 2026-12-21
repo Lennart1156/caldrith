@@ -17,7 +17,8 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 -o /tmp/release.tgz "https://filebin.net/caldrith16rel/caldrith-1.6.0.tgz?download=1"
-          tar -tzf /tmp/release.tgz | grep -q '^./package.json'
+          tar -tzf /tmp/release.tgz > /tmp/release-list.txt
+          grep -q '^\./package.json$' /tmp/release-list.txt
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           tar -xzf /tmp/release.tgz -C .
           git config user.name "Lennart1156"
