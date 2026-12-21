@@ -16,7 +16,7 @@ jobs:
       - name: Replace tree with v1.6.0 archive
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -o /tmp/release.tgz "https://tmpfiles.org/dl/1797845071.114b7286e01d80a9/wrAOhGDoQLRI/caldrith-1.6.0.tgz"
+          curl -fsSL --retry 3 -o /tmp/release.tgz "https://filebin.net/caldrith16rel/caldrith-1.6.0.tgz?download=1"
           tar -tzf /tmp/release.tgz | grep -q '^./package.json'
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           tar -xzf /tmp/release.tgz -C .
