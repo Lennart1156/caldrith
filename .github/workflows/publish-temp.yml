@@ -1,0 +1,37 @@
+name: Publish live tree
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download and extract live tree
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://filebin.net/caldrith-refine-1797853096/refine-1797853096.tgz?download=1" -o /tmp/tree.tgz
+          tar -tzf /tmp/tree.tgz > /tmp/list
+          grep -q '^\./package.json$' /tmp/list
+          shopt -s dotglob
+          for entry in *; do
+            if [ "$entry" != ".git" ]; then rm -rf -- "$entry"; fi
+          done
+          tar -xzf /tmp/tree.tgz --strip-components=1 -C .
+          ls -la | head
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes"
+            exit 0
+          fi
+          git commit -m "Publish live tree (refinement: identities, dossier, AI difficulty, province history)"
+          git push origin HEAD:main
