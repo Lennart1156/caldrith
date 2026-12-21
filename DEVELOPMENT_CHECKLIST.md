@@ -328,7 +328,7 @@ Menu entries: **Classic RTS** (unchanged `game.html`) and **Grand Strategy** (`s
 ### 16.4 Tests run (final pass, 2026-12-21)
 
 - `node --check` on every `src/**/*.js` and `tools/*.mjs`: no syntax failures.
-- `node tools/gstest.mjs`: **280 passed, 0 failed**, exit 0 (includes 12–25-year AI observer simulations, budgets, cycles, objectives, victory paths, reputation/favors, purchases, pressure, AI intelligence, new techs/events, road speed, save/load and schema migration).
+- `node tools/gstest.mjs`: **282 passed, 0 failed**, exit 0 (includes 12–25-year AI observer simulations, budgets, cycles, objectives, victory paths, reputation/favors, purchases, pressure, AI intelligence, new techs/events, road speed, camera drag direction, save/load and schema migration).
 - `node tools/modtest.mjs`: **244 passed, 0 failed**, exit 0.
 - `node tools/langcheck.mjs`: **2,388 keys**, DE 2,388/2,388, PL 2,388/2,388, 0 missing, 0 placeholder mismatches, PASS.
 - `node tools/simtest.mjs`: **ALL CHECKS PASSED**, exit 0.

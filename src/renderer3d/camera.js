@@ -132,24 +132,27 @@ export class OrbitCamera {
     if (wasTarget !== this.target3D || prevBlend !== this.viewBlend) changed = true;
     return changed;
   }
+  // Drag controls use direct manipulation: the map follows the pointer on both axes.
+  // Horizontal drag orbits the camera left, vertical drag lowers it; dragging down tilts toward the horizon.
   orbit(dx, dy) {
     this.goal = null;
     this.yaw -= dx * 0.006;
-    this.pitch = this.clampPitch(this.pitch + dy * 0.005);
+    this.pitch = this.clampPitch(this.pitch - dy * 0.005);
     this.updateViewState(0);
   }
   orbitSmooth(dx, dy) {
     if (!this.goal) this.goal = { target: { ...this.target }, yaw: this.yaw, pitch: this.pitch, dist: this.dist };
     this.goal.yaw -= dx * 0.006;
-    this.goal.pitch = this.clampPitch(this.goal.pitch + dy * 0.005);
+    this.goal.pitch = this.clampPitch(this.goal.pitch - dy * 0.005);
   }
   pan(dx, dy) {
     this.goal = null;
     const speed = this.dist * 0.0016;
     const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
-    // right vector on ground plane = (cos yaw, 0, -sin yaw)
-    this.target.x += (-dx * cy + dy * sy) * speed;
-    this.target.z += (dx * sy + dy * cy) * speed;
+    // right = (cos yaw, 0, -sin yaw); screen down = (sin yaw, 0, cos yaw).
+    // Move the camera opposite to the drag so the map follows the pointer.
+    this.target.x += (-dx * cy - dy * sy) * speed;
+    this.target.z += (dx * sy - dy * cy) * speed;
     this.clampTarget();
   }
   panByWorld(dx, dz) { this.goal = null; this.target.x += dx; this.target.z += dz; this.clampTarget(); }

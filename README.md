@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/site/hero.jpg" alt="Caldrith gameplay: a coastal town with a Town Center, windmill, farms, dirt roads and villagers" width="100%">
+<img src="assets/site/hero.jpg" alt="Caldrith gameplay: a coastal town with a Town Center, villagers, a scout and open shoreline" width="100%">
 
 # Caldrith: The Ages of Civilization
 
@@ -15,7 +15,7 @@ Made by **Lennart1156** and **Freebuff** 🤞
 [![No dependencies](https://img.shields.io/badge/Dependencies-none-9a4fd0?style=for-the-badge)](package.json)
 [![Languages](https://img.shields.io/badge/Languages-EN_%C2%B7_DE_%C2%B7_PL-d8579b?style=for-the-badge)](#languages)
 
-[Play now](https://lennart1156.github.io/caldrith/game.html) · [Project page](https://lennart1156.github.io/caldrith/) · [Features](#features) · [Screenshots](#screenshots) · [How to play](#how-to-play) · [Run it locally](#run-it-locally)
+[Play Classic RTS](https://lennart1156.github.io/caldrith/game.html) · [Play Grand Strategy](https://lennart1156.github.io/caldrith/strategy.html) · [Project page](https://lennart1156.github.io/caldrith/) · [Features](#features) · [Screenshots](#screenshots) · [How to play](#how-to-play) · [Run it locally](#run-it-locally)
 
 </div>
 
@@ -39,7 +39,9 @@ Caldrith is the world of ancient kingdoms, rising civilizations and contested cr
 
 | | |
 |---|---|
-| ![Europe — Nations](assets/site/nations.jpg) **Europe — Nations.** Eight kingdoms, closed borders until war, realm names on the map. | ![Main menu](assets/site/menu.jpg) **Main menu.** Single player, campaign, skirmish, editor, tech tree and multiplayer. |
+| ![Grand Strategy 2D map](assets/site/strategy.jpg) **Grand Strategy — 2D political map.** 96 provinces, eight realms, national objectives, budgets and the economic cycle on one living map. | ![Grand Strategy 3D view](assets/site/strategy-3d.jpg) **Grand Strategy — 3D world view.** Tilt into the same map and simulation with relief, rivers, routes and marching armies. |
+| ![Grand Strategy on a narrow screen](assets/site/strategy-mobile.jpg) **Grand Strategy on a narrow screen.** Map controls dock above and below the map, so the game sits between the UI and is never covered by it. | ![Town Center](assets/site/town.jpg) **Classic RTS — Town Center.** Train villagers, set rally points, advance ages and manage your realm. |
+| ![Europe — Nations](assets/site/nations.jpg) **Europe — Nations.** Eight kingdoms, closed borders until war, realm names on the map. | ![Main menu](assets/site/menu.jpg) **Main menu.** Choose Classic RTS or Grand Strategy, then start a match, campaign, skirmish, editor, tech tree or multiplayer. |
 | ![Skirmish setup](assets/site/setup.jpg) **Skirmish setup.** Map, size, resources, starting age, victory rules, rivals and difficulty. | ![Map picker](assets/site/picker.jpg) **Map picker.** All twelve map types as a card grid that works with touch. |
 | ![Fog of war](assets/site/realm.jpg) **Fog of war.** A new realm at the first light, with its Town Center banner. | ![Touch controls](assets/site/touch.jpg) **Touch controls.** A compact HUD, touch buttons and one-tap commands. |
 
@@ -166,7 +168,7 @@ The local server also hosts **online multiplayer rooms** over WebSocket at `/ws`
 
 ```bash
 node tools/simtest.mjs        # Classic RTS headless simulation checks (takes a few minutes, 245 checks)
-node tools/gstest.mjs         # Grand Strategy headless checks: world, economy, politics, diplomacy, military, AI, saves, unified 2D/3D map (223 checks)
+node tools/gstest.mjs         # Grand Strategy headless checks: world, economy, politics, diplomacy, military, AI, saves, unified 2D/3D map (282 checks)
 node tools/modtest.mjs        # Modding layer validation, apply/rollback and boot tests (244 checks)
 node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # full Classic RTS civilization balance study and report
 node tools/langcheck.mjs      # German and Polish dictionary coverage and placeholders (Classic RTS + Grand Strategy)
@@ -210,7 +212,7 @@ tools/
   simtest.mjs         headless test suite
   balance.mjs         deterministic civilization balance study and report
   langcheck.mjs       translation check
-  gstest.mjs          Grand Strategy headless test suite (223 checks)
+  gstest.mjs          Grand Strategy headless test suite (282 checks)
   modtest.mjs         modding layer test suite (244 checks)
   makeicons.mjs       draws all 155 interface icons (assets/icons/*.svg)
 assets/

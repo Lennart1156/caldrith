@@ -12,7 +12,7 @@ Caldrith: The Ages of Civilization is a browser strategy game written in plain J
 ```
 node tools/server.mjs 3000      # http://localhost:3000  (landing page; /game.html or /strategy.html)
 node tools/simtest.mjs          # Classic RTS headless checks (ALL CHECKS PASSED, exit 0)
-node tools/gstest.mjs           # Grand Strategy headless checks, 280 passed / 0 failed
+node tools/gstest.mjs           # Grand Strategy headless checks, 282 passed / 0 failed
 node tools/modtest.mjs          # modding layer checks, 244 passed / 0 failed
 node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # Classic RTS 57-match study
 node tools/langcheck.mjs        # German and Polish dictionaries: 2,388 keys each, 0 missing (--emit rebuilds tools/langkeys.json)
@@ -46,11 +46,12 @@ node tools/langcheck.mjs        # German and Polish dictionaries: 2,388 keys eac
 
 ## Verified checks (1.6.0 pass; earlier browser notes retained from 1.5.0)
 
-- `node tools/gstest.mjs`: **280 passed, 0 failed**, exit 0.
+- `node tools/gstest.mjs`: **282 passed, 0 failed**, exit 0 (includes camera pan/orbit drag direction checks).
 - `node tools/modtest.mjs`: **244 passed, 0 failed**, exit 0.
 - `node tools/langcheck.mjs`: DE 2,388/2,388, PL 2,388/2,388, 0 missing, 0 placeholder mismatches, PASS.
 - `node tools/simtest.mjs`: **ALL CHECKS PASSED**, exit 0.
 - `node --check` on the changed JS modules: no syntax failures.
+- Screenshot refresh: fresh JPEGs for Classic RTS (main menu, setup, map picker, fog of war, Town Center, touch layout, Europe — Nations) and new Grand Strategy shots (2D overview, 3D world view, narrow layout) saved in `assets/site/`; README and landing page embed them. Landing links now point to `Lennart1156/caldrith`.
 - Browser preview, 1.6.0 (Cloud Chromium at 1440×900, preview hostname): auto-started Iberia 1066, confirmed state `gameVersion` 1.6.0 and three national objectives with live progress on Overview; Economy showed the `Stable` cycle card and budget priorities; clicking **High** for army changed the state budget to `army: 2` and the panel still rendered; Diplomacy showed diplomatic reputation, favors and the expanded **Territorial offer and pressure** details with 12 purchasable French provinces, **Offer to buy** and **Press to open market** buttons. No page or console errors (only four WebGL `ReadPixels` performance warnings). 3D/2D camera buttons were not re-clicked in this pass; unchanged camera behaviour is covered by `gstest`.
 - Browser preview (1.5.0, Cloud Chromium, 1440×900 unless noted, no console or page errors):
   - Classic RTS: main menu, credits, skirmish setup, campaign, multiplayer, tech tree, civilizations, statistics, settings, load screen, live match HUD, pause menu; no horizontal overflow at 1440×900; main menu and HUD also checked at 390×844.
