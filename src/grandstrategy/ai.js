@@ -1,13 +1,13 @@
 // Grand Strategy AI: independent utility-based government for every AI kingdom.
 import { GS_COUNTRIES } from './data_countries.js';
 import { GS_TECHS, GS_FOCUSES, GS_FOCUS_BY_ID, GS_DECISIONS, GS_DECISION_BY_ID, GS_EVENT_BY_ID, GS_LAWS, GS_LAW_BY_ID, GS_ESTATE_KEYS, GS_AI_RISK, GS_AI_DIFFICULTIES } from './data_politics.js';
-import { GS_BUILDINGS, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_RESOURCE_IDS, GS_TERRAINS } from './data_world.js';
+import { GS_BUILDINGS, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_RESOURCE_IDS, GS_TERRAINS, GS_PROJECTS, GS_RESOURCE_BY_ID } from './data_world.js';
 import {
   getCountry, getProvince, countryProvinces, controlledProvinces, areAtWar, addHistory, notify, effectiveModifiers,
   clampNum, hashStr, seasonIndex, provinceOutput,
 } from './state.js';
-import { canPayCost, payCost, buildingCostFor, doMarketTrade, developProvince, setBudgetPriority } from './economy.js';
-import { chooseAIEvent, resolveEventChoice, changeLaw, reformGovernment, enactDecision, decisionAvailable, appointAdvisor, applyEffects } from './politics.js';
+import { canPayCost, payCost, buildingCostFor, doMarketTrade, developProvince, setBudgetPriority, projectCost, projectDays, projectLevel, startNationalProject } from './economy.js';
+import { chooseAIEvent, resolveEventChoice, changeLaw, reformGovernment, enactDecision, decisionAvailable, appointAdvisor, applyEffects, getEventDef } from './politics.js';
 import { aiDiplomacy, declareWar, militaryStrength, alliancePartners, aiThreatAssessment } from './diplomacy.js';
 import {
   recruitArmy, orderArmyMove, findArmyPath, findGeneral, assignGeneral, createFrontline, buildFleet, canEnterProvince, setDoctrine, templateCost,
@@ -40,6 +40,23 @@ const PERSONALITY_DESC = {
   industrial: 'Expands mines, workshops and public works.',
 };
 for (const [id, p] of Object.entries(PERSONALITY)) { p.risk = GS_AI_RISK[id] ?? 0.45; p.desc = PERSONALITY_DESC[id] || ''; }
+// Each personality values the six public programmes differently. This shapes long-term spending without any resource bonus.
+const PROJECT_PREFS = {
+  expansionist: { citadels: 6, highways: 5, granaries: 3, exchanges: 2, academies: 2, dockyards: 3 },
+  diplomatic: { highways: 5, exchanges: 5, academies: 4, dockyards: 3, granaries: 3, citadels: 2 },
+  defensive: { citadels: 7, granaries: 5, highways: 4, academies: 3, exchanges: 2, dockyards: 2 },
+  economic: { exchanges: 8, highways: 6, granaries: 4, academies: 3, dockyards: 3, citadels: 2 },
+  industrial: { highways: 7, academies: 5, exchanges: 4, granaries: 4, dockyards: 4, citadels: 3 },
+  naval: { dockyards: 8, exchanges: 6, highways: 4, granaries: 3, academies: 3, citadels: 2 },
+  isolationist: { granaries: 6, citadels: 5, highways: 4, academies: 3, exchanges: 2, dockyards: 1 },
+  opportunistic: { citadels: 5, exchanges: 5, highways: 4, granaries: 3, dockyards: 3, academies: 2 },
+  traditionalist: { granaries: 6, citadels: 5, academies: 4, highways: 4, exchanges: 2, dockyards: 2 },
+  ambitious: { exchanges: 5, highways: 5, citadels: 4, academies: 4, granaries: 3, dockyards: 3 },
+  balanced: { highways: 5, granaries: 5, exchanges: 4, academies: 4, citadels: 4, dockyards: 3 },
+  technological: { academies: 8, highways: 5, exchanges: 4, granaries: 3, dockyards: 3, citadels: 2 },
+  stability: { granaries: 7, highways: 5, academies: 4, citadels: 4, exchanges: 3, dockyards: 2 },
+  militaristic: { citadels: 7, highways: 4, granaries: 4, academies: 3, dockyards: 3, exchanges: 2 },
+};
 export const AI_PERSONALITIES = Object.keys(PERSONALITY);
 export const AI_PROFILES = PERSONALITY;
 export const AI_RISK_TOLERANCE = GS_AI_RISK;
@@ -67,6 +84,9 @@ export function aiExplain(state, c) {
     cycle: c.cycle?.phase || 'Stable', threat: { level: threat.level, score: threat.score, top: threat.threats[0] || null },
     construction: project ? { provinceId: project.provinceId, provinceName: prov?.name || '', buildingId: project.type, progress: Math.round(project.progress || 0), days: project.days } : null,
     researchId: c.research?.id || null, focusId: c.focus?.id || null,
+    nationalProject: c.activeProject ? { id: c.activeProject.id, level: c.activeProject.level, progress: Math.round(c.activeProject.progress || 0), days: c.activeProject.days } : null,
+    completedProjects: Object.values(c.projects || {}).reduce((n, v) => n + v, 0), overextension: Math.round(c.overextension || 0),
+    shortages: (c.shortages || []).slice(), activeLoans: (state.diplomacy?.loans || []).filter(l => l.status === 'active' && (l.lender === c.id || l.borrower === c.id)).length,
     treasury: Math.round(c.treasury || 0), balance: c.economy?.lastMonth ? Math.round(c.economy.lastMonth.balance * 10) / 10 : null,
   };
 }
@@ -117,6 +137,7 @@ export function aiThink(state, c) {
   aiResolveEvents(state, c);
   aiBudget(state, c, p);
   aiFinance(state, c, p);
+  aiProjects(state, c, p);
   aiConstruction(state, c, p);
   aiResearch(state, c, p);
   aiFocus(state, c, p);
@@ -143,7 +164,7 @@ export function aiTickAll(state) {
 
 function aiResolveEvents(state, c) {
   for (const entry of state.events.queue.filter(e => e.countryId === c.id)) {
-    const def = GS_EVENT_BY_ID[entry.eventId];
+    const def = getEventDef(entry.eventId) || GS_EVENT_BY_ID[entry.eventId];
     if (!def) { state.events.queue = state.events.queue.filter(e => e !== entry); continue; }
     const idx = chooseAIEvent(state, c, def);
     resolveEventChoice(state, entry.id, idx);
@@ -179,12 +200,22 @@ function aiFinance(state, c, p) {
     const amount = Math.min(300, need, Math.floor((c.treasury - 20) / (price * 1.08) / 10) * 10);
     if (amount >= 10) doMarketTrade(state, c, 'food', 'buy', amount);
   }
+  // Strategic imports: when the army and towns lack tools, iron, horses, cloth or salt, the realm buys them on the market.
+  const strategicTargets = { tools: 28, iron: 28, horses: 18, cloth: 20, salt: 14, luxury: 8 };
+  for (const r of Object.keys(strategicTargets)) {
+    const need = (c.shortages || []).includes(r) || (c.resources[r] || 0) < strategicTargets[r] * 0.35;
+    if (!need || c.treasury < 35) continue;
+    const price = state.trade.prices[r] || GS_RESOURCE_BY_ID[r]?.basePrice || 2;
+    const amount = Math.min(40, Math.max(10, Math.ceil((strategicTargets[r] - (c.resources[r] || 0)) / 10) * 10), Math.floor((c.treasury - 20) / (price * 1.08) / 10) * 10);
+    if (amount >= 10) doMarketTrade(state, c, r, 'buy', amount);
+    if (c.treasury <= 26) break;
+  }
   // Wealthy realms buy missing building materials instead of letting gold pile up unused.
   const diffFin = aiDifficulty(state);
   const reserveGold = 420 + Math.max(0, diffFin.reserveBuffer || 0);
   if (c.treasury > reserveGold + 180) {
     const scale = c.treasury > 3000 ? 2 : 1;
-    for (const [r, baseTarget] of [['stone', 180], ['timber', 150], ['tools', 60]]) {
+    for (const [r, baseTarget] of [['stone', 180], ['timber', 150], ['tools', 60], ['iron', 45], ['horses', 25]]) {
       const target = baseTarget * scale;
       if ((c.resources[r] || 0) >= target * 0.65) continue;
       const price = state.trade.prices[r] || 2;
@@ -213,6 +244,51 @@ function aiFinance(state, c, p) {
   }
 }
 function aiLawCooldown(c, state) { c.ai.lastLawDay = state.dayCount; }
+
+// National projects turn surplus gold into lasting infrastructure. Personality, goals, war and treasury decide which programme starts.
+function aiProjects(state, c, p) {
+  if (c.activeProject) return;
+  if (c.treasury < 260 || c.treasury < 0) return;
+  const diff = aiDifficulty(state);
+  c.ai = c.ai || {};
+  if (diff.reserveBuffer && c.treasury < 280 + diff.reserveBuffer * 0.5) return;
+  const goalIds = aiGoalIds(c);
+  const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
+  const prefs = PROJECT_PREFS[c.personality] || PROJECT_PREFS.balanced;
+  const owned = countryProvinces(state, c.id).filter(pr => pr.controller === c.id).length;
+  const choices = [];
+  for (const def of GS_PROJECTS) {
+    const lv = projectLevel(c, def.id);
+    if (lv >= (def.maxLevel || 5)) continue;
+    const cost = projectCost(state, c, def);
+    if (!canPayCost(c, cost)) continue;
+    const reserve = (atWar ? 80 : 170) + Math.max(0, diff.reserveBuffer || 0) * 0.5;
+    if (c.treasury < cost.gold + reserve) continue;
+    let score = 16 + (prefs[def.id] || 4) * 2 + (lv === 0 ? 4 : 0);
+    if (goalIds.has('economic_recovery') || goalIds.has('food_security')) score += def.id === 'granaries' ? 12 : def.id === 'highways' ? 6 : 0;
+    if (goalIds.has('treasury') || goalIds.has('industrialize')) score += ['exchanges', 'highways', 'academies'].includes(def.id) ? 8 : 2;
+    if (goalIds.has('war_economy') || goalIds.has('survive') || atWar) score += ['citadels', 'highways'].includes(def.id) ? 10 : 0;
+    if (goalIds.has('naval_dominance')) score += def.id === 'dockyards' ? 12 : 0;
+    if (goalIds.has('research_lead')) score += def.id === 'academies' ? 12 : 0;
+    if (goalIds.has('fortify_border')) score += def.id === 'citadels' ? 9 : 0;
+    if (goalIds.has('stability')) score += ['granaries', 'academies'].includes(def.id) ? 6 : 0;
+    if (c.overextension > 30) score += ['highways', 'citadels', 'exchanges'].includes(def.id) ? 6 : -4;
+    if (owned > 12 && ['citadels', 'granaries'].includes(def.id)) score += 3;
+    // Very rich realms invest more eagerly and at once accept higher costs.
+    if (c.treasury > 1200) score += 10; else if (c.treasury > 650) score += 4;
+    if (diff.foresight >= 0.8 && c.cycle?.phase === 'Boom') score += 4;
+    if (diff.foresight < 0.6) score -= 3;
+    score += (hashStr(c.id + '|' + def.id + '|project', state.dayCount) % 100) / 100;
+    choices.push({ def, cost, score, days: projectDays(c, def) });
+  }
+  if (!choices.length) return;
+  choices.sort((a, b) => b.score - a.score);
+  const best = choices[0];
+  if (best.score < 18) return;
+  const res = startNationalProject(state, c, best.def.id, true);
+  if (res.ok) c.ai.lastProjectDay = state.dayCount;
+  void p;
+}
 
 function aiConstruction(state, c, p) {
   c.construction = c.construction || [];
@@ -269,6 +345,8 @@ function aiConstruction(state, c, p) {
       if (goalIds.has('develop_homeland') && ['road', 'farm', 'market', 'granary', 'bridge'].includes(def.id)) score += 5;
       if (goalIds.has('war_economy') && ['workshop', 'mine', 'road', 'granary', 'fort', 'bridge'].includes(def.id)) score += 8;
       if (goalIds.has('stability') && ['church', 'granary', 'town_hall', 'farm'].includes(def.id)) score += 7;
+      if (def.id === 'exchange') score += (pr.buildings?.market || 0) >= 2 ? 12 + (p.build.market || 1) * 4 + (['economic', 'naval', 'diplomatic'].includes(c.personality) ? 8 : 0) : -10;
+      if (def.id === 'exchange' && (goalIds.has('treasury') || goalIds.has('industrialize') || goalIds.has('naval_dominance')) && (pr.buildings?.market || 0) >= 2) score += 8;
       if (def.id === 'lumber') score += (pr.terrain === 'forest' || pr.resource === 'timber') ? 14 : -12;
       if (def.id === 'lumber' && (c.resources.timber || 0) < 80) score += 8;
       if (diff.foresight >= 0.7 && !atWar && ['Recession', 'Depression'].includes(c.cycle?.phase) && !['granary', 'farm', 'lumber', 'warehouse'].includes(def.id)) score -= 8;

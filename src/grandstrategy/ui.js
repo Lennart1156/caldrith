@@ -13,7 +13,7 @@ import {
   renderProvincePanel, tooltipForProvince, esc, fmt, pct, UI_KEYS,
 } from './ui_panels.js';
 import { GrandStrategyGame, GS_SAVE_PREFIX, GS_AUTOSAVE_SLOT } from './game.js';
-import { listSaves, saveToSlot, loadFromSlot, deleteSlot, GS_SAVE_SLOTS, deserializeState } from './save.js';
+import { listSaves, saveToSlot, loadFromSlot, deleteSlot, exportSave, importSave, GS_SAVE_SLOTS, deserializeState } from './save.js';
 import { marketPrice, buildingCostFor, canPayCost } from './economy.js';
 import { templateCost, findGeneral } from './military.js';
 import { Renderer3D, webgl2Supported } from '../renderer3d/renderer3d.js';
@@ -584,12 +584,19 @@ export class GrandStrategyUI {
   }
 
   // ================================================================ command and action handling
+  reasonText(reason, fallback = 'That action is not possible.') {
+    const raw = String(reason || fallback);
+    const direct = t(raw); if (direct !== raw) return direct;
+    const i = raw.indexOf(': ');
+    if (i > 0) { const head = raw.slice(0, i); const th = t(head); if (th !== head) return `${th}: ${raw.slice(i + 2)}`; }
+    return raw;
+  }
   issueCmd(cmd) {
     if (!this.game || !cmd) return;
     const playerId = this.game.playerId;
     const res = this.game.dispatchCommand(playerId, cmd);
-    if (!res.ok) { this.toast(t(res.reason || 'That action is not possible.'), 'bad'); return res; }
-    if (res.accepted === false) this.toast(`${t('Offer declined')}: ${t(res.reason || '')}`, 'warn');
+    if (!res.ok) { this.toast(this.reasonText(res.reason, 'That action is not possible.'), 'bad'); return res; }
+    if (res.accepted === false) this.toast(`${t('Offer declined')}: ${this.reasonText(res.reason || '')}`, 'warn');
     else if (res.accepted === true) this.toast(t('Offer accepted.'), 'good');
     else if (cmd.type === 'recruitArmy') this.toast(t('Army recruited.'), 'good');
     else if (cmd.type === 'buildFleet') this.toast(t('Fleet built.'), 'good');
@@ -636,15 +643,42 @@ export class GrandStrategyUI {
         if (!this.game) break;
         this.persistCamera(true);
         const res = this.game.save(d.slot, localStorage);
-        if (res.ok) this.toast(t('Game saved.'), 'good'); else this.toast(t(res.reason || 'Could not save.'), 'bad');
+        if (res.ok) this.toast(t('Game saved.'), 'good'); else this.toast(this.reasonText(res.reason, 'Could not save.'), 'bad');
         this.openSaves(true); break;
       }
       case 'load-slot': {
         const res = loadFromSlot(localStorage, d.slot);
-        if (!res.ok) { this.toast(t(res.reason || 'Could not load save.'), 'bad'); break; }
+        if (!res.ok) { this.toast(this.reasonText(res.reason, 'Could not load save.'), 'bad'); break; }
         this.closeModal();
         this.startGame({ state: res.state });
-        this.toast(t('Save loaded.'), 'good'); break;
+        this.toast(t(res.backupKey || res.migratedFrom != null ? 'Save loaded and migrated. A backup of the old save was kept.' : 'Save loaded.'), 'good'); break;
+      }
+      case 'export-save': {
+        if (!this.game) break;
+        this.persistCamera(true);
+        const res = exportSave(this.game.state);
+        if (!res.ok) { this.toast(this.reasonText(res.reason, 'Export failed.'), 'bad'); break; }
+        try {
+          const blob = new Blob([res.text], { type: 'application/json' });
+          const url = URL.createObjectURL(blob); const a = document.createElement('a');
+          a.href = url; a.download = res.filename || 'caldrith-save.json'; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          this.toast(t('Save exported.'), 'good');
+        } catch (err) { this.toast(t('Export failed.'), 'bad'); }
+        break;
+      }
+      case 'import-save': {
+        const input = this.$('gsImportFile'); const file = input?.files?.[0];
+        if (!file) { this.toast(t('Choose a save file first.'), 'bad'); break; }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const res = importSave(String(reader.result || ''));
+          if (!res.ok) { this.toast(this.reasonText(res.reason, 'Import failed.'), 'bad'); return; }
+          this.closeModal(); this.startGame({ state: res.state });
+          this.toast(res.backupKey || res.migratedFrom != null ? t('Save imported and migrated. A backup was kept.') : t('Save imported.'), 'good');
+        };
+        reader.onerror = () => this.toast(t('Could not read the save file.'), 'bad');
+        reader.readAsText(file); break;
       }
       case 'delete-slot': {
         const slot = d.slot;
@@ -769,6 +803,34 @@ export class GrandStrategyUI {
         this.issueCmd(command);
         break;
       }
+      case 'sell-province': {
+        const target = d.target; const provinceId = this.$(`gsSellProv_${target}`)?.value;
+        if (!provinceId) { this.toast(t('Choose a province.'), 'bad'); break; }
+        this.issueCmd({ type: 'sellProvince', target, provinceId }); break;
+      }
+      case 'propose-swap': {
+        const target = d.target; const provinceId = this.$(`gsSwapOwn_${target}`)?.value; const targetProvinceId = this.$(`gsSwapTheir_${target}`)?.value;
+        if (!provinceId || !targetProvinceId) { this.toast(t('Choose two provinces.'), 'bad'); break; }
+        this.issueCmd({ type: 'proposeProvinceSwap', target, provinceId, targetProvinceId }); break;
+      }
+      case 'send-aid': {
+        const target = d.target; const amount = Number(this.$(`gsAid_${target}`)?.value || 0);
+        this.issueCmd({ type: 'sendAid', target, amount }); break;
+      }
+      case 'propose-loan': {
+        const target = d.target; const direction = this.$(`gsLoanDir_${target}`)?.value || 'lend'; const amount = Number(this.$(`gsLoanAmt_${target}`)?.value || 0); const months = Number(this.$(`gsLoanMonths_${target}`)?.value || 60);
+        this.issueCmd({ type: 'proposeLoan', target, amount, months, direction }); break;
+      }
+      case 'repay-loan': this.issueCmd({ type: 'repayLoan', loanId: d.id }); break;
+      case 'host-conference': this.issueCmd({ type: 'hostConference', topic: d.topic || 'peace' }); break;
+      case 'mediate-peace': {
+        const pair = String(this.$('gsMediateWar')?.value || '').split('|');
+        if (pair.length === 2 && pair[0] && pair[1]) this.issueCmd({ type: 'mediatePeace', a: pair[0], b: pair[1] });
+        break;
+      }
+      case 'form-coalition': this.issueCmd({ type: 'formCoalition', target: d.target }); break;
+      case 'leave-coalition': this.issueCmd({ type: 'leaveCoalition', coalitionId: d.id }); break;
+      case 'request-guarantee': this.issueCmd({ type: 'requestGuarantee', target: d.target }); break;
       case 'event-choice': {
         const id = Number(d.id); const choiceIndex = Number(d.choice || 0);
         if (!this.game) break;

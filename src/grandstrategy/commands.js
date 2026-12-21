@@ -5,12 +5,13 @@ import { GS_BUILDINGS, GS_BUILDING_BY_ID, GS_RESOURCE_IDS, GS_TEMPLATE_BY_ID, GS
 import {
   getCountry, getProvince, countryProvinces, addHistory, notify, clampNum, dateKey, addEstateLoyalty, haveMilitaryAccess,
 } from './state.js';
-import { canPayCost, payCost, buildingCostFor, doMarketTrade, addResource, developProvince, setBudgetPriority } from './economy.js';
+import { canPayCost, payCost, buildingCostFor, doMarketTrade, addResource, developProvince, setBudgetPriority, startNationalProject } from './economy.js';
 import { changeLaw, changePolicy, reformGovernment, enactDecision, decisionAvailable, appointAdvisor, dismissAdvisor, resolveEventChoice } from './politics.js';
 import {
   signTreaty, cancelTreaty, improveRelations, sendGift, declareWar as diploDeclareWar, proposePeace, respondPeaceOffer, respondTreatyOffer,
   evaluateTreaty, validatePeaceTerms, haveWar, TREATY_TYPES, TREATY_NAMES, setRival as diploSetRival, declareIndependence as diploDeclareIndependence,
   offerProvincePurchase, applyDiplomaticPressure, provinceSalePrice, evaluateProvincePurchase, canSellProvince,
+  proposeProvinceSwap, sendAid, proposeLoan, repayLoan, hostConference, mediatePeace, formCoalition, leaveCoalition,
 } from './diplomacy.js';
 import {
   recruitArmy as milRecruitArmy, disbandArmy as milDisbandArmy, assignGeneral as milAssignGeneral, orderArmyMove, stopArmy,
@@ -107,6 +108,10 @@ export function dispatchCommand(state, playerId, command) {
     case 'developProvince': {
       const p = getProvince(state, command.provinceId);
       const res = developProvince(state, c, p);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'startProject': {
+      const res = startNationalProject(state, c, command.projectId);
       return res.ok ? res : fail(res.reason);
     }
     case 'changeLaw': {
@@ -224,6 +229,60 @@ export function dispatchCommand(state, playerId, command) {
       if (res.ok === false) return fail(res.reason || 'The purchase failed.');
       return res.accepted ? { ok: true, accepted: true, ...res } : { ok: true, accepted: false, reason: res.reason || 'Offer declined.', price: res.price };
     }
+    case 'sellProvince': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      if (!state.provinces[command.provinceId]) return fail('Province not found.');
+      const valid = canSellProvince(state, c.id, command.target, command.provinceId);
+      if (!valid.ok) return fail(valid.reason);
+      const res = offerProvincePurchase(state, command.target, c.id, command.provinceId);
+      if (res.ok === false) return fail(res.reason || 'The sale failed.');
+      return res.accepted ? { ok: true, accepted: true, ...res } : { ok: true, accepted: false, reason: res.reason || 'Offer declined.', price: res.price };
+    }
+    case 'proposeProvinceSwap': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      if (!state.provinces[command.provinceId] || !state.provinces[command.targetProvinceId]) return fail('Province not found.');
+      const res = proposeProvinceSwap(state, c.id, command.target, command.provinceId, command.targetProvinceId);
+      if (res.ok === false) return fail(res.reason || 'The exchange failed.');
+      return res;
+    }
+    case 'sendAid': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      const res = sendAid(state, c.id, command.target, command.amount);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'proposeLoan': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      const direction = command.direction === 'borrow' ? 'borrow' : 'lend';
+      const lenderId = direction === 'borrow' ? command.target : c.id;
+      const borrowerId = direction === 'borrow' ? c.id : command.target;
+      const res = proposeLoan(state, lenderId, borrowerId, command.amount, command.months);
+      if (res.ok === false) return fail(res.reason || 'The loan failed.');
+      return res;
+    }
+    case 'repayLoan': {
+      const res = repayLoan(state, c.id, command.loanId);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'hostConference': {
+      const res = hostConference(state, c.id, command.topic || 'peace');
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'mediatePeace': {
+      const a = command.a || command.target, b = command.b || command.other;
+      const res = mediatePeace(state, c.id, a, b);
+      if (res.ok === false) return fail(res.reason || 'Mediation failed.');
+      return res;
+    }
+    case 'formCoalition': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      const res = formCoalition(state, c.id, command.target);
+      if (res.ok === false) return fail(res.reason || 'No coalition could be formed.');
+      return res;
+    }
+    case 'leaveCoalition': {
+      const res = leaveCoalition(state, c.id, command.coalitionId);
+      return res.ok ? res : fail(res.reason);
+    }
     case 'applyDiplomaticPressure': {
       if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
       const res = applyDiplomaticPressure(state, c.id, command.target, command.kind, { rival: command.rival });
@@ -232,6 +291,13 @@ export function dispatchCommand(state, playerId, command) {
     }
     case 'sendGift': {
       const res = sendGift(state, c.id, command.target); return res.ok ? res : fail(res.reason);
+    }
+    case 'requestGuarantee': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      const ev = evaluateTreaty(state, command.target, c.id, 'guarantee');
+      if (!ev.accept) return { ok: true, accepted: false, reason: ev.reason };
+      const res = signTreaty(state, command.target, c.id, 'guarantee');
+      return res.ok ? { ok: true, accepted: true } : fail(res.reason);
     }
     case 'proposeTreaty': {
       if (!TREATY_TYPES.includes(command.treaty) && command.treaty !== 'vassalize') return fail('Unknown treaty type.');
@@ -284,7 +350,7 @@ export function dispatchCommand(state, playerId, command) {
       delete state.diplomacy.vassals[vassal.id];
       state.diplomacy.relations[playerId < vassal.id ? playerId + '|' + vassal.id : vassal.id + '|' + playerId] = clampNum((state.diplomacy.relations[playerId + '|' + vassal.id] || 0) + 15, -100, 100);
       c.prestige += 2;
-      addHistory(state, { type: 'diplomacy', countryId: c.id, text: `${c.name} released ${vassal.name} as an independent realm.`, importance: 2 });
+      addHistory(state, { type: 'diplomacy', countryId: c.id, text: `${c.name} released ${vassal.name} as an independent realm.`, importance: 2, key: 'history.vassalReleased', vars: { country: c.name, vassal: vassal.name } });
       return { ok: true };
     }
     case 'createTradeRoute': {

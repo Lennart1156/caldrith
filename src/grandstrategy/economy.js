@@ -1,11 +1,13 @@
 // Grand Strategy economy: monthly budget, resources, trade, construction, prices and population changes.
 import {
   GS_RESOURCE_IDS, GS_RESOURCE_BY_ID, GS_BUILDING_BY_ID, GS_TEMPLATE_BY_ID, GS_SCENARIOS, GS_TERRAINS,
+  GS_PROJECTS, GS_PROJECT_BY_ID, GS_LANDMARKS,
 } from './data_world.js';
 import { GS_TECH_BY_ID, GS_ESTATES, GS_ESTATE_KEYS, GS_LAWS, GS_GOVERNMENTS } from './data_politics.js';
 import {
   getCountry, getProvince, countryProvinces, countryProvinceIds, effectiveModifiers, provinceOutput, addHistory, notify,
   clampNum, dateKey, formatDate, provinceWeather, hashStr, seasonIndex, addProvinceHistory,
+  provinceSpecialization, provinceTradeHubLevel, provinceLandmarks,
 } from './state.js';
 
 export const BUDGET_AREAS = ['army', 'works', 'court'];
@@ -23,8 +25,8 @@ export function setBudgetPriority(state, c, area, level, silent = false) {
   if (c.budget[area] === lv) return { ok: false, reason: 'That budget priority is already set.' };
   c.budget[area] = lv;
   if (!silent) {
-    addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} set its ${area} budget to ${BUDGET_LEVEL_NAMES[lv]}.`, importance: 1 });
-    if (state.playerId === c.id) notify(state, c.id, 'info', `Budget priority set: ${area} ${BUDGET_LEVEL_NAMES[lv]}.`);
+    addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} set its ${area} budget to ${BUDGET_LEVEL_NAMES[lv]}.`, importance: 1, key: 'history.budget', vars: { country: c.name, area, level: BUDGET_LEVEL_NAMES[lv] } });
+    if (state.playerId === c.id) notify(state, c.id, 'info', `Budget priority set: ${area} ${BUDGET_LEVEL_NAMES[lv]}.`, { key: 'notify.budget', vars: { area, level: BUDGET_LEVEL_NAMES[lv] } });
   }
   return { ok: true, budget: c.budget, area, level: lv };
 }
@@ -76,8 +78,8 @@ export function updateEconomicCycle(state, c, output) {
     cyc.history.push({ day: state.dayCount, date: formatDate(state.date), phase });
     if (cyc.history.length > 12) cyc.history.shift();
     const label = { Boom: 'an economic boom', Stable: 'stable conditions', Recession: 'a recession', Depression: 'a deep depression' }[phase];
-    addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} entered ${label}.`, importance: phase === 'Boom' || phase === 'Depression' ? 3 : 2 });
-    if (state.playerId === c.id) notify(state, c.id, phase === 'Boom' ? 'good' : (phase === 'Stable' ? 'info' : 'warn'), `The economy entered ${label}.`);
+    addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} entered ${label}.`, importance: phase === 'Boom' || phase === 'Depression' ? 3 : 2, key: 'history.economyPhase', vars: { country: c.name, phase: label } });
+    if (state.playerId === c.id) notify(state, c.id, phase === 'Boom' ? 'good' : (phase === 'Stable' ? 'info' : 'warn'), `The economy entered ${label}.`, { key: 'notify.economyPhase', vars: { phase: label } });
   } else cyc.phase = phase;
   void atWar;
   return cyc;
@@ -219,14 +221,71 @@ export function processMonth(state) {
       c.approval = clampNum(c.approval - 3, 0, 100);
       c.unrest = clampNum(c.unrest + 2.5, 0, 100);
       if (c.estates && c.estates.peasantry) c.estates.peasantry.loyalty = clampNum(c.estates.peasantry.loyalty - 3, 0, 100);
-      if (state.playerId === c.id) notify(state, c.id, 'warn', `Food shortage in ${c.name}: the granaries are empty.`);
+      if (state.playerId === c.id) notify(state, c.id, 'warn', `Food shortage in ${c.name}: the granaries are empty.`, { key: 'notify.foodShortage', vars: { country: c.name } });
     } else c.foodShortage = false;
 
-    // National treasury: taxes and province trade income, shaped by the economic cycle and war exhaustion.
+    const controlled = Object.values(state.provinces).filter(p => p.controller === c.id);
+    const ownedControlled = controlled.filter(p => p.owner === c.id);
+    const occupiedByMe = controlled.filter(p => p.owner !== c.id);
+    const over = Math.max(0, controlled.length - 12);
+    const overextension = clampNum(over * 7 + occupiedByMe.length * 4, 0, 100);
+    c.overextension = overextension;
+
+    // Strategic resources: armies and towns consume tools, iron, horses, cloth, salt and luxuries every month.
+    // Real production covers this demand; missing goods must come from trade agreements, market purchases or shortages hurt.
+    const armyStrength = state.armies.filter(a => a.country === c.id).reduce((n, a) => n + a.strength, 0);
+    const ownedProvs = ownedControlled;
+    const workshops = ownedProvs.reduce((n, p) => n + (p.buildings?.workshop || 0), 0);
+    const ownedPop = ownedProvs.reduce((n, p) => n + p.population, 0);
+    const demand = {
+      tools: armyStrength * 0.05 + workshops * 0.12 + controlled.length * 0.025,
+      iron: armyStrength * 0.035 + ownedProvs.reduce((n, p) => n + (p.buildings?.mine || 0), 0) * 0.08 + workshops * 0.05,
+      horses: armyStrength * 0.03,
+      cloth: armyStrength * 0.022 + ownedPop / 140000,
+      salt: ownedPop / 110000,
+      luxury: ownedPop / 240000 + controlled.length * 0.01,
+    };
+    const prevShort = new Set(c.shortages || []);
+    const shortageList = [];
+    const balance = {};
+    for (const r of ['tools', 'iron', 'horses', 'cloth', 'salt', 'luxury']) {
+      const need = Math.max(0, demand[r] || 0);
+      const stock = c.resources[r] || 0;
+      let shortage = 0;
+      if (stock < need) { shortage = need - stock; c.resources[r] = 0; shortageList.push(r); }
+      else c.resources[r] = stock - need;
+      const produced = outputs[c.id] ? Object.values(outputs[c.id]).reduce((n, o) => n + (o[r] || 0), 0) : 0;
+      balance[r] = {
+        produced: Math.round(produced * 10) / 10, consumed: Math.round(need * 10) / 10, shortage: Math.round(shortage * 10) / 10, stock: Math.round((c.resources[r] || 0) * 10) / 10,
+        importDependence: need > 0.005 ? Math.round(clampNum((need - produced) / need, 0, 1) * 100) : 0,
+      };
+    }
+    c.resourceBalance = balance;
+    c.shortages = shortageList;
+    c.equipmentShortage = shortageList.includes('tools') || shortageList.includes('iron');
+    c.cavalryShortage = shortageList.includes('horses');
+    if (shortageList.length) {
+      c.stability = clampNum(c.stability - 0.1 * shortageList.length, 0, 100);
+      c.unrest = clampNum(c.unrest + 0.12 * shortageList.length, 0, 100);
+      if (shortageList.includes('salt') || shortageList.includes('luxury')) c.approval = clampNum(c.approval - 0.2, 0, 100);
+      if (state.playerId === c.id) {
+        for (const r of shortageList) if (!prevShort.has(r)) notify(state, c.id, 'warn', `Strategic shortage: ${GS_RESOURCE_BY_ID[r]?.name || r} is scarce. Armies and towns feel the lack.`, { key: 'notify.strategicShortage', vars: { resource: GS_RESOURCE_BY_ID[r]?.name || r } });
+      }
+    }
+
+    // War recovery: a realm at peace after a hard war earns a temporary reconstruction dividend.
+    const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
+    const sinceWarEnd = c.lastWarEndDay != null ? state.dayCount - c.lastWarEndDay : 1e9;
+    const recovering = !atWar && sinceWarEnd < 1095 && ((c.warExhaustion || 0) > 3 || ownedProvs.some(p => (p.devastation || 0) > 1));
+    const recoveryTax = recovering ? 1.05 : 1;
+    const recoveryTrade = recovering ? 1.04 : 1;
+
+    // National treasury: taxes and province trade income, shaped by the economic cycle, war exhaustion and overextension.
     const cycMult = cycleIncomeMultiplier(c);
     const warIncomeMult = 1 - Math.min(0.3, Math.max(0, c.warExhaustion || 0) * 0.003);
-    const provTax = c.taxIncome * cycMult.tax * warIncomeMult;
-    const provTrade = c.tradeIncome * cycMult.trade * warIncomeMult;
+    const overTaxMult = 1 - Math.min(0.2, over * 0.005 + occupiedByMe.length * 0.01);
+    const provTax = c.taxIncome * cycMult.tax * warIncomeMult * overTaxMult * recoveryTax;
+    const provTrade = c.tradeIncome * cycMult.trade * warIncomeMult * recoveryTrade;
 
     // Trade agreements are settled above; this country's net share is added here.
     const agreementGold = agGold[c.id] || 0;
@@ -236,17 +295,32 @@ export function processMonth(state) {
     c.treasury += totalIncome;
 
     // Expenses: army, fleet, administration, court, buildings upkeep, research and interest. Budget priorities shift each share.
-    const controlled = Object.values(state.provinces).filter(p => p.controller === c.id);
-    const armyUpkeep = state.armies.filter(a => a.country === c.id).reduce((n, a) => n + a.strength * 4 * ((GS_TEMPLATE_BY_ID[a.template] || {}).upkeepMult || 1), 0) * Math.max(0.5, 1 - (mods.goldUpkeepDown || 0)) * (mods.armyUpkeepMult ?? 1);
-    const fleetUpkeep = state.fleets.filter(f => f.country === c.id).reduce((n, f) => n + f.ships * 3 + f.transports * 2, 0);
-    const adminUpkeep = controlled.length * 1.8 * (1 + (mods.goldUpkeep || 0)) * (0.9 + (c.adminEfficiency || 50) / 500 + 0.1);
+    // Large field armies and fleets carry real logistics and equipment costs; overextension raises the cost of government.
+    const armyUpkeep = state.armies.filter(a => a.country === c.id).reduce((n, a) => {
+      const base = a.strength * 4 * ((GS_TEMPLATE_BY_ID[a.template] || {}).upkeepMult || 1);
+      const logistics = Math.max(0, a.strength - 18) * 0.9;
+      const equipment = a.strength * 0.03 * ((a.equipment ?? 70) / 100);
+      return n + base + logistics + equipment;
+    }, 0) * Math.max(0.5, 1 - (mods.goldUpkeepDown || 0)) * (mods.armyUpkeepMult ?? 1);
+    const fleetUpkeep = state.fleets.filter(f => f.country === c.id).reduce((n, f) => {
+      const fl = f.ships + f.transports * 0.6;
+      return n + f.ships * 3.2 + f.transports * 2 + Math.max(0, fl - 6) * 1.3;
+    }, 0);
+    const adminUpkeep = (controlled.length * 1.8 + over * 1.4 + Math.max(0, over - 6) * 0.8 + occupiedByMe.length * 1.2) * (1 + (mods.goldUpkeep || 0)) * (0.9 + (c.adminEfficiency || 50) / 500 + 0.1);
     const courtUpkeep = controlled.length ? (6 + (1 + (mods.goldUpkeep || 0))) * (mods.courtUpkeepMult ?? 1) : 0;
     let buildingUpkeep = 0;
     for (const p of controlled) for (const lv of Object.values(p.buildings || {})) buildingUpkeep += (lv || 0) * 0.35;
     buildingUpkeep *= Math.max(0.5, 1 + (mods.goldUpkeep || 0) * 0.5) * (mods.worksUpkeepMult ?? 1);
     const researchCost = c.research ? (GS_TECH_BY_ID[c.research.id]?.cost || 100) * 0.012 : 0;
     const interest = c.treasury < 0 ? Math.min(80, Math.abs(c.treasury) * 0.012 * Math.max(0.25, 1 - Math.min(0.6, mods.interestDown || 0))) : 0;
-    const expenses = { army: armyUpkeep, fleet: fleetUpkeep, admin: adminUpkeep, court: courtUpkeep, buildings: buildingUpkeep, research: researchCost, interest };
+    let treatyUpkeep = 0;
+    for (const tr of state.diplomacy?.treaties || []) {
+      if (tr.a !== c.id && tr.b !== c.id) continue;
+      if (tr.type === 'infrastructure_pact') treatyUpkeep += 1.2;
+      else if (tr.type === 'trade_company') treatyUpkeep += 1.6;
+      else if (tr.type === 'strategic_partnership') treatyUpkeep += 0.6;
+    }
+    const expenses = { army: armyUpkeep, fleet: fleetUpkeep, admin: adminUpkeep, court: courtUpkeep, buildings: buildingUpkeep, research: researchCost, interest, treaties: treatyUpkeep };
     let totalExpenses = 0;
     for (const v of Object.values(expenses)) totalExpenses += v;
     c.treasury -= totalExpenses;
@@ -261,12 +335,12 @@ export function processMonth(state) {
       c.research = null;
       c.focus = null;
       if (c.estates) { for (const k of ['nobility', 'merchants', 'guilds']) if (c.estates[k]) c.estates[k].loyalty = clampNum(c.estates[k].loyalty - 8, 0, 100); }
-      addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} defaulted on its debts; the crown's credit is ruined.`, importance: 3 });
-      if (state.playerId === c.id) notify(state, c.id, 'warn', 'The treasury defaulted: debts were written off at a heavy cost.');
+      addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} defaulted on its debts; the crown's credit is ruined.`, importance: 3, key: 'history.debtDefault', vars: { country: c.name } });
+      if (state.playerId === c.id) notify(state, c.id, 'warn', 'The treasury defaulted: debts were written off at a heavy cost.', { key: 'notify.debtDefault' });
       c.debt = 0; c.debtWarned = false;
     } else if (c.treasury < 0) {
       c.debt = Math.max(0, -c.treasury);
-      if (c.debt > 400) { c.stability = clampNum(c.stability - 0.4, 0, 100); if (state.playerId === c.id && !c.debtWarned) { notify(state, c.id, 'warn', 'The treasury is in debt. Reduce spending or raise income.'); c.debtWarned = true; } }
+      if (c.debt > 400) { c.stability = clampNum(c.stability - 0.4, 0, 100); if (state.playerId === c.id && !c.debtWarned) { notify(state, c.id, 'warn', 'The treasury is in debt. Reduce spending or raise income.', { key: 'notify.debtWarn' }); c.debtWarned = true; } }
     } else { c.debt = 0; c.debtWarned = false; }
 
     // Monthly manpower: war exhaustion slows recovery.
@@ -277,7 +351,7 @@ export function processMonth(state) {
     c.income = totalIncome;
     c.expense = totalExpenses;
     c.taxIncome = 0; c.tradeIncome = 0; c.agreementGold = 0;
-    c.economy.lastMonth = { month: dateKey(state.date), tax: provTax, trade: provTrade, agreements: agreementGold, totalIncome, expenses, totalExpenses, balance: totalIncome - totalExpenses, cycle: c.cycle?.phase || 'Stable', cycleTaxMult: cycMult.tax * warIncomeMult, cycleTradeMult: cycMult.trade * warIncomeMult, warIncomeMult };
+    c.economy.lastMonth = { month: dateKey(state.date), tax: provTax, trade: provTrade, agreements: agreementGold, totalIncome, expenses, totalExpenses, balance: totalIncome - totalExpenses, cycle: c.cycle?.phase || 'Stable', cycleTaxMult: cycMult.tax * warIncomeMult, cycleTradeMult: cycMult.trade * warIncomeMult, warIncomeMult, overextension, recovery: recovering, shortages: shortageList.slice(), overTaxMult };
     c.economy.history.push(c.economy.lastMonth);
     if (c.economy.history.length > 120) c.economy.history.shift();
     updateEconomicCycle(state, c, cycleOutput);
@@ -294,9 +368,10 @@ export function processPopulationMonth(state) {
     const mods = owner ? effectiveModifiers(state, p.owner) : {};
     const out = provinceOutput(state, p);
     // Society values drift toward what the local economy and institutions can support.
-    const lsTarget = clampNum(30 + out.economy * 8 + p.urbanShare * 18 + (p.buildings.market || 0) * 4 + (p.buildings.school || 0) * 3 + (p.buildings.granary || 0) * 3 + ((owner?.stability || 55) - 50) * 0.25 - (p.devastation || 0) * 0.15 + (p.climate === 'Mediterranean' ? 3 : p.climate === 'Subarctic' ? -4 : 0), 10, 95);
+    const hub = provinceTradeHubLevel(p);
+    const lsTarget = clampNum(30 + out.economy * 8 + p.urbanShare * 18 + (p.buildings.market || 0) * 4 + (p.buildings.exchange || 0) * 5 + (p.buildings.school || 0) * 3 + (p.buildings.granary || 0) * 3 + hub * 2.5 + ((owner?.stability || 55) - 50) * 0.25 - (p.devastation || 0) * 0.15 + (p.climate === 'Mediterranean' ? 3 : p.climate === 'Subarctic' ? -4 : 0), 10, 95);
     p.livingStandard = clampNum((p.livingStandard ?? 45) + (lsTarget - (p.livingStandard ?? 45)) * 0.04, 10, 95);
-    const unTarget = clampNum(0.05 + p.urbanShare * 0.12 - out.economy * 0.028 - (p.buildings.workshop || 0) * 0.025 - (p.buildings.market || 0) * 0.012 + (owner?.warExhaustion || 0) * 0.0006, 0.01, 0.4);
+    const unTarget = clampNum(0.05 + p.urbanShare * 0.12 - out.economy * 0.028 - (p.buildings.workshop || 0) * 0.025 - (p.buildings.market || 0) * 0.012 - hub * 0.008 - (p.buildings.exchange || 0) * 0.02 + (owner?.warExhaustion || 0) * 0.0006, 0.01, 0.4);
     p.unemployment = clampNum((p.unemployment ?? 0.06) + (unTarget - (p.unemployment ?? 0.06)) * 0.05, 0.01, 0.4);
     const litTarget = clampNum(0.06 + (p.buildings.school || 0) * 0.11 + (p.buildings.university || 0) * 0.22 + p.urbanShare * 0.22 + (p.livingStandard - 40) * 0.002 + (p.buildings.church || 0) * 0.02, 0.02, 0.85);
     p.literacy = clampNum((p.literacy ?? 0.12) + (litTarget - (p.literacy ?? 0.12)) * 0.02, 0.02, 0.85);
@@ -304,29 +379,35 @@ export function processPopulationMonth(state) {
     const climateBirth = p.climate === 'Subarctic' ? -0.00002 : p.climate === 'Mediterranean' ? 0.00003 : 0;
     const cycPhase = owner?.cycle?.phase;
     const cycleGrowth = cycPhase === 'Depression' ? -0.0006 : cycPhase === 'Recession' ? -0.00025 : cycPhase === 'Boom' ? 0.0001 : 0;
-    let rate = (p.controller !== p.owner ? -0.0012 : 0) + foodGood + climateBirth + cycleGrowth + (mods.popGrowth || 0) / 10 + (p.stability - 55) / 300000 + (p.livingStandard - 50) / 400000 + (out.weather === 'Drought' ? -0.0002 : 0) - Math.max(0, (p.unemployment || 0) - 0.12) * 0.002 * (cycPhase === 'Boom' ? 0.6 : 1);
+    let rate = (p.controller !== p.owner ? -0.0012 : 0) + foodGood + climateBirth + cycleGrowth + (mods.popGrowth || 0) / 10 + hub * 0.00002 - (owner?.foodShortage ? 0.0003 : 0) + (p.stability - 55) / 300000 + (p.livingStandard - 50) / 400000 + (out.weather === 'Drought' ? -0.0002 : 0) - Math.max(0, (p.unemployment || 0) - 0.12) * 0.002 * (cycPhase === 'Boom' ? 0.6 : 1);
     rate = clampNum(rate, -0.003, 0.0018);
     p.population = Math.max(800, Math.round(p.population * (1 + rate)));
     // Urbanisation grows with trade, markets and schools.
-    const urbanTarget = clampNum(0.12 + (p.buildings.market || 0) * 0.035 + (p.buildings.school || 0) * 0.015 + (p.buildings.port || 0) * 0.02 + (p.buildings.workshop || 0) * 0.012 + (p.terrain === 'coast' ? 0.04 : 0), 0.08, 0.48);
+    const urbanTarget = clampNum(0.12 + (p.buildings.market || 0) * 0.035 + (p.buildings.exchange || 0) * 0.035 + (p.buildings.school || 0) * 0.015 + (p.buildings.port || 0) * 0.02 + (p.buildings.workshop || 0) * 0.012 + hub * 0.01 + (p.terrain === 'coast' ? 0.04 : 0), 0.08, 0.5);
     p.urbanShare += (urbanTarget - p.urbanShare) * 0.02;
     p.ruralShare = 1 - p.urbanShare;
-    // Migration: people move to neighbouring provinces of the same realm with a better living standard and work.
+    // Migration: people move to neighbouring provinces of the same realm with better work, trade hubs and living standards.
+    p.migrationNet = (p.migrationNet || 0) * 0.9;
     if (state.dayCount % 30 === 0 && p.controller === p.owner) {
       const geo = state.world.provinces[p.index];
       if (!geo) continue;
-      let dest = null;
+      const score = (x) => x.livingStandard + provinceTradeHubLevel(x) * 4 + x.economy * 8 - (x.unemployment || 0) * 100 + (x.stability - 55) * 0.1;
+      const here = score(p);
+      let dest = null, best = here + 4;
       for (const nb of geo.neighbors) {
         const q = state.world.provinces[nb];
         const cand = state.provinces[q.id];
         if (!cand || cand.owner !== p.owner || cand.controller !== p.owner) continue;
-        const betterLife = cand.livingStandard > p.livingStandard + 6 && cand.unemployment < p.unemployment;
-        const olderMigration = cand.stability > p.stability + 12 && cand.economy > p.economy + 0.35 && cand.population < p.population * 2;
-        if ((betterLife || olderMigration) && cand.population < p.population * 2.2) { dest = cand; break; }
+        if (cand.population > p.population * 2.4) continue;
+        const sc = score(cand);
+        if (sc > best) { best = sc; dest = cand; }
       }
       if (dest) {
-        const move = Math.round(p.population * 0.0008 + 12);
-        p.population -= move; dest.population += move;
+        const move = Math.min(Math.round(p.population * 0.0025), Math.round(p.population * 0.0005 + (best - here) * 3));
+        if (move > 0) {
+          p.population -= move; dest.population += move;
+          p.migrationNet = (p.migrationNet || 0) - move; dest.migrationNet = (dest.migrationNet || 0) + move;
+        }
       }
     }
   }
@@ -350,6 +431,90 @@ export function processConstruction(state) {
       }
     }
   }
+  processProjects(state);
+}
+
+// ------------------------------------------------------------------ national projects
+export function projectCost(state, c, def) {
+  const lv = Math.min(def.maxLevel || 5, Math.floor(Number(c.projects?.[def.id]) || 0));
+  const overProvs = Math.max(0, countryProvinces(state, c.id).length - 12);
+  const factor = Math.pow(def.costGrowth || 1.65, lv) * (1 + overProvs * 0.025);
+  const cost = {};
+  for (const [k, v] of Object.entries(def.cost || {})) {
+    const raw = v * factor;
+    cost[k] = k === 'gold' ? Math.round(raw / 10) * 10 : Math.max(1, Math.round(raw));
+  }
+  return cost;
+}
+export function projectDays(c, def) {
+  const lv = Math.min(def.maxLevel || 5, Math.floor(Number(c.projects?.[def.id]) || 0));
+  return Math.round((def.days || 160) * (1 + lv * 0.12));
+}
+export function projectLevel(c, projectId) { return Math.max(0, Math.floor(Number(c.projects?.[projectId]) || 0)); }
+export function applyProjectBoost(p, boost = {}) {
+  if (!p || !boost) return;
+  if (boost.infrastructure) p.infrastructure = Math.min(6, p.infrastructure + boost.infrastructure);
+  if (boost.agriculture) p.agriculture = Math.min(3.5, p.agriculture + boost.agriculture);
+  if (boost.economy) p.economy = Math.min(2.8, p.economy + boost.economy);
+  if (boost.development) p.development = Math.min(10, p.development + boost.development);
+  if (boost.fortification) p.fortification = (p.fortification || 0) + boost.fortification;
+  for (const k of ['navalCap', 'tradeMult', 'foodMult', 'researchMult', 'adminMult', 'taxMult']) {
+    if (typeof boost.localMods?.[k] === 'number') { p.localMods = p.localMods || {}; p.localMods[k] = (p.localMods[k] || 0) + boost.localMods[k]; }
+  }
+}
+export function startNationalProject(state, country, projectId, silent = false) {
+  const c = country;
+  const def = GS_PROJECT_BY_ID[projectId];
+  if (!c || !def) return { ok: false, reason: 'Unknown national project.' };
+  if (c.activeProject) return { ok: false, reason: 'Another national project is already under construction.' };
+  const lv = projectLevel(c, projectId);
+  if (lv >= (def.maxLevel || 5)) return { ok: false, reason: 'This project is already complete.' };
+  const cost = projectCost(state, c, def);
+  if (!canPayCost(c, cost)) return { ok: false, reason: 'Not enough gold or materials for this project.' };
+  payCost(state, c, cost);
+  const days = projectDays(c, def);
+  c.projects = c.projects || {};
+  c.activeProject = { id: def.id, level: lv + 1, progress: 0, days, cost, startedDay: state.dayCount };
+  addHistory(state, { type: 'construction', countryId: c.id, text: `${c.name} began the ${def.name} (level ${lv + 1}).`, importance: 2, key: 'history.projectStart', vars: { country: c.name, project: def.name, level: lv + 1 } });
+  if (!silent && state.playerId === c.id) notify(state, c.id, 'info', `National project started: ${def.name}.`, { key: 'notify.projectStart', vars: { project: def.name } });
+  return { ok: true, project: c.activeProject, cost, days };
+}
+export function processProjects(state) {
+  for (const c of Object.values(state.countries)) {
+    const ap = c.activeProject;
+    if (!ap) continue;
+    const def = GS_PROJECT_BY_ID[ap.id];
+    if (!def) { c.activeProject = null; continue; }
+    const owned = countryProvinces(state, c.id).filter(p => p.controller === c.id);
+    if (!owned.length) { c.activeProject = null; continue; }
+    const mods = effectiveModifiers(state, c.id);
+    ap.progress += 1 + Math.max(0, mods.buildSpeed || 0) * 0.6;
+    if (ap.progress < ap.days) continue;
+    c.projects = c.projects || {};
+    const lv = Math.min(def.maxLevel || 5, (c.projects[ap.id] || 0) + 1);
+    c.projects[ap.id] = lv;
+    for (const p of owned) applyProjectBoost(p, def.provinceBoost);
+    const home = owned.find(p => p.id === c.capital) || owned[0];
+    c.lastGreatWorkDay = state.dayCount;
+    c.lastGreatWorkProvince = home ? home.id : null;
+    c.lastGreatWorkProject = def.id;
+    c.activeProject = null;
+    addHistory(state, { type: 'construction', countryId: c.id, text: `${def.name} (level ${lv}) was completed in ${c.name}.`, importance: 3, key: 'history.projectDone', vars: { country: c.name, project: def.name, level: lv } });
+    if (home) addProvinceHistory(state, home, 'project', `${def.name} was completed and the region around ${home.name} prospered.`, { key: 'province.projectDone', vars: { project: def.name, province: home.name } });
+    if (state.playerId === c.id) notify(state, c.id, 'good', `National project completed: ${def.name}.`, { key: 'notify.projectDone', vars: { project: def.name } });
+    for (const p of owned) syncProvinceLandmarks(state, p);
+  }
+}
+export function syncProvinceLandmarks(state, p) {
+  const old = new Set(Array.isArray(p.landmarks) ? p.landmarks : []);
+  const now = provinceLandmarks(p);
+  for (const lm of now) {
+    if (old.has(lm)) continue;
+    const name = GS_LANDMARKS[lm]?.name || lm;
+    addProvinceHistory(state, p, 'landmark', `${name} was established in ${p.name}.`, { key: 'province.landmark', vars: { landmark: name, province: p.name } });
+  }
+  p.landmarks = now;
+  return now;
 }
 
 export function finishBuilding(state, country, proj) {
@@ -360,9 +525,10 @@ export function finishBuilding(state, country, proj) {
   p.buildings[proj.type] = (p.buildings[proj.type] || 0) + 1;
   applyBuildingEffects(state, p, def);
   if (proj.type === 'port') p.port = true;
-  addHistory(state, { type: 'construction', countryId: country.id, text: `${def.name} completed in ${p.name}.`, importance: 1 });
-  addProvinceHistory(state, p, 'building', `${def.name} completed in ${p.name}.`);
-  if (state.playerId === country.id) notify(state, country.id, 'good', `${def.name} completed in ${p.name}.`);
+  addHistory(state, { type: 'construction', countryId: country.id, text: `${def.name} completed in ${p.name}.`, importance: 1, key: 'history.buildingDone', vars: { building: def.name, province: p.name } });
+  addProvinceHistory(state, p, 'building', `${def.name} completed in ${p.name}.`, { key: 'province.buildingDone', vars: { building: def.name, province: p.name } });
+  syncProvinceLandmarks(state, p);
+  if (state.playerId === country.id) notify(state, country.id, 'good', `${def.name} completed in ${p.name}.`, { key: 'notify.buildingDone', vars: { building: def.name, province: p.name } });
 }
 export function applyBuildingEffects(state, p, def) {
   const e = def.effects || {};
@@ -399,8 +565,9 @@ export function developProvince(state, country, province) {
   payCost(state, country, cost);
   p.development = Math.min(10, p.development + 1);
   p.economy = Math.min(2.8, p.economy + 0.08); p.agriculture = Math.min(3.5, p.agriculture + 0.05); p.infrastructure = Math.min(6, p.infrastructure + 0.04); p.strategicValue += 0.2;
-  addHistory(state, { type: 'development', countryId: country.id, text: `Development expanded in ${p.name}.`, importance: 1 });
-  addProvinceHistory(state, p, 'development', `Development expanded to level ${p.development} in ${p.name}.`);
+  syncProvinceLandmarks(state, p);
+  addHistory(state, { type: 'development', countryId: country.id, text: `Development expanded in ${p.name}.`, importance: 1, key: 'history.developed', vars: { province: p.name } });
+  addProvinceHistory(state, p, 'development', `Development expanded to level ${p.development} in ${p.name}.`, { key: 'province.developed', vars: { province: p.name, level: p.development } });
   return { ok: true, development: p.development, cost };
 }
 

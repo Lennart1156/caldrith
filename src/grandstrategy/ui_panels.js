@@ -3,22 +3,24 @@ import { t } from '../i18n.js';
 import { GS_COUNTRIES } from './data_countries.js';
 import {
   GS_TECHS, GS_TECH_BY_ID, GS_LAWS, GS_LAW_BY_ID, GS_GOVERNMENTS, GS_ESTATES, GS_ESTATE_KEYS, GS_FOCUSES, GS_FOCUS_BY_ID,
-  GS_DECISIONS, GS_DECISION_BY_ID, GS_TRAITS, GS_ADVISOR_ROLES, GS_EVENTS, GS_EVENT_BY_ID, GS_DOCTRINES, GS_DOCTRINE_KEYS,
+  GS_DECISIONS, GS_DECISION_BY_ID, GS_TRAITS, GS_ADVISOR_ROLES, GS_EVENTS, GS_EVENT_BY_ID, GS_CHAIN_EVENT_BY_ID, GS_DOCTRINES, GS_DOCTRINE_KEYS,
   GS_AI_DIFFICULTIES, GS_AI_DIFFICULTY_IDS,
 } from './data_politics.js';
 import {
   GS_RESOURCES, GS_RESOURCE_IDS, GS_RESOURCE_BY_ID, GS_BUILDINGS, GS_BUILDING_BY_ID, GS_TEMPLATES, GS_TEMPLATE_BY_ID,
   GS_TERRAINS, GS_SCENARIOS, GS_SCENARIO_BY_ID, GS_MAP_MODES, GS_VICTORIES, GS_HELP_TOPICS, GS_CULTURES, GS_RELIGIONS, GS_POLICIES,
-  GS_COUNTRY_DIFFICULTY, GS_ACHIEVEMENTS,
+  GS_COUNTRY_DIFFICULTY, GS_ACHIEVEMENTS, GS_PROJECTS, GS_PROJECT_BY_ID, GS_PROVINCE_ROLES, GS_TRADE_HUB_TIERS, GS_TRADE_HUB_DESCS, GS_LANDMARKS,
 } from './data_world.js';
 import {
   countryProvinces, controlledProvinces, getRelation, pairKey, getTreaty, hasTreaty, areAtWar, effectiveModifiers, provinceOutput,
   provinceWeather, provinceClimate, seasonOf, formatDate, dateKey, eraOf, getRankings, countryScore, mapSnapshotAt, provinceWorkforce,
+  entryText, provinceSpecialization, provinceTradeHubLevel, provinceIntegration, provinceLandmarks,
 } from './state.js';
-import { marketPrice, buildingCostFor, canPayCost, getBudget, BUDGET_AREAS, BUDGET_LEVEL_NAMES } from './economy.js';
+import { marketPrice, buildingCostFor, canPayCost, getBudget, BUDGET_AREAS, BUDGET_LEVEL_NAMES, projectCost, projectDays, projectLevel } from './economy.js';
+import { getEventDef, getEventVars } from './politics.js';
 import { objectiveProgress, objectivesSummary } from './objectives.js';
 import { templateCost, findGeneral, armySummary, provinceDefenseValue } from './military.js';
-import { TREATY_NAMES, diplomaticStatus, evaluateTreaty, evaluatePeace, overlordOf, vassalsOf, validatePeaceTerms, warScoreMarginFor, areRivals, getRivals, getMemories, worldTension, getReputation, provinceSalePrice, getFavor, favorsOf, aiThreatAssessment } from './diplomacy.js';
+import { TREATY_NAMES, diplomaticStatus, evaluateTreaty, evaluatePeace, overlordOf, vassalsOf, validatePeaceTerms, warScoreMarginFor, areRivals, getRivals, getMemories, worldTension, getReputation, provinceSalePrice, getFavor, favorsOf, aiThreatAssessment, activeLoansFor, loanRate, maxLoanAmount, provinceSwapValue, aggressionScore } from './diplomacy.js';
 import { countryDossier, countryCardInfo } from './dossier.js';
 import { aiExplain } from './ai.js';
 import { listLoadedMods } from './modding.js';
@@ -117,6 +119,7 @@ function effectText(effects, withMods = true) {
     parts.push(`${v > 0 ? '+' : ''}${isPct ? Math.round(v * 100) + '%' : v} ${label}`);
   }
   if (withMods && effects.mods) for (const [k, v] of Object.entries(effects.mods)) parts.push(`${v > 0 ? '+' : ''}${Math.abs(v) < 5 ? Math.round(v * 100) + '%' : v} ${t(EFFECT_LABELS[k] || k)}`);
+  if (withMods && effects.localMods) for (const [k, v] of Object.entries(effects.localMods)) parts.push(`${v > 0 ? '+' : ''}${Math.abs(v) < 5 ? Math.round(v * 100) + '%' : v} ${t(EFFECT_LABELS[k] || k)}`);
   if (withMods && effects.one) for (const [k, v] of Object.entries(effects.one)) parts.push(`+${v} ${t(COST_LABELS[k] || k)}`);
   if (effects.estate) for (const [k, v] of Object.entries(effects.estate)) parts.push(`${v > 0 ? '+' : ''}${v} ${t(GS_ESTATES[k]?.name || k)}`);
   return parts.join(' · ');
@@ -124,7 +127,9 @@ function effectText(effects, withMods = true) {
 function costText(cost) { return Object.entries(cost || {}).map(([k, v]) => `${v} ${t(COST_LABELS[k] || k)}`).join(', ') || t('None'); }
 function modifierLabel(m) {
   const id = String(m?.label || m?.id || '');
-  if (id.startsWith('event_')) { const e = GS_EVENT_BY_ID[id.slice(6)]; if (e) return e.title; }
+  if (id.startsWith('event_')) { const raw = id.slice(6).replace(/_temp$/, ''); const e = getEventDef(raw) || GS_EVENT_BY_ID[raw] || GS_CHAIN_EVENT_BY_ID[raw]; if (e) return e.title; }
+  if (id.startsWith('conference_')) return t('International conference') + ' (' + t(id.endsWith('_trade') ? 'Trade' : 'Peace') + ')';
+  if (id === 'Recent Succession') return t('Recent Succession');
   if (id.startsWith('decision_')) { const d = GS_DECISION_BY_ID[id.slice(9)]; if (d) return d.name; }
   if (id.startsWith('focus_')) { const f = GS_FOCUS_BY_ID[id.slice(6)]; if (f) return f.name; }
   if (id.startsWith('succession_')) return 'Recent Succession';
@@ -207,6 +212,9 @@ export function renderProvincePanel(ctx) {
   const me = meOf(ctx); const own = me && p.owner === me.id && p.controller === me.id;
   const queue = (me?.construction || []).filter(x => x.provinceId === p.id);
   const b = p.buildings || {};
+  const roleId = provinceSpecialization(p); const role = GS_PROVINCE_ROLES[roleId] || {};
+  const hub = provinceTradeHubLevel(p); const integ = provinceIntegration(s, p);
+  const landmarks = provinceLandmarks(p); const mig = p.migrationNet || 0;
   const hereArmies = s.armies.filter(a => a.province === p.id && a.strength > 0.1);
   const hereFleets = s.fleets.filter(f => f.province === p.id);
   const buildList = GS_BUILDINGS.map(def => {
@@ -249,6 +257,17 @@ export function renderProvincePanel(ctx) {
       <div><span class="muted">${t('Devastation')}</span><b>${fmt(p.devastation || 0)}%</b></div>
       <div><span class="muted">${t('Garrison defence')}</span><b>${fmt(provinceDefenseValue(s, p), 1)}</b></div>
     </div>
+    <div class="gs-sec-title">${t('Regional profile')}</div>
+    <div class="gs-card">
+      <div class="gs-row"><b>${gsi('seal')} ${esc(t(role.name || ''))}</b><span class="chip gold">${esc(t(GS_TRADE_HUB_TIERS[hub] || ''))} · ${t('Trade hub')} ${hub + 1}/5</span></div>
+      <div class="small muted">${esc(t(role.desc || ''))}</div>
+      <div class="small muted">${esc(t(GS_TRADE_HUB_DESCS[hub] || ''))}</div>
+      <div class="gs-grid2" style="margin-top:5px">
+        <div><span class="muted">${t('Regional integration')}</span><b>+${Math.round(integ * 100)}% ${t('economy and trade')}</b></div>
+        <div><span class="muted">${t('Net migration')}</span><b class="${mig >= 0 ? 'good' : 'bad'}">${mig > 0 ? '+' : ''}${fmt(mig)}</b></div>
+      </div>
+      ${landmarks.length ? `<div class="chips" style="margin-top:5px">${landmarks.map(id => `<span class="chip gold" title="${esc(t(GS_LANDMARKS[id]?.desc || ''))}">${gsi('laurel')} ${esc(t(GS_LANDMARKS[id]?.name || id))}</span>`).join('')}</div>` : ''}
+    </div>
     <div class="gs-note small">${gsi('compass')} <span><b>${t('Geography')}:</b> ${terrain.desc ? esc(t(terrain.desc)) + ' ' : ''}${t('Construction cost')} ×${fmt(terrain.build ?? 1, 1)} · ${t('Defence')} ×${fmt(terrain.defense ?? 1, 1)} · ${t('Supply')} ×${fmt(terrain.supply ?? 1, 1)}${geo?.coastal ? ' · ' + t('Coastal province') : ''}</span></div>
     <div class="gs-sec-title">${t('Neighbouring provinces')}</div>
     <div class="chips">${(geo?.neighbors || []).map(i => { const q = s.world.provinces[i]; return `<button class="chip" data-gs-act="select-province" data-id="${q.id}">${esc(t(s.provinces[q.id]?.name || q.name))}</button>`; }).join('')}</div>
@@ -259,7 +278,7 @@ export function renderProvincePanel(ctx) {
     ${me && ctx.ui.selArmy && own && hereArmies.every(a => a.country !== me.id || a.id !== ctx.ui.selArmy) ? `<div class="gs-actions">${cmdBtn(t('Move selected army here'), { type: 'moveArmy', armyId: ctx.ui.selArmy, provinceId: p.id }, 'primary')}</div>` : ''}
     ${me && ctx.ui.selArmy && !own ? `<div class="gs-actions">${cmdBtn(t('Move selected army here'), { type: 'moveArmy', armyId: ctx.ui.selArmy, provinceId: p.id }, 'primary')}</div>` : ''}
     <div class="gs-sec-title">${t('Province history')}</div>
-    ${(p.history && p.history.length) ? `<div class="hist-list">${p.history.slice(-8).reverse().map(h => `<div class="hist-row"><span class="hist-date">${esc(h.date)}</span><span class="chip tiny-chip">${esc(t(h.type))}</span><span>${esc(t(h.text))}</span></div>`).join('')}</div>` : `<div class="muted small">${t('No local history recorded yet.')}</div>`}
+    ${(p.history && p.history.length) ? `<div class="hist-list">${p.history.slice(-8).reverse().map(h => `<div class="hist-row"><span class="hist-date">${esc(h.date)}</span><span class="chip tiny-chip">${esc(t(h.type))}</span><span>${esc(entryText(h))}</span></div>`).join('')}</div>` : `<div class="muted small">${t('No local history recorded yet.')}</div>`}
     <div class="gs-sec-title">${t('Buildings')} <span class="muted">${own ? t('Manage construction') : t('Owned provinces only')}</span></div>
     ${own ? `<div class="gs-actions">${cmdBtn(t('Develop province'), { type: 'developProvince', provinceId: p.id }, 'primary', t('Raise development, economy, agriculture and infrastructure.'))}</div>` : ''}
     ${queue.length ? `<div class="muted small">${t('Construction queue')}: ${queue.map(q => `${esc(t(GS_BUILDING_BY_ID[q.type]?.name || q.type))} ${Math.round(q.progress)}/${q.days}`).join(' · ')}</div>` : ''}
@@ -282,7 +301,7 @@ function renderOverview(ctx) {
   const focus = c.focus ? GS_FOCUS_BY_ID[c.focus.id] : null;
   const techBranchCount = new Set(Object.keys(c.techs || {}).map(id => GS_TECH_BY_ID[id]?.branch).filter(Boolean)).size;
   const rank = getRankings(s).findIndex(r => r.id === c.id) + 1;
-  const relLabel = { war: 'At war', alliance: 'Alliance', vassal: 'Vassal', overlord: 'Overlord', access: 'Military access', marriage: 'Royal marriage', guarantee: 'Guarantee', trade: 'Trade agreement', truce: 'Non-aggression pact', peace: 'Peace', self: 'Self' };
+  const relLabel = { war: 'At war', alliance: 'Alliance', vassal: 'Vassal', overlord: 'Overlord', access: 'Military access', marriage: 'Royal marriage', guarantee: 'Guarantee', trade: 'Trade agreement', truce: 'Non-aggression pact', peace: 'Peace', self: 'Self', partnership: 'Strategic partnership', company: 'Joint trading company', infrastructure_pact: 'Joint infrastructure pact', federation: 'Federation', defensive_pact: 'Defensive pact' };
   return `<div class="panel-pad overview-panel">
     <div class="ov-hero" style="--c:${c.color}">
       <div class="ov-portrait-frame">${portrait(c)}</div>
@@ -447,7 +466,8 @@ function renderFocus(ctx) {
 function renderEconomy(ctx) {
   const s = ctx.state; const c = meOf(ctx); if (!c) return '';
   const lm = c.economy.lastMonth;
-  const expRows = lm ? Object.entries(lm.expenses).map(([k, v]) => `<tr><td>${esc(t({ army: 'Army upkeep', fleet: 'Fleet upkeep', admin: 'Administration', court: 'Court', buildings: 'Buildings', research: 'Research', interest: 'Interest' }[k] || k))}</td><td>${fmt(v, 1)}</td></tr>`).join('') : '';
+  const expRows = lm ? Object.entries(lm.expenses).map(([k, v]) => `<tr><td>${esc(t({ army: 'Army upkeep', fleet: 'Fleet upkeep', admin: 'Administration', court: 'Court', buildings: 'Buildings', research: 'Research', interest: 'Interest', treaties: 'Treaty upkeep' }[k] || k))}</td><td>${fmt(v, 1)}</td></tr>`).join('') : '';
+  const active = c.activeProject; const activeDef = active ? GS_PROJECT_BY_ID[active.id] : null;
   const budget = getBudget(c); const cyc = c.cycle || { phase: 'Stable', momentum: 0, outputIndex: 100, history: [] };
   return `<div class="panel-pad">
     <h3>${t('Economy')}</h3>
@@ -456,7 +476,11 @@ function renderEconomy(ctx) {
       <div><span class="muted">${t('Debt')}</span><b>${fmt(c.debt || 0, 1)} ${t('Gold')}</b></div>
       <div><span class="muted">${t('Monthly income')}</span><b>${lm ? fmt(lm.totalIncome, 1) : '—'}</b></div>
       <div><span class="muted">${t('Monthly expenses')}</span><b>${lm ? fmt(lm.totalExpenses, 1) : '—'}</b></div>
+      <div><span class="muted">${t('Overextension')}</span><b class="${(c.overextension || 0) > 35 ? 'bad' : ''}">${fmt(c.overextension || 0, 0)}%</b></div>
+      <div><span class="muted">${t('Administrative burden')}</span><b>${(c.overextension || 0) > 0 ? t('Higher costs and unrest') : t('Balanced')}</b></div>
     </div>
+    ${(c.overextension || 0) > 0 ? `<div class="gs-note warn">${t('Overextension: provinces beyond the twelfth raise administrative costs, lower tax income and add unrest. Large conquests need care.')}</div>` : ''}
+    ${lm?.recovery ? `<div class="gs-note good">${t('Reconstruction: peace after war brings a temporary recovery bonus to tax and trade income while devastation heals.')}</div>` : ''}
     ${lm ? `<div class="gs-card"><div class="gs-row"><b>${t('Monthly financial summary')}</b><span class="${lm.balance >= 0 ? 'good' : 'bad'}">${lm.balance >= 0 ? '+' : ''}${fmt(lm.balance, 1)} ${t('Gold')}</span></div>
       <table class="gs-tbl"><tbody>
         <tr><td>${t('Provincial taxes')}</td><td>${fmt(lm.tax, 1)}</td></tr>
@@ -474,6 +498,16 @@ function renderEconomy(ctx) {
     <div class="gs-sec-title">${t('Budget priorities')}</div>
     <div class="gs-note small">${t('Higher spending in one area costs more and competes with the others. Choose what the realm needs most now.')}</div>
     ${BUDGET_AREAS.map(area => `<div class="gs-row-card"><div><b>${esc(t(BUDGET_AREA_LABELS[area]))}</b><div class="small muted">${esc(t(BUDGET_AREA_DESC[area]))}</div></div><span class="nowrap">${BUDGET_LEVEL_NAMES.map((nm, i) => cmdBtn(t(nm), { type: 'setBudgetPriority', area, level: i }, 'tiny' + (budget[area] === i ? ' primary on' : ''))).join(' ')}</span></div>`).join('')}
+    <div class="gs-sec-title">${t('National projects')} <span class="muted">${t('Long-term public works paid from the treasury')}</span></div>
+    <div class="gs-note small">${t('Each project has up to five levels with lasting nationwide effects and a regional boost where it is built. Costs rise with every level. Only one project can run at a time.')}</div>
+    ${active && activeDef ? `<div class="gs-card"><div class="gs-row"><b>${gsi('hammer')} ${esc(t(activeDef.name))} · ${t('Level')} ${active.level}/${activeDef.maxLevel}</b><span>${Math.round(active.progress)} / ${active.days} ${t('days')}</span></div>${bar(active.progress, active.days)}<div class="small muted">${esc(t(activeDef.desc))}</div></div>` : ''}
+    ${GS_PROJECTS.map(def => { const lv = projectLevel(c, def.id); const max = def.maxLevel || 5; const cost = projectCost(s, c, def); const days = projectDays(c, def); const afford = canPayCost(c, cost); const canStart = !active && lv < max && afford;
+      return `<div class="gs-row-card"><div><b>${esc(t(def.name))}</b> <span class="muted">${lv}/${max}</span><div class="small muted">${esc(t(def.desc))}</div><div class="small">${esc(effectText({ mods: def.mods }))} ${t('per level')} · ${t('Next level')}: ${esc(costText(cost))} · ${days} ${t('days')}</div></div><div>${lv >= max ? `<span class="chip gold">${t('Complete')}</span>` : active ? (active.id === def.id ? `<span class="chip">${t('Under construction')}</span>` : '') : cmdBtn(t('Start project'), { type: 'startProject', projectId: def.id }, canStart ? 'primary' : 'off')}</div></div>`; }).join('')}
+    <div class="gs-sec-title">${t('Strategic supplies')}</div>
+    <table class="gs-tbl"><thead><tr><th>${t('Resource')}</th><th>${t('Production')}</th><th>${t('Demand')}</th><th>${t('Stock')}</th><th>${t('Import dependence')}</th></tr></thead><tbody>
+      ${['tools', 'iron', 'horses', 'cloth', 'salt', 'luxury'].map(r => { const bal = c.resourceBalance?.[r] || {}; const short = (c.shortages || []).includes(r); return `<tr><td>${esc(t(GS_RESOURCE_BY_ID[r]?.name || r))} ${short ? `<span class="chip bad">${t('Shortage')}</span>` : ''}</td><td>${fmt(bal.produced || 0, 1)}</td><td>${fmt(bal.consumed || 0, 1)}</td><td>${fmt(c.resources[r] || 0, 1)}</td><td>${bal.importDependence ?? 0}%</td></tr>`; }).join('')}
+    </tbody></table>
+    <div class="gs-note small">${t('Armies and towns consume strategic goods every month. Trade routes and market purchases cover a gap; without them shortages hurt stability, equipment and growth.')}</div>
     <div class="gs-sec-title">${t('Resources and market')}</div>
     <table class="gs-tbl"><thead><tr><th>${t('Resource')}</th><th>${t('Stock')}</th><th>${t('Price')}</th><th>${t('Market')}</th></tr></thead><tbody>
       ${GS_RESOURCE_IDS.map(r => `<tr><td>${esc(t(GS_RESOURCE_BY_ID[r]?.name || r))}</td><td>${fmt(c.resources[r], 1)}</td><td>${fmt(marketPrice(s, r), 2)} ${t('Gold')}</td>
@@ -524,6 +558,9 @@ function renderTrade(ctx) {
     </div>` : `<div class="gs-note">${t('You have no trade agreement with another realm yet. Sign one in Diplomacy first.')}</div>`}
     <div class="gs-sec-title">${t('Trade agreements and partners')}</div>
     ${partners.length ? partners.map(o => `<div class="gs-row-card"><span>${flag(o, 22)} ${esc(t(o.name))}</span><button class="gs-btn tiny" data-gs-act="trade-route-to" data-id="${o.id}">${t('Prepare route')}</button></div>`).join('') : `<div class="muted small">${t('None')}</div>`}
+    <div class="gs-sec-title">${t('Great trade centres')}</div>
+    ${(() => { const hubs = Object.values(s.provinces).filter(p => p.owner === c.id && p.controller === c.id).map(p => ({ p, lv: provinceTradeHubLevel(p), role: provinceSpecialization(p) })).sort((a, b) => b.lv - a.lv || b.p.population - a.p.population).slice(0, 5); return hubs.map(x => `<div class="gs-row-card"><div>${actBtn(esc(t(x.p.name)), 'select-province', { id: x.p.id }, 'tiny')} <span class="chip gold">${esc(t(GS_TRADE_HUB_TIERS[x.lv] || ''))}</span> <span class="small muted">${esc(t(GS_PROVINCE_ROLES[x.role]?.name || ''))} · ${fmt(x.p.population)} ${t('people')} · ${t('Trade income')} ${fmt(provinceOutput(s, x.p).trade, 2)}</span></div><span class="small muted">${t('Hub tier')} ${x.lv + 1}/5</span></div>`).join('') || `<div class="muted small">${t('None')}</div>`; })()}
+    <div class="gs-note small">${t('Markets, merchant exchanges, harbours and roads raise a province through five trade hub tiers. Hubs add trade, tax, jobs and migration, and attract local event chains.')}</div>
     <div class="gs-sec-title">${t('World market prices')}</div>
     <table class="gs-tbl"><tbody>${GS_RESOURCE_IDS.map(r => `<tr><td>${esc(t(GS_RESOURCE_BY_ID[r]?.name || r))}</td><td>${fmt(marketPrice(s, r), 2)} ${t('Gold')}</td><td>${fmt(c.resources[r], 1)}</td></tr>`).join('')}</tbody></table>
   </div>`;
@@ -560,6 +597,10 @@ function renderDiplomacy(ctx) {
   const warsWith = {};
   for (const w of wars) { const enemies = w.attackers.includes(c.id) ? w.defenders : w.attackers; for (const e of enemies) warsWith[e] = w; }
   const tension = worldTension(s); const rivals = getRivals(s, c.id);
+  const otherWars = s.wars.filter(w => !w.ended && !w.attackers.includes(c.id) && !w.defenders.includes(c.id));
+  const loans = activeLoansFor(s, c.id);
+  const coalitions = (s.diplomacy.coalitions || []).filter(k => k.active && (k.members.includes(c.id) || k.target === c.id));
+  const ownSellable = countryProvinces(s, c.id).filter(p => !p.capital && p.controller === c.id && countryProvinces(s, c.id).length > 1);
   return `<div class="panel-pad">
     <h3>${t('Diplomacy')}</h3>
     <div class="gs-card"><div class="gs-row"><b>${t('International tension')}</b><span>${fmt(tension, 1)} / 100</span></div>${bar(tension, 100, tension > 65 ? 'bad' : tension > 35 ? '' : 'good')}<div class="small muted">${t('Tension rises with wars, battles, rivalries and broken treaties. It makes AI realms more cautious about new wars.')}</div>${rivals.length ? `<div class="small">${t('Rivals')}: ${rivals.map(id => `<span class="chip">${esc(nameOf(ctx, id))}</span>`).join('')}</div>` : ''}</div>
@@ -568,8 +609,14 @@ function renderDiplomacy(ctx) {
     ${offers.map(o => {
       const from = s.countries[o.from];
       if (o.kind === 'treaty') return `<div class="gs-card offer"><div class="gs-row"><b>${esc(t(from?.name || o.from))}</b><span class="chip gold">${t('Treaty offer')}</span></div><div class="small">${t('Proposal')}: ${esc(t(TREATY_NAMES[o.type] || o.type))}</div><div class="gs-actions"><button class="gs-btn primary" data-gs-act="respond-offer" data-id="${o.id}" data-accept="1">${t('Accept')}</button><button class="gs-btn" data-gs-act="respond-offer" data-id="${o.id}" data-accept="0">${t('Decline')}</button></div></div>`;
-      return `<div class="gs-card offer"><div class="gs-row"><b>${esc(t(from?.name || o.from))}</b><span class="chip gold">${t('Peace offer')}</span></div><div class="small">${esc(peaceText(ctx, o.terms))}</div><div class="gs-actions"><button class="gs-btn primary" data-gs-act="respond-offer" data-id="${o.id}" data-accept="1">${t('Accept')}</button><button class="gs-btn" data-gs-act="respond-offer" data-id="${o.id}" data-accept="0">${t('Decline')}</button></div></div>`;
+      return `<div class="gs-card offer"><div class="gs-row"><b>${esc(t(from?.name || o.from))}</b><span class="chip gold">${o.counter ? t('Counter-offer') : (o.mediatedBy ? t('Mediated peace offer') : t('Peace offer'))}</span></div><div class="small">${esc(peaceText(ctx, o.terms))}${o.counter && o.originalTerms ? `<span class="muted"> · ${t('Your original offer was refused; this is the counter-offer.')}</span>` : ''}${o.mediatedBy ? `<span class="muted"> · ${t('Mediated by')} ${esc(nameOf(ctx, o.mediatedBy))}</span>` : ''}</div><div class="gs-actions"><button class="gs-btn primary" data-gs-act="respond-offer" data-id="${o.id}" data-accept="1">${t('Accept')}</button><button class="gs-btn" data-gs-act="respond-offer" data-id="${o.id}" data-accept="0">${t('Decline')}</button></div></div>`;
     }).join('')}
+    <div class="gs-sec-title">${t('Loans, coalitions and conferences')}</div>
+    ${loans.length ? loans.map(l => { const other = l.lender === c.id ? l.borrower : l.lender; return `<div class="gs-row-card"><div><b>${l.lender === c.id ? t('Lent to') : t('Borrowed from')} ${esc(nameOf(ctx, other))}</b> — ${fmt(l.balance, 1)} ${t('Gold')} · ${fmt((l.rate || 0) * 100, 1)}% ${t('interest')} · ${l.monthsLeft} ${t('months left')}${l.missed ? ` · <span class="bad">${t('Missed payments')}: ${l.missed}</span>` : ''}</div>${l.borrower === c.id ? cmdBtn(t('Repay loan'), { type: 'repayLoan', loanId: l.id }, 'tiny') : ''}</div>`; }).join('') : `<div class="muted small">${t('No active loans.')}</div>`}
+    ${coalitions.map(k => { const againstUs = k.target === c.id; return `<div class="gs-row-card"><div><b>${againstUs ? t('Coalition against your realm') : `${t('Coalition against')} ${esc(nameOf(ctx, k.target))}`}</b><div class="small muted">${t('Members')}: ${k.members.map(id => esc(nameOf(ctx, id))).join(', ')}</div></div>${k.members.includes(c.id) ? cmdBtn(t('Leave coalition'), { type: 'leaveCoalition', coalitionId: k.id }, 'tiny') : ''}</div>`; }).join('')}
+    <div class="gs-row-card"><div><b>${t('International conference')}</b><div class="small muted">${t('Host a peace or trade conference (130 gold, 15 influence). Attending courts improve relations, temper wars and lower tension.')}</div></div><span class="nowrap">${cmdBtn(t('Peace conference'), { type: 'hostConference', topic: 'peace' }, 'tiny primary')} ${cmdBtn(t('Trade conference'), { type: 'hostConference', topic: 'trade' }, 'tiny')}</span></div>
+    ${otherWars.length ? `<div class="gs-row-card"><div><b>${t('Mediate peace')}</b><div class="small muted">${t('Offer to broker a white peace between two other warring realms (40 gold, 12 influence).')}</div></div><span class="nowrap"><select id="gsMediateWar" class="gs-select tiny">${otherWars.map(w => `<option value="${w.attackers[0] || ''}|${w.defenders[0] || ''}">${esc(nameOf(ctx, w.attackers[0]))} — ${esc(nameOf(ctx, w.defenders[0]))}</option>`).join('')}</select>${actBtn(t('Mediate'), 'mediate-peace', {}, 'tiny primary')}</span></div>` : ''}
+    <div class="gs-note small">${t('Loans transfer gold now and are repaid monthly with interest. Missed payments damage trust and reputation; default ruins credit. Coalition members join each other if the target attacks one of them.')}</div>
     <div class="gs-sec-title">${t('Wars')}</div>
     ${wars.length ? wars.map(w => {
       const enemies = (w.attackers.includes(c.id) ? w.defenders : w.attackers).filter(id => id !== c.id);
@@ -586,20 +633,35 @@ function renderDiplomacy(ctx) {
       const rel = getRelation(s, c.id, o.id); const trust = s.diplomacy.trust[pairKey(c.id, o.id)] || 50; const st = diplomaticStatus(s, c.id, o.id);
       const atWar = !!warsWith[o.id];
       const memories = getMemories(s, c.id, o.id); const rival = areRivals(s, c.id, o.id);
-      return `<div class="gs-card"><div class="gs-row"><span>${flag(o, 26)} <b>${esc(t(o.name))}</b> <span class="chip ${atWar ? 'bad' : ''}">${esc(t({ war: 'At war', federation: 'Federation', alliance: 'Alliance', defensive_pact: 'Defensive pact', vassal: 'Vassal', overlord: 'Overlord', access: 'Military access', marriage: 'Royal marriage', guarantee: 'Guarantee', trade: 'Trade agreement', truce: 'Non-aggression pact', rival: 'Rival', peace: 'Peace', self: 'Self' }[st] || st))}</span></span><span class="small ${rel >= 25 ? 'good' : rel <= -25 ? 'bad' : 'muted'}">${t('Relations')} ${rel > 0 ? '+' : ''}${Math.round(rel)} · ${t('Trust')} ${Math.round(trust)}</span></div>
+      return `<div class="gs-card"><div class="gs-row"><span>${flag(o, 26)} <b>${esc(t(o.name))}</b> <span class="chip ${atWar ? 'bad' : ''}">${esc(t({ war: 'At war', federation: 'Federation', alliance: 'Alliance', defensive_pact: 'Defensive pact', vassal: 'Vassal', overlord: 'Overlord', access: 'Military access', marriage: 'Royal marriage', guarantee: 'Guarantee', trade: 'Trade agreement', truce: 'Non-aggression pact', rival: 'Rival', peace: 'Peace', self: 'Self', partnership: 'Strategic partnership', company: 'Joint trading company', infrastructure_pact: 'Joint infrastructure pact' }[st] || st))}</span></span><span class="small ${rel >= 25 ? 'good' : rel <= -25 ? 'bad' : 'muted'}">${t('Relations')} ${rel > 0 ? '+' : ''}${Math.round(rel)} · ${t('Trust')} ${Math.round(trust)}</span></div>
         <div class="small muted">${esc(t(GS_GOVERNMENTS[o.government]?.name || o.government))} · ${esc(t(o.ruler.name))} · ${t('Prestige')} ${fmt(o.prestige, 0)} · ${t('Provinces')} ${countryProvinces(s, o.id).length}${s.diplomacy.vassals?.[o.id] ? ` · ${t('Liberty desire')} ${fmt(o.libertyDesire || 0)}%` : ''}</div>
         ${memories.length ? `<div class="small bad">${t('Remembers')}: ${memories.map(m => `${esc(m.text)} (${esc(m.date)})`).join(' · ')}</div>` : ''}
         ${(() => {
           const sellable = countryProvinces(s, o.id).filter(p => !p.capital && p.controller === o.id);
+          const ownSell = countryProvinces(s, c.id).filter(p => !p.capital && p.controller === c.id && countryProvinces(s, c.id).length > 1);
+          const theirSwap = countryProvinces(s, o.id).filter(p => !p.capital && p.controller === o.id);
           const oRivals = getRivals(s, o.id).filter(id => id !== c.id && s.countries[id]);
           const canMarket = !atWar && !hasTreaty(s, 'trade_agreement', c.id, o.id);
+          const agg = aggressionScore(s, o.id);
           return `<details class="gs-details"><summary>${t('Territorial offer and pressure')}</summary>
             <div class="small muted">${t('Buying a province needs good relations, trust and reputation, or a seller who needs gold. Capitals are never sold.')}</div>
             ${sellable.length ? `<div class="gs-row" style="margin-top:4px"><select id="gsOfferProv_${o.id}" class="gs-select tiny">${sellable.map(p => `<option value="${p.id}">${esc(t(p.name))} — ${provinceSalePrice(s, o.id, c.id, p.id)} ${t('Gold')}</option>`).join('')}</select>${actBtn(t('Offer to buy'), 'offer-province', { target: o.id }, 'tiny primary')}</div>` : ''}
+            ${ownSell.length ? `<div class="gs-row" style="margin-top:4px"><select id="gsSellProv_${o.id}" class="gs-select tiny">${ownSell.map(p => `<option value="${p.id}">${esc(t(p.name))} — ${provinceSalePrice(s, c.id, o.id, p.id)} ${t('Gold')}</option>`).join('')}</select>${actBtn(t('Offer to sell'), 'sell-province', { target: o.id }, 'tiny')}</div>` : ''}
+            ${ownSell.length && theirSwap.length ? `<div class="gs-row" style="margin-top:4px"><select id="gsSwapOwn_${o.id}" class="gs-select tiny">${ownSell.map(p => `<option value="${p.id}">${t('Give')}: ${esc(t(p.name))} (${provinceSwapValue(s, p.id)})</option>`).join('')}</select><select id="gsSwapTheir_${o.id}" class="gs-select tiny">${theirSwap.map(p => `<option value="${p.id}">${t('Receive')}: ${esc(t(p.name))} (${provinceSwapValue(s, p.id)})</option>`).join('')}</select>${actBtn(t('Offer exchange'), 'propose-swap', { target: o.id }, 'tiny')}</div>` : ''}
             <div class="small muted" style="margin-top:5px">${t('Pressure costs influence and works best against a weaker realm or one that owes you a favor.')}</div>
             <div class="gs-actions wrap">
               ${oRivals.length ? `<select id="gsPressureRival_${o.id}" class="gs-select tiny">${oRivals.map(id => `<option value="${id}">${esc(nameOf(ctx, id))}</option>`).join('')}</select>${actBtn(t('Press to end rivalry') + ' (15)', 'apply-pressure', { target: o.id, kind: 'end_rivalry' }, 'tiny')}` : ''}
               ${canMarket ? actBtn(t('Press to open market') + ' (20)', 'apply-pressure', { target: o.id, kind: 'open_market' }, 'tiny') : ''}
+            </div>
+          </details>
+          <details class="gs-details"><summary>${t('Economic statecraft')}</summary>
+            <div class="gs-row" style="margin-top:4px"><select id="gsAid_${o.id}" class="gs-select tiny"><option value="40">${t('Aid')}: 40 ${t('Gold')}</option><option value="80">${t('Aid')}: 80 ${t('Gold')}</option><option value="150">${t('Aid')}: 150 ${t('Gold')}</option></select>${actBtn(t('Send aid'), 'send-aid', { target: o.id }, 'tiny')}</div>
+            <div class="small muted" style="margin-top:5px">${t('Aid raises relations, trust, favors and reputation, especially for a realm in crisis.')}</div>
+            <div class="gs-row wrap" style="margin-top:5px"><select id="gsLoanDir_${o.id}" class="gs-select tiny"><option value="lend">${t('We lend')}</option><option value="borrow">${t('We borrow')}</option></select><select id="gsLoanAmt_${o.id}" class="gs-select tiny"><option value="50">50 ${t('Gold')}</option><option value="100" selected>100 ${t('Gold')}</option><option value="200">200 ${t('Gold')}</option></select><select id="gsLoanMonths_${o.id}" class="gs-select tiny"><option value="36">3 ${t('years')}</option><option value="60" selected>5 ${t('years')}</option><option value="120">10 ${t('years')}</option></select>${actBtn(t('Propose loan'), 'propose-loan', { target: o.id }, 'tiny primary')}</div>
+            <div class="small muted" style="margin-top:4px">${t('Interest')}: ${fmt(loanRate(s, o.id) * 100, 1)}% ${t('if we lend')} · ${fmt(loanRate(s, c.id) * 100, 1)}% ${t('if we borrow')} · ${t('Loan capacity')}: ${maxLoanAmount(s, c.id)} ${t('Gold')}</div>
+            <div class="gs-actions wrap" style="margin-top:5px">
+              ${agg.eligible && !atWar ? cmdBtn(t('Form coalition'), { type: 'formCoalition', target: o.id }, 'tiny') : ''}
+              <span class="small muted">${t('Coalition pressure is possible against aggressive great powers (many provinces, low reputation or several wars).')} ${agg.eligible ? `<b>${t('Eligible')}</b>` : ''}</span>
             </div>
           </details>`;
         })()}
@@ -615,6 +677,10 @@ function renderDiplomacy(ctx) {
           ${cmdBtn(t('Military access'), { type: 'proposeTreaty', treaty: 'military_access', target: o.id }, 'tiny')}
           ${cmdBtn(t('Royal marriage'), { type: 'proposeTreaty', treaty: 'royal_marriage', target: o.id }, 'tiny')}
           ${cmdBtn(t('Guarantee'), { type: 'proposeTreaty', treaty: 'guarantee', target: o.id }, 'tiny')}
+          ${actBtn(t('Request guarantee'), 'request-guarantee', { target: o.id }, 'tiny')}
+          ${cmdBtn(t('Joint infrastructure pact'), { type: 'proposeTreaty', treaty: 'infrastructure_pact', target: o.id }, 'tiny')}
+          ${cmdBtn(t('Joint trading company'), { type: 'proposeTreaty', treaty: 'trade_company', target: o.id }, 'tiny')}
+          ${cmdBtn(t('Strategic partnership'), { type: 'proposeTreaty', treaty: 'strategic_partnership', target: o.id }, 'tiny')}
           ${cmdBtn(t('Vassalize'), { type: 'proposeTreaty', treaty: 'vassalize', target: o.id }, 'tiny')}
           ${cmdBtn(rival ? t('End rivalry') : t('Declare rivalry'), { type: 'setRival', target: o.id, value: !rival }, 'tiny')
           }
@@ -907,7 +973,7 @@ function renderHistory(ctx) {
   const type = ctx.ui.histType || 'all';
   const country = ctx.ui.histCountry || 'all';
   const types = [...new Set(s.history.map(h => h.type))];
-  const list = s.history.filter(h => (type === 'all' || h.type === type) && (country === 'all' || h.countryId === country) && (!filter || h.text.toLowerCase().includes(filter) || (s.countries[h.countryId]?.name || '').toLowerCase().includes(filter))).slice().reverse().slice(0, 220);
+  const list = s.history.map(h => ({ ...h, shown: entryText(h) })).filter(h => (type === 'all' || h.type === type) && (country === 'all' || h.countryId === country) && (!filter || h.shown.toLowerCase().includes(filter) || (s.countries[h.countryId]?.name || '').toLowerCase().includes(filter))).slice().reverse().slice(0, 220);
   const snaps = s.mapHistory || []; const activeYear = s.settings.historyYear; const snap = activeYear != null ? mapSnapshotAt(s, activeYear) : null;
   return `<div class="panel-pad">
     <h3>${t('World history')}</h3>
@@ -917,7 +983,7 @@ function renderHistory(ctx) {
       <select id="gsHistType" class="gs-select">${['all', ...types].map(x => `<option value="${x}" ${x === type ? 'selected' : ''}>${esc(x === 'all' ? t('All types') : t(x))}</option>`).join('')}</select>
       <select id="gsHistCountry" class="gs-select">${['all', ...Object.keys(s.countries)].map(x => `<option value="${x}" ${x === country ? 'selected' : ''}>${esc(x === 'all' ? t('All realms') : nameOf(ctx, x))}</option>`).join('')}</select>
     </div>
-    <div class="hist-list">${list.map(h => `<div class="hist-row"><span class="hist-date">${esc(h.date)}</span><span class="chip tiny-chip">${esc(t(h.type))}</span><span>${esc(t(h.text))}</span></div>`).join('') || `<div class="muted small">${t('No entries match the filter.')}</div>`}</div>
+    <div class="hist-list">${list.map(h => `<div class="hist-row"><span class="hist-date">${esc(h.date)}</span><span class="chip tiny-chip">${esc(t(h.type))}</span><span>${esc(h.shown)}</span></div>`).join('') || `<div class="muted small">${t('No entries match the filter.')}</div>`}</div>
   </div>`;
 }
 
@@ -982,15 +1048,23 @@ export function renderHelp(ctx, query = '') {
 }
 
 export function renderEventModal(ctx, entry) {
-  const def = GS_EVENT_BY_ID[entry.eventId]; if (!def) return '';
+  const def = getEventDef(entry.eventId) || GS_EVENT_BY_ID[entry.eventId]; if (!def) return '';
   const cat = String(def.category || '');
+  const vars = getEventVars(ctx.state, entry);
   const art = /Agricultural/.test(cat) ? 'harvest' : /Economic|Cultural|Technological/.test(cat) ? 'market' : /Military|Disaster/.test(cat) ? 'camp' : 'council';
+  const extraText = (ch) => {
+    const parts = [];
+    if (ch.tempMods) parts.push(effectText({ mods: ch.tempMods.mods || {} }, true));
+    if (ch.provinceBoost) { const pb = ch.provinceBoost; parts.push(`${vars.province ? t('Province') + ' ' + vars.province + ': ' : ''}${pb.economy ? '+' + Math.round(pb.economy * 100) + '% ' + t(EFFECT_LABELS.economy || 'economy') : ''}${pb.infrastructure ? '+' + pb.infrastructure + ' ' + t('infrastructure') : ''}${pb.development ? '+' + pb.development + ' ' + t('development') : ''}${pb.unemployment ? t('lower unemployment') : ''}`); }
+    if (ch.vassalEffect) parts.push(`${vars.vassal ? vars.vassal + ': ' : ''}${ch.vassalEffect.liberty > 0 ? '+' : ''}${ch.vassalEffect.liberty} ${t('liberty desire')}, ${ch.vassalEffect.relation > 0 ? '+' : ''}${ch.vassalEffect.relation} ${t('relations')}`);
+    return parts.filter(Boolean).join(' · ');
+  };
   return `<div class="gs-modal-body event-modal">
     <div class="event-art"><img src="assets/art/events/${art}.jpg" alt=""><div class="event-art-shade"></div><div class="event-category">${gsi('seal')} ${esc(t(cat))}</div></div>
     <div class="event-body">
       <div class="event-seal"><img src="assets/heraldry/_crown.svg" alt=""></div>
-      <h3>${esc(t(def.title))}</h3><p>${esc(t(def.text || def.desc || ''))}</p>
-      <div class="event-choices">${(def.choices || []).map((ch, i) => `<button class="gs-choice" data-gs-act="event-choice" data-id="${entry.id}" data-choice="${i}"><span class="choice-mark">${i === 0 ? 'I' : i === 1 ? 'II' : i === 2 ? 'III' : 'IV'}</span><span class="choice-copy"><b>${esc(t(ch.text))}</b><span class="small">${esc(effectText(ch.effects || {}, true))}</span></span><span class="choice-go">${gsi('chevronRight')}</span></button>`).join('')}</div>
+      <h3>${esc(t(def.title, vars))}</h3><p>${esc(t(def.text || def.desc || '', vars))}</p>
+      <div class="event-choices">${(def.choices || []).map((ch, i) => { const extra = extraText(ch); return `<button class="gs-choice" data-gs-act="event-choice" data-id="${entry.id}" data-choice="${i}"><span class="choice-mark">${i === 0 ? 'I' : i === 1 ? 'II' : i === 2 ? 'III' : 'IV'}</span><span class="choice-copy"><b>${esc(t(ch.text))}</b><span class="small">${esc([effectText(ch.effects || {}, true), extra].filter(Boolean).join(' · '))}</span></span><span class="choice-go">${gsi('chevronRight')}</span></button>`; }).join('')}</div>
     </div>
   </div>`;
 }
@@ -1100,11 +1174,12 @@ export function renderSavesModal(ctx) {
   const slots = ctx.ui.saves || [];
   return `<div class="gs-modal-body"><div class="gs-row"><h3>${t('Save and load')}</h3><button class="gs-btn tiny" data-gs-act="modal-close">${t('Close')}</button></div>
     <div class="small muted">${t('Grand Strategy saves use their own slots. Classic RTS saves are never changed.')}</div>
+    <div class="gs-card"><div class="gs-row"><b>${t('Export and import')}</b><span class="small muted">${t('Grand Strategy saves only')}</span></div><div class="small muted">${t('Export the current game as a JSON file, or import a Grand Strategy save file. Old saves are migrated on load and a backup of the original is kept in the browser.')}</div><div class="gs-actions wrap" style="margin-top:5px"><button class="gs-btn tiny primary" data-gs-act="export-save">${t('Export current game')}</button><input type="file" id="gsImportFile" accept=".json,application/json" class="gs-input tiny"><button class="gs-btn tiny" data-gs-act="import-save">${t('Import save')}</button></div></div>
     ${slots.map(sl => {
       const title = sl.slot === 'auto' ? t('Autosave') : sl.slot === 'quick' ? t('Quick save') : t('Slot {n}', { n: sl.slot });
       if (sl.empty) return `<div class="gs-row-card"><span><b>${title}</b> — <span class="muted">${t('Empty slot')}</span></span><span class="nowrap"><button class="gs-btn tiny" data-gs-act="save-slot" data-slot="${sl.slot}">${t('Save')}</button></span></div>`;
       if (sl.corrupt) return `<div class="gs-row-card"><span><b>${title}</b> — <span class="bad">${t('Unreadable save')}</span></span><button class="gs-btn tiny danger" data-gs-act="delete-slot" data-slot="${sl.slot}">${t('Delete')}</button></div>`;
-      return `    <div class="gs-row-card"><div><b>${title}</b> — ${esc(sl.country || '')} · ${esc(sl.date || '')} · ${esc(t(sl.scenarioName || sl.scenarioId || ''))}<div class="small muted">${sl.savedAt ? new Date(sl.savedAt).toLocaleString() : ''} · ${t('Provinces')}: ${sl.provinces ?? '—'} · ${t('Treasury')}: ${sl.treasury ?? 0} · ${t('AI difficulty')}: ${esc(t(GS_AI_DIFFICULTIES[sl.difficulty]?.name || sl.difficulty || 'Standard'))}</div></div>
+      return `    <div class="gs-row-card"><div><b>${title}</b> — ${esc(sl.country || '')} · ${esc(sl.date || '')} · ${esc(t(sl.scenarioName || sl.scenarioId || ''))}${sl.needsMigration ? ` <span class="chip">${t('Older version (migrates on load)')}</span>` : ''}${sl.backupAvailable ? ` <span class="chip">${t('Backup kept')}</span>` : ''}<div class="small muted">${sl.savedAt ? new Date(sl.savedAt).toLocaleString() : ''} · ${t('Provinces')}: ${sl.provinces ?? '—'} · ${t('Treasury')}: ${sl.treasury ?? 0} · ${t('AI difficulty')}: ${esc(t(GS_AI_DIFFICULTIES[sl.difficulty]?.name || sl.difficulty || 'Standard'))}${sl.schema != null ? ` · ${t('Schema')} ${sl.schema}` : ''}</div></div>
         <span class="nowrap"><button class="gs-btn tiny" data-gs-act="save-slot" data-slot="${sl.slot}">${t('Save')}</button><button class="gs-btn tiny" data-gs-act="load-slot" data-slot="${sl.slot}">${t('Load')}</button><button class="gs-btn tiny danger" data-gs-act="delete-slot" data-slot="${sl.slot}">${t('Delete')}</button></span></div>`;
     }).join('')}
   </div>`;
@@ -1137,5 +1212,5 @@ export function renderNotifications(ctx) {
   const s = ctx.state;
   const list = s.notifications.filter(n => s.playerId == null || n.countryId === s.playerId || n.countryId === undefined).slice(-60).reverse();
   return `<div class="panel-pad"><div class="gs-row"><h3>${t('Notifications')}</h3><button class="gs-btn tiny" data-gs-act="clear-notifications">${t('Mark all read')}</button></div>
-    ${list.length ? list.map(n => `<div class="gs-row-card notif-${n.type}"><div><span class="small muted">${esc(n.date)}</span> · <span>${esc(t(n.text))}</span></div></div>`).join('') : `<div class="muted">${t('No notifications.')}</div>`}</div>`;
+    ${list.length ? list.map(n => `<div class="gs-row-card notif-${n.type}"><div><span class="small muted">${esc(n.date)}</span> · <span>${esc(entryText(n))}</span></div></div>`).join('') : `<div class="muted">${t('No notifications.')}</div>`}</div>`;
 }

@@ -26,6 +26,7 @@ export const GS_BUILDINGS = [
   { id: 'farm', name: 'Farmsteads', desc: 'Clearance, drainage and tenant farms raise food output.', cost: { gold: 70, timber: 30 }, days: 60, maxLevel: 4, effects: { agriculture: 0.18, foodMult: 0.03 }, icon: 'farm' },
   { id: 'road', name: 'Dirt Roads', desc: 'Better tracks speed trade, supply and army movement.', cost: { gold: 55, timber: 20, stone: 15 }, days: 50, maxLevel: 4, effects: { infrastructure: 0.7, supplyCapacity: 2.1 }, icon: 'road' },
   { id: 'market', name: 'Market Town', desc: 'A chartered market raises local tax and trade income.', cost: { gold: 110, timber: 35 }, days: 80, maxLevel: 3, effects: { economy: 0.16, taxMult: 0.015, tradeMult: 0.015 }, icon: 'market' },
+  { id: 'exchange', name: 'Merchant Exchange', desc: 'A great hall of merchants, brokers and warehouses turns a market town into a regional trade centre.', cost: { gold: 165, timber: 35, stone: 35 }, days: 115, maxLevel: 2, requires: { market: 2 }, effects: { economy: 0.14, tradeMult: 0.035, taxMult: 0.012 }, icon: 'market' },
   { id: 'workshop', name: 'Workshops', desc: 'Craftsmen produce tools, cloth and goods for trade.', cost: { gold: 100, timber: 30, iron: 15 }, days: 80, maxLevel: 3, effects: { economy: 0.12, production: 0.025 }, icon: 'workshop' },
   { id: 'mine', name: 'Mines', desc: 'Shafts and smelters raise mineral and metal output.', cost: { gold: 95, timber: 25, tools: 10 }, days: 75, maxLevel: 3, effects: { economy: 0.1, production: 0.03 }, icon: 'mine' },
   { id: 'port', name: 'Harbour', desc: 'Quays, cranes and shipwrights expand trade and naval capacity.', cost: { gold: 120, timber: 45 }, days: 100, maxLevel: 3, requiresCoast: true, effects: { economy: 0.12, tradeMult: 0.02, navalCap: 0.03, supplyCapacity: 2.8 }, icon: 'port' },
@@ -39,6 +40,50 @@ export const GS_BUILDINGS = [
   { id: 'granary', name: 'Public Granaries', desc: 'Crown granaries store grain against famine and feed passing armies.', cost: { gold: 80, timber: 40, stone: 15 }, days: 75, maxLevel: 3, effects: { supplyCapacity: 2.2, foodMult: 0.025, agriculture: 0.06 }, icon: 'warehouse' },
 ];
 export const GS_BUILDING_BY_ID = Object.fromEntries(GS_BUILDINGS.map(b => [b.id, b]));
+
+// National projects are long-term public programmes paid from the treasury. Each level gives permanent effects; costs rise steeply so rich realms must choose real investments.
+export const GS_PROJECTS = [
+  { id: 'highways', name: 'Royal Highways', desc: 'Surveyed roads, stone bridges and post stages link the provinces and speed trade, building and armies.', maxLevel: 5, cost: { gold: 320, timber: 70, stone: 80 }, costGrowth: 1.65, days: 170, mods: { buildSpeed: 0.03, tradeMult: 0.03, marchSpeed: 0.04, supplyMult: 0.025 }, provinceBoost: { infrastructure: 0.1 }, icon: 'road' },
+  { id: 'dockyards', name: 'Royal Dockyards', desc: 'State shipyards, ropewalks and naval stores expand the fleet and maritime commerce.', maxLevel: 5, cost: { gold: 340, timber: 90, iron: 25 }, costGrowth: 1.65, days: 185, mods: { navalCap: 0.1, tradeMult: 0.035, supplyMult: 0.015 }, provinceBoost: { localMods: { navalCap: 0.015, tradeMult: 0.006 } }, icon: 'anchor' },
+  { id: 'granaries', name: 'Crown Granaries', desc: 'Public granaries, drainage and seed stores protect the realm from famine and support growth.', maxLevel: 5, cost: { gold: 280, timber: 60, stone: 55 }, costGrowth: 1.6, days: 160, mods: { foodMult: 0.05, popGrowth: 0.0004, stability: 0.6 }, provinceBoost: { agriculture: 0.05, localMods: { foodMult: 0.015 } }, icon: 'warehouse' },
+  { id: 'academies', name: 'Royal Academies', desc: 'Chartered academies, libraries and salaried clerks raise learning and administration.', maxLevel: 5, cost: { gold: 300, timber: 45, stone: 65 }, costGrowth: 1.65, days: 195, mods: { researchMult: 0.05, adminMult: 0.04 }, provinceBoost: { localMods: { researchMult: 0.01, adminMult: 0.01 } }, icon: 'book' },
+  { id: 'exchanges', name: 'Chartered Exchanges', desc: 'Royal charters, fairs and banking houses make the realm a centre of trade and credit.', maxLevel: 5, cost: { gold: 360, timber: 55, stone: 55 }, costGrowth: 1.7, days: 190, mods: { tradeMult: 0.04, taxMult: 0.03, interestDown: 0.08 }, provinceBoost: { economy: 0.04, localMods: { tradeMult: 0.015 } }, icon: 'trade' },
+  { id: 'citadels', name: 'Border Citadels', desc: 'Modern forts, arsenals and border roads deter invasion and steady the army.', maxLevel: 5, cost: { gold: 320, timber: 45, stone: 100, iron: 30 }, costGrowth: 1.65, days: 180, mods: { armyDef: 0.05, fortMult: 0.08, armyEquip: 0.05 }, provinceBoost: { fortification: 0.15 }, icon: 'fort' },
+];
+export const GS_PROJECT_BY_ID = Object.fromEntries(GS_PROJECTS.map(p => [p.id, p]));
+
+// Province roles follow from terrain, natural resources and real buildings. They give each province a visible identity.
+export const GS_PROVINCE_ROLES = {
+  trade: { name: 'Trade Centre', desc: 'Markets, exchanges and busy streets make this province a hub of commerce.' },
+  maritime: { name: 'Maritime Hub', desc: 'Harbours, fishing and sea trade shape the life of this coast.' },
+  crafts: { name: 'Craft Centre', desc: 'Workshops and skilled artisans turn raw goods into tools and cloth.' },
+  mining: { name: 'Mining District', desc: 'Mines and quarries supply stone and iron for the realm.' },
+  timber: { name: 'Timber Country', desc: 'Forests, sawmills and river floats provide timber and fuel.' },
+  pastoral: { name: 'Horse Country', desc: 'Pastures and stud farms breed horses for trade and war.' },
+  grain: { name: 'Grain Country', desc: 'Broad fields and farmsteads feed the towns and armies.' },
+  frontier: { name: 'Frontier March', desc: 'Forts and hill passes guard a restless border region.' },
+};
+export const GS_TRADE_HUB_TIERS = ['Local Market', 'Market Town', 'Trade Centre', 'Great Exchange', 'Continental Entrepot'];
+export const GS_TRADE_HUB_DESCS = [
+  'A small weekly market serves the surrounding villages.',
+  'A chartered market town draws traders from the district.',
+  'A regional trade centre with warehouses, brokers and fairs.',
+  'A great exchange whose prices are heard across the realm.',
+  'A continental entrepot that draws ships and caravans from many lands.',
+];
+
+// Landmarks are earned by real buildings, development and history. They are shown on the province panel and create local identity.
+export const GS_LANDMARKS = {
+  royal_seat: { name: 'Royal Seat', desc: 'The crown’s seat, with its palace, courts and archives.' },
+  great_market: { name: 'Great Market', desc: 'A famous market whose fairs attract merchants from afar.' },
+  great_harbour: { name: 'Great Harbour', desc: 'A deep-water harbour with quays and shipwrights.' },
+  university: { name: 'University', desc: 'Masters and students from many lands study here.' },
+  citadel: { name: 'Royal Citadel', desc: 'A fortress that has never easily fallen.' },
+  pilgrimage_site: { name: 'Pilgrimage Site', desc: 'A sanctuary that draws pilgrims and their offerings.' },
+  crossroads: { name: 'Crossroads', desc: 'Roads and bridges meet here, carrying people and goods.' },
+  industrial_quarter: { name: 'Industrial Quarter', desc: 'Workshops, forges and fulling mills crowd this district.' },
+  merchant_exchange: { name: 'Merchant Exchange', desc: 'A hall where merchants, bankers and brokers meet.' },
+};
 
 export const GS_TEMPLATES = [
   { id: 'garrison', name: 'Garrison', desc: 'A balanced defensive force for towns and borders.', units: { infantry: 7, cavalry: 0, artillery: 1 }, speed: 0.9, attack: 0.9, defense: 1.15, costPerReg: 22 },

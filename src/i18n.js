@@ -1,6 +1,7 @@
 // Language support for Caldrith. English is the source language; German and Polish use dictionaries.
-// This module has no imports and no DOM dependency at load time, so sim, AI and tools can use it.
-const DICTS = { en: null };
+// This module has no DOM dependency at load time, so sim, AI and tools can use it.
+import EN_DEFAULTS from './lang/en.js';
+const DICTS = { en: EN_DEFAULTS };
 let current = 'en';
 const translaters = [];
 

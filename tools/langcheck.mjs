@@ -137,6 +137,13 @@ async function registryKeys() {
     list(gsP.GS_FOCUSES, ['name', 'category', 'desc'], 'gs-politics');
     list(gsP.GS_DECISIONS, ['name', 'desc'], 'gs-politics');
     for (const ev of gsP.GS_EVENTS || []) { fields(ev, ['category', 'title', 'desc'], 'gs-politics'); list(ev.choices, ['text'], 'gs-politics'); }
+    for (const ev of gsP.GS_CHAIN_EVENTS || []) { fields(ev, ['category', 'title', 'desc', 'text'], 'gs-politics'); list(ev.choices, ['text'], 'gs-politics'); }
+    list(gsW.GS_PROJECTS || [], ['name', 'desc'], 'gs-world');
+    dict(gsW.GS_PROVINCE_ROLES || {}, ['name', 'desc'], 'gs-world');
+    for (const s of gsW.GS_TRADE_HUB_TIERS || []) add(s, 'gs-world');
+    for (const s of gsW.GS_TRADE_HUB_DESCS || []) add(s, 'gs-world');
+    dict(gsW.GS_LANDMARKS || {}, ['name', 'desc'], 'gs-world');
+    list(gsW.GS_PROJECTS || [], ['name', 'desc'], 'gs-world');
     list(gsW.GS_RESOURCES, ['name'], 'gs-world');
     dict(gsW.GS_TERRAINS, ['name'], 'gs-world');
     list(gsW.GS_BUILDINGS, ['name', 'desc'], 'gs-world');
@@ -165,6 +172,8 @@ async function registryKeys() {
     for (const re of patterns) {
       let m; while ((m = re.exec(text))) { const k = jsUnescape(m[1]); if (k && !k.includes('${')) add(k, 'gs-reasons'); }
     }
+    const dyn = /'(history|notify|province)\.[A-Za-z0-9_]+'/g;
+    let dm; while ((dm = dyn.exec(text))) add(dm[0].slice(1, -1), 'gs-dynamic');
   }
   return out;
 }
@@ -191,17 +200,25 @@ async function main() {
     return;
   }
   let bad = 0;
+  const en = (await import('../src/lang/en.js')).default;
+  const dynKeys = keys.filter(k => /^(history|notify|province)\./.test(k));
+  const enMissing = dynKeys.filter(k => typeof en[k] !== 'string' || !en[k].trim());
+  const deDefaults = (await import('../src/lang/de.js')).default;
+  const enBadPh = dynKeys.filter(k => en[k] && placeholders(en[k]) !== placeholders(deDefaults[k] || ''));
   for (const code of ['de', 'pl']) {
     let dict = {};
     try { dict = (await import('../src/lang/' + code + '.js')).default; } catch (e) { console.error('cannot import ' + code + ': ' + e.message); bad++; continue; }
     const missing = keys.filter(k => typeof dict[k] !== 'string' || !dict[k].trim());
     const extra = Object.keys(dict).filter(k => !merged.has(k));
-    const badPh = keys.filter(k => dict[k] && placeholders(k) !== placeholders(dict[k]));
+    const badPh = keys.filter(k => !/^(history|notify|province)\./.test(k) && dict[k] && placeholders(k) !== placeholders(dict[k]));
     console.log(`[${code}] keys=${keys.length} translated=${keys.length - missing.length} missing=${missing.length} extra=${extra.length} placeholder-mismatch=${badPh.length}`);
     if (missing.length) { console.log('  missing: ' + missing.slice(0, 40).join(' | ') + (missing.length > 40 ? ' …' : '')); bad++; }
     if (badPh.length) { console.log('  placeholder mismatch: ' + badPh.slice(0, 20).join(' | ')); bad++; }
     if (extra.length) console.log('  unused (ok to remove): ' + extra.slice(0, 20).join(' | '));
   }
+  console.log(`[en] dynamic keys=${dynKeys.length} defaults=${dynKeys.length - enMissing.length} missing=${enMissing.length} placeholder-mismatch=${enBadPh.length}`);
+  if (enMissing.length) { console.log('  missing English defaults: ' + enMissing.slice(0, 20).join(' | ')); bad++; }
+  if (enBadPh.length) { console.log('  English placeholder mismatch: ' + enBadPh.slice(0, 20).join(' | ')); bad++; }
   if (bad) { console.log('LANG CHECK FAILED'); process.exitCode = 1; } else console.log('LANG CHECK PASSED');
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

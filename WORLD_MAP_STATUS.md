@@ -1,6 +1,6 @@
 # GRAND STRATEGY — Unified Dynamic 2D / 3D World Map
 
-Version 1.4.0 · one world map for both views · no separate mode label
+Version 1.7.0 · one world map for both views · shared state · no separate mode label
 
 ## 1. Summary
 
@@ -10,6 +10,7 @@ The Grand Strategy map is **one shared world** with **one camera**. There is no 
 - **2D base map:** Canvas 2D `Map2D` (`src/grandstrategy/ui_map2d.js`) remains the fallback and also shares the same data. It is used automatically when WebGL2 is unavailable, initialisation fails or the context is lost.
 - **Fallback UX:** a clear panel offers **Continue with 2D map** and **Retry 3D view**; the simulation keeps running and saves are untouched.
 - **Camera persistence:** camera state is stored in `settings.camera` (and in save metadata) and restored on load.
+- **1.7.0 renderer refinements:** terrain and border change detection use compact 32-bit hashes instead of rebuilding long strings every check; borders are rebuilt only when ownership, selection, map mode or border visibility changes; static roads/rivers are not rebuilt on every simulation day; marker geometry is rebuilt less often while the player drags or pinches the camera; label canvases are skipped while camera, selection and day are unchanged; dynamic map modes refresh at a slower cadence; touch pan and pinch keep working through pointer events; WebGL context loss still falls back to the Canvas 2D map with the same state and saves and offers a retry.
 - **Picking:** `pickProvince3D` works for both the flat orthographic 2D map and the tilted perspective relief map; clicks go through the normal UI selection path.
 
 ## 2. How the camera transition works
@@ -88,7 +89,7 @@ Environment: Cloud preview Chromium through the chat preview hostname, `strategy
 - Picking on the flat 2D orthographic map returns the capital at screen centre; picking on the tilted 3D relief map returns the capital or an adjacent province.
 - Deterministic river/lake network with river geometry LOD and built-road geometry.
 - Historical map view changes 2D styles and 3D terrain colours while live state stays unchanged.
-- Save schema 2 keeps camera, map mode and historical year; schema 1 saves migrate with restored fields.
+- Save schema 3 keeps camera, map mode and historical year; schema 1/2 saves migrate with restored fields and an untouched pre-migration backup.
 
 ## 8. Known limits and next steps
 

@@ -3,7 +3,7 @@ import { GS_SCENARIO_BY_ID, GS_SCENARIOS } from './data_world.js';
 import { getWorld } from './worldmap.js';
 import {
   getCountry, countryProvinces, controlledProvinces, addHistory, notify, advanceDate, dateKey, formatDate, recordYearlyStats,
-  countryScore, eraOf, getRankings, clampNum, addProvinceHistory, normalizeDifficulty,
+  countryScore, eraOf, getRankings, clampNum, addProvinceHistory, normalizeDifficulty, provinceLandmarks,
 } from './state.js';
 import { processConstruction, processMonth } from './economy.js';
 import { processResearchFocus, processPoliticsMonth, processRulerLifecycle } from './politics.js';
@@ -33,6 +33,10 @@ export function initializeState(state, worldOverride = null) {
   state.diplomacy.rivals = state.diplomacy.rivals || [];
   state.diplomacy.memories = state.diplomacy.memories || [];
   state.diplomacy.favors = state.diplomacy.favors || {};
+  state.diplomacy.loans = state.diplomacy.loans || [];
+  state.diplomacy.coalitions = state.diplomacy.coalitions || [];
+  state.diplomacy.conferences = state.diplomacy.conferences || [];
+  if (state.diplomacy.conferenceUntil === undefined) state.diplomacy.conferenceUntil = null;
   state.mapHistory = state.mapHistory || [];
   state.wars = state.wars || [];
   state.armies = state.armies || [];
@@ -52,7 +56,7 @@ export function initializeState(state, worldOverride = null) {
   state.stats.yearly = state.stats.yearly || [];
   state.victory = state.victory || { achieved: false, winner: null, condition: null, continued: false };
   state.nextId = state.nextId || {};
-  for (const k of ['army', 'fleet', 'war', 'battle', 'treaty', 'trade', 'history', 'notification', 'event', 'front', 'construct', 'memory']) {
+  for (const k of ['army', 'fleet', 'war', 'battle', 'treaty', 'trade', 'history', 'notification', 'event', 'front', 'construct', 'memory', 'loan', 'coalition', 'conference']) {
     if (!state.nextId[k]) state.nextId[k] = k === 'trade' ? 2 : 1;
   }
   state.settings = state.settings || { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false };
@@ -101,6 +105,21 @@ export function initializeState(state, worldOverride = null) {
     if (c.lastDoctrineChange === undefined) c.lastDoctrineChange = -999;
     c.libertyDesire = c.libertyDesire ?? 0;
     c.techLag = c.techLag ?? 0;
+    c.projects = c.projects || {};
+    if (c.activeProject === undefined) c.activeProject = null;
+    c.chains = c.chains || {};
+    if (c.lastWarEndDay === undefined) c.lastWarEndDay = null;
+    if (c.lastWarStartDay === undefined) c.lastWarStartDay = null;
+    if (c.lastWarLostDay === undefined) c.lastWarLostDay = null;
+    if (c.lastSuccessionDay === undefined) c.lastSuccessionDay = null;
+    if (c.lastTradeTreatyDay === undefined) c.lastTradeTreatyDay = null;
+    if (c.lastGreatWorkDay === undefined) c.lastGreatWorkDay = null;
+    if (c.lastGreatWorkProvince === undefined) c.lastGreatWorkProvince = null;
+    if (c.lastGreatWorkProject === undefined) c.lastGreatWorkProject = null;
+    c.overextension = Number.isFinite(c.overextension) ? c.overextension : 0;
+    c.resourceBalance = c.resourceBalance || {};
+    c.shortages = c.shortages || [];
+    c.peaceDays = c.peaceDays || 0;
     c.history = c.history || [];
     for (const k of GS_ESTATE_KEYS) if (!c.estates[k]) c.estates[k] = { influence: GS_ESTATES[k]?.influence ?? 20, loyalty: GS_ESTATES[k]?.loyalty ?? 55, wealth: GS_ESTATES[k]?.wealth ?? 30 };
   }
@@ -115,6 +134,8 @@ export function initializeState(state, worldOverride = null) {
     p.unemployment = p.unemployment ?? 0.06;
     p.literacy = p.literacy ?? 0.12;
     p.climate = p.climate ?? 'Temperate';
+    p.landmarks = Array.isArray(p.landmarks) ? p.landmarks : provinceLandmarks(p);
+    p.migrationNet = p.migrationNet ?? 0;
   }
   for (const a of state.armies || []) { if (a.equipment === undefined) a.equipment = 70; }
   for (const f of state.frontlines || []) f.armies = f.armies || [];
@@ -187,7 +208,7 @@ export function collapseCountry(state, c) {
     const ctrl = state.countries[p.controller];
     if (ctrl && ctrl.id !== c.id && !ctrl.defeated) {
       p.owner = ctrl.id; p.controller = ctrl.id; p.occupiedSince = null;
-      addProvinceHistory(state, p, 'collapse', `${p.name} passed to ${ctrl.name} after ${c.name} collapsed.`);
+      addProvinceHistory(state, p, 'collapse', `${p.name} passed to ${ctrl.name} after ${c.name} collapsed.`, { key: 'province.collapse', vars: { province: p.name, controller: ctrl.name, country: c.name } });
     }
   }
   for (const w of state.wars) {
@@ -202,8 +223,8 @@ export function collapseCountry(state, c) {
   c.construction = []; c.research = null; c.focus = null;
   c.collapseSince = null;
   c.defeated = Object.values(state.provinces).every(p => p.owner !== c.id);
-  addHistory(state, { type: 'defeat', countryId: c.id, text: `${c.name} collapsed under enemy occupation and ceased to exist.`, importance: 4 });
-  if (state.playerId === c.id) notify(state, c.id, 'warn', `${c.name} has collapsed under enemy occupation.`);
+  addHistory(state, { type: 'defeat', countryId: c.id, text: `${c.name} collapsed under enemy occupation and ceased to exist.`, importance: 4, key: 'history.collapse', vars: { country: c.name } });
+  if (state.playerId === c.id) notify(state, c.id, 'warn', `${c.name} has collapsed under enemy occupation.`, { key: 'notify.collapse', vars: { country: c.name } });
 }
 export function processCollapse(state) {
   for (const c of Object.values(state.countries)) {
@@ -225,7 +246,7 @@ function cleanupDefeated(state) {
     const owned = countryProvinces(state, c.id);
     if (!owned.length && state.dayCount > 30) {
       c.defeated = true;
-      addHistory(state, { type: 'defeat', countryId: c.id, text: `${c.name} has ceased to exist as a realm.`, importance: 3 });
+      addHistory(state, { type: 'defeat', countryId: c.id, text: `${c.name} has ceased to exist as a realm.`, importance: 3, key: 'history.ceased', vars: { country: c.name } });
     }
   }
 }
@@ -273,8 +294,8 @@ export function checkVictory(state) {
     const first = achieved[0];
     const c = state.countries[first.countryId];
     state.victory = { achieved: true, winner: first.countryId, condition: first.id, date: formatDate(state.date), day: state.dayCount, continued: false };
-    addHistory(state, { type: 'victory', countryId: first.countryId, text: `${c.name} achieved ${first.id.replace(/_/g, ' ')} in ${years}.`, importance: 3 });
-    if (state.playerId === first.countryId) notify(state, first.countryId, 'good', `Victory: ${first.id.replace(/_/g, ' ')}!`);
+    addHistory(state, { type: 'victory', countryId: first.countryId, text: `${c.name} achieved ${first.id.replace(/_/g, ' ')} in ${years}.`, importance: 3, key: 'history.victory', vars: { country: c.name, victory: first.id.replace(/_/g, ' '), years } });
+    if (state.playerId === first.countryId) notify(state, first.countryId, 'good', `Victory: ${first.id.replace(/_/g, ' ')}!`, { key: 'notify.victory', vars: { victory: first.id.replace(/_/g, ' ') } });
   }
   // Store top-level per-country victory status as required by the country model.
   for (const c of Object.values(state.countries)) c.victoryStatus = c.achievements || [];

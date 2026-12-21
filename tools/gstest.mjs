@@ -1,23 +1,23 @@
 // Caldrith Grand Strategy test suite: world, economy, politics, diplomacy, military, AI, save/load, 3D modules and long simulations.
 // Run: node tools/gstest.mjs
 import { createGrandStrategy, GrandStrategyGame } from '../src/grandstrategy/game.js';
-import { createState, effectiveModifiers, countryProvinces, provinceOutput, pairKey, getRelation, formatDate, provinceWeather, seasonIndex, provinceClimate, climateZone, mapSnapshotAt, effectiveMapOwner, lineageEntry, RULER_ALIGNMENTS, GS_SCHEMA, GS_GAME_VERSION, addProvinceHistory, provinceWorkforce, normalizeDifficulty, GS_MONTH_KEYS } from '../src/grandstrategy/state.js';
+import { createState, effectiveModifiers, countryProvinces, provinceOutput, pairKey, getRelation, formatDate, provinceWeather, seasonIndex, provinceClimate, climateZone, mapSnapshotAt, effectiveMapOwner, lineageEntry, RULER_ALIGNMENTS, GS_SCHEMA, GS_GAME_VERSION, addProvinceHistory, provinceWorkforce, normalizeDifficulty, GS_MONTH_KEYS, areAtWar, entryText, provinceSpecialization, provinceTradeHubLevel, provinceIntegration, provinceLandmarks } from '../src/grandstrategy/state.js';
 import { setLang, registerDict } from '../src/i18n.js';
 import deDict from '../src/lang/de.js';
 import plDict from '../src/lang/pl.js';
 registerDict('de', deDict); registerDict('pl', plDict);
 import { validateWorld, GRID_W, GRID_H, provinceAtCell } from '../src/grandstrategy/worldmap.js';
 import { GS_COUNTRIES, GS_PROVINCE_SEEDS } from '../src/grandstrategy/data_countries.js';
-import { GS_SCENARIOS, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID, GS_MAP_MODES, GS_BUILDINGS, GS_HELP_TOPICS, GS_TEMPLATES, GS_VICTORIES, GS_ACHIEVEMENTS, GS_ACHIEVEMENT_BY_ID, GS_COUNTRY_DIFFICULTY, GS_TERRAINS } from '../src/grandstrategy/data_world.js';
-import { GS_TECH_BY_ID, GS_GOVERNMENTS, GS_FOCUS_BY_ID, GS_EVENT_BY_ID, GS_ESTATE_KEYS, GS_TECHS, GS_FOCUSES, GS_EVENTS, GS_DOCTRINES, GS_DOCTRINE_KEYS, GS_ESTATES, GS_DECISIONS, GS_DECISION_BY_ID, GS_AI_DIFFICULTIES, GS_AI_DIFFICULTY_IDS } from '../src/grandstrategy/data_politics.js';
-import { processMonth, processConstruction, buildingCostFor, marketPrice, getBudget, setBudgetPriority, updateEconomicCycle, cycleIncomeMultiplier, CYCLE_MULT, BUDGET_AREAS, developProvince } from '../src/grandstrategy/economy.js';
+import { GS_SCENARIOS, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID, GS_MAP_MODES, GS_BUILDINGS, GS_HELP_TOPICS, GS_TEMPLATES, GS_VICTORIES, GS_ACHIEVEMENTS, GS_ACHIEVEMENT_BY_ID, GS_COUNTRY_DIFFICULTY, GS_TERRAINS, GS_PROJECTS, GS_PROJECT_BY_ID, GS_PROVINCE_ROLES, GS_LANDMARKS } from '../src/grandstrategy/data_world.js';
+import { GS_TECH_BY_ID, GS_GOVERNMENTS, GS_FOCUS_BY_ID, GS_EVENT_BY_ID, GS_ESTATE_KEYS, GS_TECHS, GS_FOCUSES, GS_EVENTS, GS_DOCTRINES, GS_DOCTRINE_KEYS, GS_ESTATES, GS_DECISIONS, GS_DECISION_BY_ID, GS_AI_DIFFICULTIES, GS_AI_DIFFICULTY_IDS, GS_CHAIN_EVENTS, GS_CHAIN_EVENT_BY_ID } from '../src/grandstrategy/data_politics.js';
+import { processMonth, processConstruction, buildingCostFor, marketPrice, getBudget, setBudgetPriority, updateEconomicCycle, cycleIncomeMultiplier, CYCLE_MULT, BUDGET_AREAS, developProvince, projectCost, projectDays, projectLevel, startNationalProject, processProjects, syncProvinceLandmarks } from '../src/grandstrategy/economy.js';
 import { initializeObjectives, processObjectives, objectiveProgress, objectivesSummary, economyStrengthOf } from '../src/grandstrategy/objectives.js';
 import { AI_PERSONALITIES, AI_PROFILES, AI_RISK_TOLERANCE, aiThink, aiExplain, aiDifficulty } from '../src/grandstrategy/ai.js';
-import { processResearchFocus, processPoliticsMonth, processRulerLifecycle, succeedRuler, applyEffects, eventCanTrigger, resolveEventChoice, decisionAvailable, reformGovernment } from '../src/grandstrategy/politics.js';
-import { recomputeWarScore, updateWarScores, declareWar, validatePeaceTerms, evaluateTreaty, areRivals, getRivals, getMemories, worldTension, declareIndependence, setRival, addMemory, memoryPenalty, processDiplomacyMonth, TREATY_TYPES, aiDiplomacy, getReputation, changeReputation, addFavor, getFavor, favorBonus, provinceSalePrice, canSellProvince, evaluateProvincePurchase, applyProvinceSale, offerProvincePurchase, applyDiplomaticPressure, evaluatePressure, cancelTreaty, aiThreatAssessment } from '../src/grandstrategy/diplomacy.js';
+import { processResearchFocus, processPoliticsMonth, processRulerLifecycle, succeedRuler, applyEffects, eventCanTrigger, resolveEventChoice, decisionAvailable, reformGovernment, getEventDef, getEventVars, chainContext, chainTriggerMet, checkCountryEvents } from '../src/grandstrategy/politics.js';
+import { recomputeWarScore, updateWarScores, declareWar, validatePeaceTerms, evaluateTreaty, areRivals, getRivals, getMemories, worldTension, declareIndependence, setRival, addMemory, memoryPenalty, processDiplomacyMonth, TREATY_TYPES, aiDiplomacy, getReputation, changeReputation, addFavor, getFavor, favorBonus, provinceSalePrice, canSellProvince, evaluateProvincePurchase, applyProvinceSale, offerProvincePurchase, applyDiplomaticPressure, evaluatePressure, cancelTreaty, aiThreatAssessment, provinceSwapValue, evaluateProvinceSwap, proposeProvinceSwap, sendAid, loanRate, maxLoanAmount, activeLoansFor, evaluateLoan, proposeLoan, repayLoan, processLoans, hostConference, canMediate, mediatePeace, aggressionScore, formCoalition, leaveCoalition } from '../src/grandstrategy/diplomacy.js';
 import { processArmyUpkeepAndSupply, findArmyPath, canNavalInvade, findGeneral, orderArmyMove, stopArmy, setDoctrine, gainGeneralExperience, createFrontline, assignArmyToFrontline, deleteFrontline } from '../src/grandstrategy/military.js';
 import { advanceDay, simulateDays, checkVictory, initializeState, rebuildDerived } from '../src/grandstrategy/simulation.js';
-import { serializeState, deserializeState, migrateSave, saveToSlot, loadFromSlot, listSaves, deleteSlot } from '../src/grandstrategy/save.js';
+import { serializeState, deserializeState, migrateSave, saveToSlot, loadFromSlot, listSaves, deleteSlot, exportSave, importSave } from '../src/grandstrategy/save.js';
 import { buildProvinceStyles, mapLegend } from '../src/grandstrategy/ui_map2d.js';
 import { renderPanel, PANELS, renderStartScreen, UI_KEYS } from '../src/grandstrategy/ui_panels.js';
 import { countryDossier, clearDossierCache } from '../src/grandstrategy/dossier.js';
@@ -858,8 +858,8 @@ section('Save, load, shared state and 3D modules');
   s.settings.camera = { target: { x: 0.12, z: -0.08 }, yaw: 0.4, pitch: 0.9, dist: 1.4, viewBlend: 0.85, target3D: true };
   s.settings.historyYear = 1066; s.settings.mapMode = 'terrain';
   const saveRes = saveToSlot(storage, 1, s);
-  check('save slot writes a preview with schema and metadata', saveRes.ok && saveRes.meta.schema === 2 && saveRes.meta.gameVersion === GS_GAME_VERSION && saveRes.meta.country === 'Iberia' && saveRes.meta.date === formatDate(s.date));
-  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 2 && GS_GAME_VERSION === '1.6.0');
+  check('save slot writes a preview with schema and metadata', saveRes.ok && saveRes.meta.schema === 3 && saveRes.meta.gameVersion === GS_GAME_VERSION && saveRes.meta.country === 'Iberia' && saveRes.meta.date === formatDate(s.date));
+  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 3 && GS_GAME_VERSION === '1.7.0');
   check('Classic RTS save keys are untouched by GS saves', !storage.getItem('ec_save_0') && Object.keys(Object.fromEntries(storage.m)).every(k => k.startsWith('gs_save_')));
   const listed = listSaves(storage);
   check('save list contains slot 1 and other slots empty', listed.length === 8 && listed.find(x => x.slot === 1)?.empty === false && listed.find(x => x.slot === 2)?.empty === true);
@@ -867,7 +867,7 @@ section('Save, load, shared state and 3D modules');
   check('save loads with complete state and world cache rebuilt', loaded.ok && loaded.state.world && Object.keys(loaded.state.provinces).length === 96 && loaded.state.date.year === s.date.year);
   const s2 = loaded.state;
   check('loaded state keeps ownership, occupation, armies, wars and research', s2.provinces[occProv.id].controller === 'iberia' && s2.provinces[occProv.id].owner === 'rus' && s2.armies.length === s.armies.length && s2.wars.filter(w => !w.ended).length === s.wars.filter(w => !w.ended).length && s2.countries.iberia.research?.id === 'chancery');
-  check('schema 2 save restores camera, map mode, historical year and new state', s2.schema === 2 && s2.gameVersion === GS_GAME_VERSION && s2.settings.camera && s2.settings.camera.yaw === 0.4 && s2.settings.camera.target.x === 0.12 && s2.settings.historyYear === 1066 && s2.settings.mapMode === 'terrain' && s2.mapHistory.length >= 1 && s2.countries.iberia.doctrine && s2.countries.iberia.rulerLineage.length >= 1 && Object.keys(s2.countries.iberia.estates).length === 8 && s2.armies.every(a => Number.isFinite(a.equipment)));
+  check('schema 3 save restores camera, map mode, historical year and new state', s2.schema === 3 && s2.gameVersion === GS_GAME_VERSION && s2.settings.camera && s2.settings.camera.yaw === 0.4 && s2.settings.camera.target.x === 0.12 && s2.settings.historyYear === 1066 && s2.settings.mapMode === 'terrain' && s2.mapHistory.length >= 1 && s2.countries.iberia.doctrine && s2.countries.iberia.rulerLineage.length >= 1 && Object.keys(s2.countries.iberia.estates).length === 8 && s2.armies.every(a => Number.isFinite(a.equipment)));
   s.settings.historyYear = null; s2.settings.historyYear = null;
   // resume simulation with determinism
   const a = deserializeState(serializeState(s)); const b = deserializeState(serializeState(s));
@@ -894,7 +894,7 @@ section('Save, load, shared state and 3D modules');
   for (const c of Object.values(raw1.state.countries)) { delete c.doctrine; delete c.rulerLineage; delete c.regency; delete c.successionCrisis; delete c.libertyDesire; delete c.techLag; }
   delete raw1.state.mapHistory; delete raw1.state.diplomacy.memories; delete raw1.state.diplomacy.rivals; delete raw1.state.settings.historyYear;
   const mig1 = migrateSave(raw1); const old1 = deserializeState(raw1);
-  check('schema 1 save migrates to schema 2 with society, dynasty and historical fields', mig1.fromSchema === 1 && mig1.state.schema === 2 && old1.schema === 2 && old1.gameVersion === GS_GAME_VERSION && old1.mapHistory.length >= 1 && old1.settings.historyYear == null && Array.isArray(old1.diplomacy.rivals) && Array.isArray(old1.diplomacy.memories) && Object.values(old1.provinces).every(p => Number.isFinite(p.industry) && Number.isFinite(p.livingStandard) && Number.isFinite(p.literacy) && !!p.climate) && Object.values(old1.countries).every(c => !!c.doctrine && Array.isArray(c.rulerLineage) && !!c.estates && Object.keys(c.estates).length >= 8 && !!c.estates.burghers && !!c.estates.officials));
+  check('schema 1 save migrates to schema 3 with society, dynasty, project and historical fields', mig1.fromSchema === 1 && mig1.state.schema === 3 && old1.schema === 3 && old1.gameVersion === GS_GAME_VERSION && old1.mapHistory.length >= 1 && old1.settings.historyYear == null && Array.isArray(old1.diplomacy.rivals) && Array.isArray(old1.diplomacy.memories) && Object.values(old1.provinces).every(p => Number.isFinite(p.industry) && Number.isFinite(p.livingStandard) && Number.isFinite(p.literacy) && !!p.climate) && Object.values(old1.countries).every(c => !!c.doctrine && Array.isArray(c.rulerLineage) && !!c.estates && Object.keys(c.estates).length >= 8 && !!c.estates.burghers && !!c.estates.officials));
   check('save deletion works', deleteSlot(storage, 1).ok && listSaves(storage).find(x => x.slot === 1)?.empty === true);
   check('corrupt save returns an error instead of crashing', loadFromSlot(storage, 'missing').ok === false);
   // corrupted JSON
@@ -1043,6 +1043,161 @@ section('Country identities, difficulty, dossiers and province history');
   const loadedDiff = loadFromSlot(memDiff, 1);
   check('saves store the real difficulty and restore it on load', savedDiff.ok && savedDiff.meta.difficulty === 'hard' && loadedDiff.ok && loadedDiff.state.settings.difficulty === 'hard');
   check('difficulty, achievement and month data are complete and translated', GS_AI_DIFFICULTY_IDS.length === 4 && GS_AI_DIFFICULTY_IDS.every(id => !!(GS_AI_DIFFICULTIES[id].name && GS_AI_DIFFICULTIES[id].desc)) && GS_ACHIEVEMENTS.every(a => !!(a.name && a.desc)) && GS_MONTH_KEYS.length === 12 && deDict['January'] && plDict['January'] && Array.isArray(UI_KEYS.extra));
+}
+
+// =================================================================== 17. 1.7.0 ECONOMY, DIPLOMACY, CHAINS AND SAVES
+section('1.7.0 deep simulation: projects, region profiles, diplomacy, chains and saves');
+{
+  // --- National projects: start, cost growth, completion and lasting modifiers
+  const gP = newGame({ seed: 1701 }); const sP = gP.state; const cP = sP.countries.iberia;
+  cP.treasury = 3000; cP.resources.timber = 800; cP.resources.stone = 800; cP.resources.iron = 800;
+  const modsBefore = effectiveModifiers(sP, cP.id);
+  const defH = GS_PROJECT_BY_ID.highways;
+  const cost1 = projectCost(sP, cP, defH);
+  const start = startNationalProject(sP, cP, 'highways', true);
+  check('national project starts, stores active work and spends gold', start.ok && cP.activeProject && cP.activeProject.id === 'highways' && projectLevel(cP, 'highways') === 0 && cost1.gold > 0);
+  const blocked = startNationalProject(sP, cP, 'academies', true);
+  check('only one national project can run at a time', blocked.ok === false && cP.activeProject.id === 'highways');
+  const cost2 = (() => { const old = cP.projects.highways; cP.projects.highways = 1; const v = projectCost(sP, cP, defH); cP.projects.highways = old; return v; })();
+  check('project cost and duration grow with each level', cost2.gold > cost1.gold && projectDays({ ...cP, projects: { highways: 1 } }, defH) > projectDays(cP, defH));
+  const projDays = projectDays(cP, defH);
+  simulateDays(sP, projDays + 25);
+  const modsAfter = effectiveModifiers(sP, cP.id);
+  check('national project completes and leaves permanent modifiers', projectLevel(cP, 'highways') === 1 && !cP.activeProject && (modsAfter.buildSpeed || 0) > (modsBefore.buildSpeed || 0) + 0.02 && (modsAfter.tradeMult || 0) > (modsBefore.tradeMult || 0));
+  // --- Province identity, trade hubs, landmarks and integration
+  const provP = Object.values(sP.provinces).find(p => p.owner === 'iberia' && p.controller === 'iberia' && !p.capital);
+  const hubBefore = provinceTradeHubLevel(provP);
+  provP.buildings = { ...(provP.buildings || {}), market: 2, exchange: 1, port: 2 };
+  syncProvinceLandmarks(sP, provP);
+  check('trade hub level, specialisation and landmarks follow real buildings', provinceTradeHubLevel(provP) >= 3 && provinceTradeHubLevel(provP) > hubBefore && provinceSpecialization(provP) === 'trade' && provP.landmarks.includes('merchant_exchange') && provP.landmarks.includes('great_market') && !!GS_PROVINCE_ROLES.trade && !!GS_LANDMARKS.merchant_exchange);
+  const maxIntegration = Math.max(...countryProvinces(sP, 'iberia').map(p => provinceIntegration(sP, p)));
+  check('regional integration rewards developed neighbouring provinces', maxIntegration > 0 && Number.isFinite(maxIntegration));
+  check('strategic resource balance and shortage fields exist after simulation', !!cP.resourceBalance && typeof cP.resourceBalance.iron === 'object' && Array.isArray(cP.shortages) && typeof cP.overextension === 'number' && GS_PROJECTS.length === 6 && GS_CHAIN_EVENTS.length === 16 && GS_BUILDINGS.some(b => b.id === 'exchange'));
+
+  // --- Diplomacy: aid, loans, swap, conference, mediation, coalition
+  const gD = newGame({ seed: 1703 }); const sD = gD.state; const cD = sD.countries.iberia; cD.treasury = 3000; cD.influence = 120;
+  let pair = null;
+  for (const pA of countryProvinces(sD, 'iberia')) {
+    if (pA.capital || pA.controller !== 'iberia') continue;
+    const geo = sD.world.provinces.find(g => g.id === pA.id);
+    for (const ni of geo?.neighbors || []) {
+      const gB = sD.world.provinces[ni]; const pB = gB ? sD.provinces[gB.id] : null; const owner = pB ? sD.countries[pB.owner] : null;
+      if (!pB || !owner || owner.defeated || pB.owner === 'iberia' || pB.controller !== pB.owner || pB.capital) continue;
+      if (areAtWar(sD, 'iberia', pB.owner) || areRivals(sD, 'iberia', pB.owner) || areAtWar(sD, pB.owner, 'iberia')) continue;
+      if (countryProvinces(sD, pB.owner).length <= 1) continue;
+      pair = { pA, pB, target: owner }; break;
+    }
+    if (pair) break;
+  }
+  check('a border province pair exists for exchange tests', !!pair);
+  if (pair) {
+    const target = pair.target; const pk = pairKey(cD.id, target.id);
+    sD.diplomacy.relations[pk] = 70; sD.diplomacy.trust[pk] = 70;
+    const relBefore = getRelation(sD, cD.id, target.id); const goldBefore = cD.treasury;
+    const aid = sendAid(sD, cD.id, target.id, 40, true);
+    check('economic aid transfers gold and raises relations', aid.ok && cD.treasury === goldBefore - 40 && getRelation(sD, cD.id, target.id) > relBefore);
+    target.treasury = 10; cD.treasury = 3000; target.personality = target.personality === 'isolationist' ? 'economic' : target.personality;
+    sD.diplomacy.relations[pk] = 70; sD.diplomacy.trust[pk] = 70;
+    const loanRes = proposeLoan(sD, cD.id, target.id, 100, 60, true);
+    const activeLoan = loanRes.ok && loanRes.accepted ? activeLoansFor(sD, target.id).find(l => l.lender === cD.id) : null;
+    check('loan proposal evaluates and creates an active loan with interest', loanRes.ok && loanRes.accepted === true && !!activeLoan && activeLoan.balance === 100 && activeLoan.rate >= 0.04 && loanRate(sD, target.id) > 0 && maxLoanAmount(sD, target.id) >= 80);
+    if (activeLoan) {
+      target.treasury = 1000;
+      const rep = repayLoan(sD, target.id, activeLoan.id);
+      check('borrower can repay a loan early', rep.ok && rep.loan.status === 'repaid' && activeLoansFor(sD, target.id).length === 0);
+    }
+    // Equalise the two provinces so the exchange is fair, then swap them.
+    Object.assign(pair.pB, { population: pair.pA.population, economy: pair.pA.economy, industry: pair.pA.industry, strategicValue: pair.pA.strategicValue, infrastructure: pair.pA.infrastructure, development: pair.pA.development, buildings: { ...(pair.pA.buildings || {}) }, resource: pair.pA.resource });
+    sD.diplomacy.relations[pk] = 70; sD.diplomacy.trust[pk] = 70;
+    const ownerBeforeA = pair.pA.owner, ownerBeforeB = pair.pB.owner;
+    const swap = proposeProvinceSwap(sD, cD.id, target.id, pair.pA.id, pair.pB.id);
+    check('province exchange swaps ownership and keeps both realms intact', swap.ok && swap.accepted === true && pair.pA.owner === ownerBeforeB && pair.pB.owner === ownerBeforeA && provinceSwapValue(sD, pair.pA.id) > 0);
+  }
+  // Conference and mediation in a clean world
+  const gC = newGame({ seed: 1704 }); const sC = gC.state; const cC = sC.countries.iberia; cC.treasury = 3000; cC.influence = 120;
+  for (const w of sC.wars) if (!w.ended && (w.attackers.includes('iberia') || w.defenders.includes('iberia'))) w.ended = true;
+  const conf = hostConference(sC, cC.id, 'trade', true);
+  check('international conference costs gold and influence and adds a modifier', conf.ok && conf.accepted === true && conf.participants >= 2 && (cC.modifiers || []).some(m => m.label === 'conference_trade') && (sC.diplomacy.conferences || []).some(x => x.host === 'iberia'));
+  const ais = Object.values(sC.countries).filter(o => o.id !== 'iberia' && !o.defeated);
+  let med = null;
+  for (let i = 0; i < ais.length && !med; i++) for (let j = i + 1; j < ais.length && !med; j++) {
+    const a = ais[i], b = ais[j];
+    if (areAtWar(sC, a.id, b.id) || areAtWar(sC, a.id, 'iberia') || areAtWar(sC, b.id, 'iberia')) continue;
+    const warRes = declareWar(sC, a.id, b.id);
+    if (!warRes.ok) continue;
+    const war = sC.wars.find(w => !w.ended && ((w.attackers.includes(a.id) && w.defenders.includes(b.id)) || (w.attackers.includes(b.id) && w.defenders.includes(a.id))));
+    if (!war) continue;
+    war.startDay = sC.dayCount - 240; war.scoreA = 0; war.scoreD = 0; a.warExhaustion = 80; b.warExhaustion = 80;
+    cC.treasury = 3000; cC.influence = 120;
+    const r = mediatePeace(sC, cC.id, a.id, b.id, true);
+    med = { ok: r.ok, accepted: r.accepted, ended: war.ended || war.endedDay != null, reason: r.reason };
+  }
+  check('mediation between two warring realms can broker a white peace', !!med && med.ok && med.accepted === true && med.ended, JSON.stringify(med));
+  check('aggression score identifies dangerous great powers', (() => { const gK = newGame({ seed: 1705 }); const sK = gK.state; const t = Object.values(sK.countries).find(o => o.id !== 'iberia' && !o.defeated); t.diplomaticReputation = 10; return aggressionScore(sK, t.id).eligible === true && aggressionScore(sK, t.id).score > 0; })());
+  // Coalition formation in a clean game
+  const gK = newGame({ seed: 1706 }); const sK = gK.state; const cK = sK.countries.iberia; cK.treasury = 3000; cK.influence = 200; cK.diplomaticReputation = 80;
+  const targetK = Object.values(sK.countries).find(o => o.id !== 'iberia' && !o.defeated && !areAtWar(sK, 'iberia', o.id));
+  if (targetK) {
+    targetK.diplomaticReputation = 10;
+    for (const o of Object.values(sK.countries)) {
+      if (o.id === 'iberia' || o.id === targetK.id || o.defeated) continue;
+      const pt = pairKey(o.id, targetK.id), pl = pairKey(o.id, cK.id);
+      sK.diplomacy.relations[pt] = -60; sK.diplomacy.trust[pt] = 30;
+      sK.diplomacy.relations[pl] = 60; sK.diplomacy.trust[pl] = 80;
+    }
+    const co = formCoalition(sK, cK.id, targetK.id, true);
+    check('coalition can be formed against an aggressive realm and dissolved by its leader', co.ok && co.coalition.members.includes(cK.id) && co.coalition.active === true && leaveCoalition(sK, cK.id, co.coalition.id).ok === true);
+  }
+
+  // --- Event chains tied to real state, choice effects and localized entries
+  const gE = newGame({ seed: 1707 }); const sE = gE.state; const cE = sE.countries.iberia;
+  succeedRuler(sE, cE);
+  const def0 = GS_CHAIN_EVENT_BY_ID.chain_new_crown; const ctx0 = chainContext(sE, cE, def0);
+  check('succession triggers the first stage of its event chain from real state', !!def0 && def0.stage === 0 && !!ctx0 && chainTriggerMet(sE, cE, def0, ctx0));
+  const ev1 = { id: sE.nextId.event++, eventId: def0.id, countryId: cE.id, day: sE.dayCount };
+  sE.events.queue.push(ev1);
+  const res1 = resolveEventChoice(sE, ev1.id, 0);
+  check('chain event resolves, advances its chain and stores localized history', res1.ok && cE.chains.succession_crisis.stage === 1 && Array.isArray(sE.history) && entryText(sE.history[sE.history.length - 1]).length > 0 && sE.history.some(h => h.key === 'history.eventChoice'));
+  const provE = countryProvinces(sE, 'iberia').find(p => p.controller === 'iberia' && !p.capital);
+  provE.buildings = { ...(provE.buildings || {}), market: 2, exchange: 1 };
+  cE.chains.trade_charter_city = { stage: 0 };
+  cE.resources.timber = 500; cE.treasury += 200;
+  const defT = GS_CHAIN_EVENT_BY_ID.chain_merchant_charter; const ctxT = chainContext(sE, cE, defT);
+  const trigT = chainTriggerMet(sE, cE, defT, ctxT);
+  const ev2 = { id: sE.nextId.event++, eventId: defT.id, countryId: cE.id, provinceId: provE.id, day: sE.dayCount };
+  sE.events.queue.push(ev2);
+  const ecoBefore = provE.economy; const res2 = resolveEventChoice(sE, ev2.id, 0);
+  check('province chain event checks real trade hub state and applies a provincial boost', trigT === true && res2.ok && provE.economy > ecoBefore && cE.chains.trade_charter_city.provinceId === provE.id && getEventVars(sE, ev2).province === provE.name && getEventDef(defT.id) === defT);
+  setLang('de');
+  const deEntry = entryText({ key: 'history.projectStart', vars: { country: 'Iberien', project: 'Königliche Fernstraßen', level: 2 } });
+  setLang('pl');
+  const plEntry = entryText({ key: 'notify.strategicShortage', vars: { resource: 'Eisen' } });
+  setLang('en');
+  check('dynamic history and notification keys render in German and Polish', deEntry.includes('Iberien') && deEntry.includes('begann') && plEntry.includes('Brak strategiczny') && plEntry.includes('Eisen'));
+
+  // --- AI invests in national projects over time
+  const gAI = newGame({ seed: 1708 }); const sAI = gAI.state;
+  for (const o of Object.values(sAI.countries)) { if (o.id === 'iberia' || o.defeated) continue; o.treasury = 2500; o.resources.timber = 600; o.resources.stone = 600; o.resources.iron = 600; }
+  simulateDays(sAI, 420);
+  const aiProject = Object.values(sAI.countries).some(o => o.id !== 'iberia' && (o.activeProject || Object.values(o.projects || {}).some(v => v > 0)));
+  check('AI realms invest in national projects during long simulations', aiProject);
+
+  // --- Save export, import, schema 2 migration and pre-migration backup
+  const gS = newGame({ seed: 1709 }); const sS = gS.state;
+  const exp = exportSave(sS);
+  const imp = importSave(exp.text);
+  const badImp = importSave('{broken');
+  check('save export and import round-trip keeps the current schema', exp.ok && exp.filename.endsWith('.json') && imp.ok && imp.state.schema === 3 && imp.state.gameVersion === GS_GAME_VERSION && badImp.ok === false && typeof badImp.reason === 'string' && badImp.reason.startsWith('Import failed: '));
+  const raw2 = JSON.parse(serializeState(sS)); raw2.meta.schema = 2; raw2.state.schema = 2; raw2.state.gameVersion = '1.6.0';
+  for (const c of Object.values(raw2.state.countries)) { delete c.projects; delete c.activeProject; delete c.chains; delete c.resourceBalance; delete c.shortages; }
+  for (const p of Object.values(raw2.state.provinces)) { delete p.landmarks; delete p.migrationNet; }
+  delete raw2.state.diplomacy.loans; delete raw2.state.diplomacy.coalitions; delete raw2.state.diplomacy.conferences;
+  const stB = new MemStorage(); stB.setItem('gs_save_1', JSON.stringify(raw2));
+  const listedB = listSaves(stB);
+  const loadB = loadFromSlot(stB, 1);
+  const backupRaw = stB.getItem('gs_save_backup_1');
+  check('schema 2 save is listed as needing migration and keeps a backup of the original', listedB.find(x => x.slot === 1)?.needsMigration === true && loadB.ok && loadB.migratedFrom === 2 && loadB.backupKey === 'gs_save_backup_1' && !!backupRaw && JSON.parse(backupRaw).meta.schema === 2);
+  check('schema 2 save migrates to schema 3 with projects, loans, landmarks and chains', loadB.ok && loadB.state.schema === 3 && Array.isArray(loadB.state.diplomacy.loans) && Array.isArray(loadB.state.diplomacy.coalitions) && loadB.state.countries.iberia.projects && Object.values(loadB.state.provinces).every(p => Array.isArray(p.landmarks)) && Object.values(loadB.state.countries).every(c => !!c.chains));
 }
 
 // =================================================================== SUMMARY

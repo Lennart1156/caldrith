@@ -39,7 +39,7 @@ export class Renderer3D {
     this.graphics = resolveGraphics(opts.graphics || { quality: 'medium' });
     this.fps = new FrameCounter();
     this.raf = 0; this.lastNow = 0; this.lastTerrainBuild = 0; this.lastMarkerBuild = 0; this.lastHover = 0;
-    this.terrainSig = ''; this.lastBuildDay = -1; this.lastDynamicDay = -1; this._lastDetail = -1; this._lastSigCheck = 0;
+    this.terrainSig = -1; this.borderSig = -1; this._lastLabelKey = ''; this.lastBuildDay = -1; this.lastDynamicDay = -1; this._lastDetail = -1; this._lastSigCheck = 0;
     this.stats = { triangles: 0, drawCalls: 0, labels: 0, resolution: '0×0', lod: 1, blend: 0, view: '2d', shadows: false };
     this.keys = new Set();
     this.drag = null; this.pointers = new Map(); this.pinch = 0; this.pinchMid = null;
@@ -194,19 +194,20 @@ export class Renderer3D {
       const s = this.state;
       if (s.settings && s.settings.camera) this.camera.setState(s.settings.camera, true);
       else this.camera.setViewPreset('2d', true);
-      this.terrainSig = ''; this.lastTerrainBuild = 0; this.lastMarkerBuild = 0; this.lastDynamicDay = -1; this._lastSigCheck = 0;
+      this.terrainSig = -1; this.borderSig = -1; this._lastLabelKey = ''; this.lastTerrainBuild = 0; this.lastMarkerBuild = 0; this.lastDynamicDay = -1; this._lastSigCheck = 0;
       this._lastShadowSun = null;
     }
   }
-  setMapMode(mode) { this.mapMode = mode; this.terrainSig = ''; }
+  setMapMode(mode) { this.mapMode = mode; this.terrainSig = -1; this.borderSig = -1; }
   setSelection(provinceId, countryId) {
     if (this.selProvince === provinceId && this.selCountry === countryId) return;
-    this.selProvince = provinceId || null; this.selCountry = countryId || null; this.terrainSig = '';
+    this.selProvince = provinceId || null; this.selCountry = countryId || null; this.terrainSig = -1; this.borderSig = -1; this._lastLabelKey = '';
     if (this.ready && this.state) { this.rebuildBorders(); this.rebuildHighlight(); }
   }
   setGraphics(graphics = {}) {
     const prevShadowSize = this.graphics.shadowSize;
     this.graphics = resolveGraphics({ ...this.graphics, ...graphics });
+    this.borderSig = -1; this._lastLabelKey = '';
     this.camera.far = 8 + (this.graphics.renderDistance || 1) * 12;
     this.canvas.style.imageRendering = 'auto';
     if (this.ready && this.graphics.shadowSize !== prevShadowSize) this.ensureShadowMap();
@@ -249,8 +250,11 @@ export class Renderer3D {
     this.lastBuildDay = s.dayCount;
     this.terrainSig = this.computeTerrainSig();
   }
-  rebuildBorders() {
+  rebuildBorders(force = false) {
     const s = this.state; if (!s || !this.gl) return;
+    const sig = this.computeBorderSig();
+    if (!force && sig === this.borderSig) return;
+    this.borderSig = sig;
     this.uploadMesh(this.borders, buildBorders(s, this.selProvince, this.selCountry, this.graphics.showBorders !== false, 1));
   }
   rebuildHighlight() {
@@ -275,11 +279,22 @@ export class Renderer3D {
     this.lastDynamicDay = s.dayCount;
     void force;
   }
+  // Compact 32-bit hashes replace long strings: no per-check string allocation, still sensitive to every map input.
   computeTerrainSig() {
-    const s = this.state; if (!s) return '';
-    let sig = this.mapMode + '|' + (s.settings?.colorblind ? 1 : 0) + '|' + (this.selCountry || '') + '|' + (s.settings?.historyYear || 'live');
-    for (const p of Object.values(s.provinces)) sig += (p.controller === p.owner ? 'o' : 'x') + p.owner + '>' + p.controller + ';';
-    return sig;
+    const s = this.state; if (!s) return -1;
+    let h = 2166136261;
+    const add = (str) => { for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } };
+    add(this.mapMode); add(s.settings?.colorblind ? 'c' : '-'); add(this.selCountry || ''); add(String(s.settings?.historyYear || 'live'));
+    for (const p of Object.values(s.provinces)) { add(p.owner || ''); add('>'); add(p.controller || ''); add(p.controller === p.owner ? 'o' : 'x'); }
+    return h | 0;
+  }
+  computeBorderSig() {
+    const s = this.state; if (!s) return -1;
+    let h = 2166136261;
+    const add = (str) => { for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } };
+    add(this.mapMode); add(this.selCountry || ''); add(this.selProvince || ''); add(this.graphics.showBorders === false ? '0' : '1');
+    for (const p of Object.values(s.provinces)) { add(p.owner || ''); add('>'); add(p.controller || ''); }
+    return h | 0;
   }
   resize() {
     if (!this.canvas || typeof window === 'undefined') return;
@@ -296,11 +311,12 @@ export class Renderer3D {
       if (this.labelCanvas.width !== lw || this.labelCanvas.height !== lh) { this.labelCanvas.width = lw; this.labelCanvas.height = lh; }
       this.labelDpr = ldpr;
     }
+    this._lastLabelKey = '';
     this.stats.resolution = `${c.width}×${c.height}`;
   }
   checkRebuild(now) {
     const s = this.state; if (!s || !this.ready) return;
-    if (!this._lastSigCheck || now - this._lastSigCheck > 250) {
+    if (!this._lastSigCheck || now - this._lastSigCheck > 280) {
       this._lastSigCheck = now;
       const sig = this.computeTerrainSig();
       if (sig !== this.terrainSig && this.terrain) this.rebuildTerrain();
@@ -309,11 +325,15 @@ export class Renderer3D {
     const detail = this.detailLevel();
     const detailChanged = detail !== this._lastDetail;
     if (detailChanged) this.rebuildStatic();
-    if (now - this.lastTerrainBuild > 1500 && s.dayCount !== this.lastBuildDay) {
-      if (this.mapMode === 'weather' || this.mapMode === 'stability' || this.mapMode === 'supply' || this.mapMode === 'trade') this.rebuildTerrain();
-      else { this.rebuildStatic(); this.lastBuildDay = s.dayCount; this.terrainSig = this.computeTerrainSig(); }
+    const dynamicMap = this.mapMode === 'weather' || this.mapMode === 'stability' || this.mapMode === 'supply' || this.mapMode === 'trade';
+    if (s.dayCount !== this.lastBuildDay && now - this.lastTerrainBuild > 1500) {
+      this.lastBuildDay = s.dayCount;
+      if (dynamicMap) { if (now - this.lastTerrainBuild > 3200) this.rebuildTerrain(); }
+      else this.rebuildBorders();
     }
-    if (now - this.lastMarkerBuild > 450 && (s.dayCount !== this.lastDynamicDay || detailChanged)) this.rebuildDynamic();
+    // Marker geometry is heavier (towns, armies, fleets, routes); rebuild it less often while the player drags the camera.
+    const markerDelay = (this.drag || this.pointers.size > 0) ? 900 : 450;
+    if (now - this.lastMarkerBuild > markerDelay && (s.dayCount !== this.lastDynamicDay || detailChanged)) this.rebuildDynamic();
   }
 
   // Sun direction, colours, season and slow time-of-day cycle. This only affects rendering.
@@ -490,6 +510,11 @@ export class Renderer3D {
     if (!this.labelCanvas) return;
     const ctx = this.labelCanvas.getContext('2d'); if (!ctx) return;
     const dpr = this.labelDpr || 1; const w = this.cssW, h = this.cssH;
+    // Skip redundant label repaints while camera, selection and simulation day are unchanged.
+    const cam = this.camera;
+    const key = [Math.round(cam.target.x * 500), Math.round(cam.target.z * 500), Math.round(cam.yaw * 250), Math.round(cam.pitch * 250), Math.round(cam.dist * 250), Math.round((cam.viewBlend || 0) * 250), w, h, this.selProvince || '', this.selCountry || '', this.hoverId || '', this.state?.dayCount ?? 0, g.labelDensity, g.showLabels !== false ? 1 : 0, Math.round(relief * 100)].join('|');
+    if (key === this._lastLabelKey) return;
+    this._lastLabelKey = key;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, this.labelCanvas.width, this.labelCanvas.height);
     ctx.scale(dpr, dpr);
     const labels = buildLabels(this.state, this.camera, w, h, g.labelDensity, g.showLabels !== false, {

@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy Design
 
-Version 1.6.0 · menu entry **Grand Strategy** · one dynamic 2D/3D world map
+Version 1.7.0 · menu entry **Grand Strategy** · one dynamic 2D/3D world map
 
 ## 1. Vision
 
@@ -10,6 +10,14 @@ Caldrith now holds two games in one world:
 - **Grand Strategy** — a slower-burning realm simulation on `strategy.html`: govern one of eight medieval realms (or watch all eight in Observer Mode), manage provinces, taxes, estates, laws, research, courts, diplomacy, armies and navies across decades of a living map of Europe.
 
 The design goal is **readable depth**: every number on screen has a cause the player can trace, every action goes through one validated command path, and the world keeps running believably when the player is not clicking.
+
+## 1.1 What 1.7.0 adds in depth
+
+- **Economy:** six national projects with five levels each and permanent national modifiers; a new Merchant Exchange building (16 buildings total); province roles, five trade-hub tiers, regional integration, net migration and landmarks; monthly strategic supply and demand for tools, iron, horses, cloth, salt and luxury goods with shortages; overextension beyond twelve provinces; higher army, fleet, court and treaty upkeep; a temporary reconstruction dividend after war.
+- **Diplomacy:** province sales and border exchanges with compensation, economic aid, loans with interest and default, international peace and trade conferences, mediation between two warring realms, multi-stage peace counter-offers, coalitions against aggressive great powers, mutual guarantee requests, and three lasting treaties (joint infrastructure pact, joint trading company, strategic partnership).
+- **Event chains:** eight two-stage chains (16 events) tied to real state: crisis and reform, long peace, succession, merchant charters, defeat, great works, vassal autonomy and crowded trade cities.
+- **Saves:** schema 3, migration from every older schema with a pre-migration backup, JSON export and import, readable errors and migration hints in the save list.
+- **World map:** one shared state for 2D and 3D, lighter renderer checks (hashed terrain/border signatures, throttled marker rebuilds while dragging, label repaint skipping when idle), touch/pinch support and automatic 2D fallback with retry after WebGL context loss.
 
 ## 2. Pillars
 
@@ -39,7 +47,7 @@ The design goal is **readable depth**: every number on screen has a cause the pl
 
 - **Nine resources**: food, timber, stone, iron, horses, tools, cloth, salt, luxury goods. Provinces produce goods by population, economy, industry, development, stability, terrain, season, weather and local buildings; surplus goods can be sold and shortages bought on a dynamic market with price drift.
 - **Treasury**: taxes and trade income flow in monthly; expenses cover army and fleet upkeep, administration, court, building upkeep, research and debt interest. Treasury below −800 triggers sovereign default: debt is written off with a stability and prestige penalty.
-- **15 province buildings**: farmsteads, dirt roads, market town, workshops, mines, harbour (coastal only), fortifications, grammar school, church and monastery, town hall, warehouses, university (requires a grammar school), **bridges and culverts** (require a road level), **public granaries** and **Sawmills** (raise timber output in forested/timber provinces). Each has a cost, build time, level cap and local effects; construction cost changes with terrain (mountains and dense forests cost more, river/coast provinces cheaper to supply), is queued per realm (province queue cap 5), and can be prioritised or cancelled for a 50% refund.
+- **16 province buildings**: farmsteads, dirt roads, market town, **Merchant Exchange** (requires a market town level 2; raises trade, tax and trade-hub tier), workshops, mines, harbour (coastal only), fortifications, grammar school, church and monastery, town hall, warehouses, university (requires a grammar school), **bridges and culverts** (require a road level), **public granaries** and **Sawmills** (raise timber output in forested/timber provinces). Each has a cost, build time, level cap and local effects; construction cost changes with terrain (mountains and dense forests cost more, river/coast provinces cheaper to supply), is queued per realm (province queue cap 5), and can be prioritised or cancelled for a 50% refund.
 - **Development**: provinces can be developed directly with gold and stone for long-term output growth; cost depends on terrain, and rich AI realms do this automatically. Terrain also changes defence, supply and trade output, so the same building is not equally good everywhere.
 - **Trade**: trade agreements generate income; trade routes feed the trade map mode and 3D routes.
 - **Food and manpower**: food shortages hurt stability and population; manpower feeds army recruitment. Market trading, seasonal modifiers and weather make the economy vary year to year.
@@ -136,7 +144,7 @@ Every non-player realm is governed independently by a utility AI (`ai.js`) with 
 
 ## 11. Languages
 
-English is the source language; German and Polish dictionaries cover **2,531 keys** each with matching `{placeholders}`, no missing keys and no empty entries (`node tools/langcheck.mjs` reports 39 unused/dynamic extra keys, mostly generated text). Static UI, data registries, months and dates are localised; dynamic narrative sentences in history, notifications and province histories stay English. Language can be switched live in Settings; `<html lang>` updates. Classic RTS translations remain intact inside the larger dictionary.
+English is the source language; German and Polish dictionaries cover **2,931 keys** each with matching `{placeholders}`, no missing keys and no empty entries (`node tools/langcheck.mjs` reports 40 unused/dynamic extra keys, mostly generated text). Static UI, data registries, months and dates are localised. Dynamic history, notification and province-history entries store `key` and `vars` and render through `entryText()`; their 151 dotted keys have English defaults in `src/lang/en.js` and full German and Polish translations. Language can be switched live in Settings; `<html lang>` updates. Classic RTS translations remain intact inside the larger dictionary.
 
 ## 12. What is intentionally not in this version
 

@@ -7,12 +7,12 @@ import {
 } from './data_politics.js';
 import {
   GS_RESOURCES, GS_RESOURCE_IDS, GS_BUILDINGS, GS_BUILDING_BY_ID, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_GENERAL_TRAITS,
-  GS_ADMIRAL_TRAITS, GS_SCENARIO_BY_ID, GS_SCENARIOS, GS_POLICIES, GS_TERRAINS,
+  GS_ADMIRAL_TRAITS, GS_SCENARIO_BY_ID, GS_SCENARIOS, GS_POLICIES, GS_TERRAINS, GS_PROJECTS,
 } from './data_world.js';
 import { getWorld, GRID_W, GRID_H, lonToGrid } from './worldmap.js';
 
-export const GS_SCHEMA = 2;
-export const GS_GAME_VERSION = '1.6.0';
+export const GS_SCHEMA = 3;
+export const GS_GAME_VERSION = '1.7.0';
 export const FACTIONS = GS_ESTATE_KEYS;
 export const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'];
 
@@ -158,16 +158,127 @@ export function provinceWorkforce(p) {
 export function addProvinceHistory(state, p, type, text, extra = {}) {
   if (!p) return null;
   if (!Array.isArray(p.history)) p.history = [];
-  const item = { day: state?.dayCount || 0, date: formatDate(state?.date || { day: 1, month: 1, year: 1066 }), year: state?.date?.year || 0, type, text, ...extra };
+  const { key, vars, ...rest } = extra || {};
+  const item = { day: state?.dayCount || 0, date: formatDate(state?.date || { day: 1, month: 1, year: 1066 }), year: state?.date?.year || 0, type, text, ...rest };
+  if (key) { item.key = key; item.vars = vars || {}; }
   p.history.push(item);
   if (p.history.length > 30) p.history.splice(0, p.history.length - 30);
   return item;
 }
+// Render a stored history or notification entry in the current language. New entries carry key+vars; old plain text falls back to t(text).
+export function entryText(entry) {
+  if (!entry) return '';
+  if (entry.key) {
+    const vals = {};
+    for (const [k, v] of Object.entries(entry.vars || {})) vals[k] = typeof v === 'string' ? t(v) : v;
+    return t(entry.key, vals);
+  }
+  return t(entry.text || '');
+}
+
+// ------------------------------------------------------------------ province identity, trade hubs and regional integration
+export function provinceSpecialization(p) {
+  const b = p.buildings || {};
+  if ((b.exchange || 0) >= 1 || (b.market || 0) >= 2) return 'trade';
+  if ((b.port || 0) >= 2 || (p.port && (b.port || 0) >= 1 && ((b.market || 0) >= 1 || p.resource === 'salt'))) return 'maritime';
+  if ((b.workshop || 0) >= 2) return 'crafts';
+  if ((b.mine || 0) >= 2 || p.resource === 'iron' || p.resource === 'stone') return 'mining';
+  if (p.resource === 'timber' || p.terrain === 'forest' || (b.lumber || 0) >= 1) return 'timber';
+  if (p.resource === 'horses') return 'pastoral';
+  if (p.resource === 'grain' || (b.farm || 0) >= 2) return 'grain';
+  if ((b.fort || 0) >= 2 || p.terrain === 'mountains') return 'frontier';
+  if (p.terrain === 'coast') return 'maritime';
+  if (p.terrain === 'hills') return 'mining';
+  return 'grain';
+}
+export function provinceTradeHubPoints(p) {
+  const b = p.buildings || {};
+  let pts = (b.market || 0) * 1.0 + (b.exchange || 0) * 1.8 + (b.port || 0) * 0.6 + (b.road || 0) * 0.25 + (b.town_hall || 0) * 0.15 + (b.warehouse || 0) * 0.2;
+  pts += Math.max(0, (p.urbanShare || 0.14) - 0.14) * 6 + Math.max(0, (p.economy || 1) - 1) * 0.6 + Math.max(0, (p.development || 2) - 2) * 0.2;
+  return pts;
+}
+export function provinceTradeHubLevel(p) {
+  const pts = provinceTradeHubPoints(p);
+  if (pts >= 5.4) return 4;
+  if (pts >= 3.8) return 3;
+  if (pts >= 2.4) return 2;
+  if (pts >= 1.2) return 1;
+  return 0;
+}
+export function provinceLandmarks(p) {
+  const out = [];
+  const b = p.buildings || {};
+  const hub = provinceTradeHubLevel(p);
+  if (p.capital) out.push('royal_seat');
+  if ((b.market || 0) >= 2 || hub >= 3) out.push('great_market');
+  if ((b.port || 0) >= 2) out.push('great_harbour');
+  if ((b.university || 0) >= 1) out.push('university');
+  if ((b.fort || 0) >= 3) out.push('citadel');
+  if ((b.church || 0) >= 2) out.push('pilgrimage_site');
+  if ((b.road || 0) >= 3 && (p.infrastructure || 1) >= 3.2) out.push('crossroads');
+  if ((b.workshop || 0) >= 3) out.push('industrial_quarter');
+  if ((b.exchange || 0) >= 1) out.push('merchant_exchange');
+  return out;
+}
+// Regional integration: a province draws strength from developed, peaceful neighbours of the same realm.
+export function provinceIntegration(state, p) {
+  if (!p || p.controller !== p.owner) return 0;
+  const geo = state.world?.provinces?.find(g => g.id === p.id);
+  if (!geo || !Array.isArray(geo.neighbors)) return 0;
+  let sum = 0;
+  for (const ni of geo.neighbors) {
+    const g2 = state.world.provinces[ni];
+    const q = g2 ? state.provinces[g2.id] : null;
+    if (!q || q.owner !== p.owner || q.controller !== p.owner) continue;
+    sum += 0.018 + Math.min(0.03, Math.max(0, (q.infrastructure || 1) - 1) * 0.008) + (q.buildings?.road || 0) * 0.004 + (q.buildings?.market || 0) * 0.004 + (q.buildings?.exchange || 0) * 0.012 + (q.buildings?.bridge || 0) * 0.006;
+  }
+  return Math.min(0.24, sum);
+}
 
 // Effective modifiers combine national ideas, government, laws, technology, active focus, advisors and events.
+// Effective modifiers are read very often (daily upkeep, AI planning, panels). The cache key covers every input
+// that can change the result, so repeated reads stay cheap while returned values are always current.
+const MOD_CACHE = new WeakMap();
+const PROV_LIST = new WeakMap();
+function provinceListOf(state) {
+  let list = PROV_LIST.get(state);
+  if (!list || list.length !== Object.keys(state.provinces || {}).length) { list = Object.values(state.provinces || {}); PROV_LIST.set(state, list); }
+  return list;
+}
+function modifierSignature(state, c, cid) {
+  const parts = [c.government || '', c.doctrine || '', (c.traits && c.traits[0]) || ''];
+  if (c.traitDefs) for (const td of c.traitDefs) parts.push(td.id || td.name || '');
+  const laws = c.laws || {}; for (const cat of GS_LAWS) parts.push(laws[cat.id] || '');
+  parts.push(Object.keys(c.techs || {}).join(','));
+  parts.push((c.focusDone || []).join(','));
+  if (c.modifiers) for (const mod of c.modifiers) parts.push((mod.id || mod.label || '') + ':' + (mod.expiresDay || ''));
+  if (c.court && c.court.active) for (const r of GS_ADVISOR_ROLES) { const a = c.court.active[r.id]; if (a) parts.push(r.id + ':' + (a.id || '') + ':' + (a.effectiveness || 0) + ':' + (a.effect || '')); }
+  if (c.policies) for (const k in c.policies) parts.push(k + '=' + c.policies[k]);
+  if (c.scenarioMods) for (const k in c.scenarioMods) parts.push(k + '=' + c.scenarioMods[k]);
+  if (c.projects) for (const def of GS_PROJECTS) parts.push(def.id + ':' + (c.projects[def.id] || 0));
+  const treaties = state.diplomacy && state.diplomacy.treaties;
+  if (treaties) for (const tr of treaties) if (tr.a === cid || tr.b === cid) parts.push(tr.type + ':' + tr.a + ':' + tr.b);
+  let lr = 0, la = 0, ln = 0;
+  for (const pr of provinceListOf(state)) {
+    if (pr.controller !== cid) continue;
+    const lm = pr.localMods; if (!lm) continue;
+    lr += lm.researchMult || 0; la += lm.adminMult || 0; ln += lm.navalCap || 0;
+  }
+  parts.push(lr.toFixed(4), la.toFixed(4), ln.toFixed(4));
+  const r = c.ruler;
+  if (r) parts.push(String(r.adm || 4), String(r.dip || 4), String(r.mil || 4), r.alignment || '');
+  if (c.regency) parts.push(String(c.regency.untilYear));
+  if (c.budget) { const b = c.budget; parts.push(String(b.army ?? 1), String(b.works ?? 1), String(b.court ?? 1)); }
+  return parts.join('/');
+}
 export function effectiveModifiers(state, cid) {
   const c = getCountry(state, cid);
   if (!c) return {};
+  let cache = MOD_CACHE.get(state);
+  if (!cache) { cache = {}; MOD_CACHE.set(state, cache); }
+  const sig = modifierSignature(state, c, cid);
+  const hit = cache[cid];
+  if (hit && hit.sig === sig) return hit.mods;
   const m = {
     foodMult: 0, taxMult: 0, tradeMult: 0, buildSpeed: 0, researchMult: 0, diploMult: 0, adminMult: 0, armyAtk: 0, armyDef: 0,
     orgMult: 0, supplyMult: 0, navalCap: 0, popGrowth: 0, devDiscount: 0, fortMult: 0, recruitment: 0, marchSpeed: 0,
@@ -215,6 +326,18 @@ export function effectiveModifiers(state, cid) {
   const cul = GS_POLICIES.culture.find(p => p.id === policies.culture); if (cul) add(cul.effects);
   const rel = GS_POLICIES.religion.find(p => p.id === policies.religion); if (rel) add(rel.effects);
   add(c.scenarioMods || {});
+  // Completed national projects give permanent nationwide effects.
+  for (const def of GS_PROJECTS) {
+    const lvl = Math.min(def.maxLevel || 5, Math.floor(Number(c.projects?.[def.id]) || 0));
+    if (lvl > 0) for (let i = 0; i < lvl; i++) add(def.mods);
+  }
+  // Standing diplomatic agreements: joint infrastructure pacts and trading companies have real, lasting effects.
+  for (const tr of state.diplomacy?.treaties || []) {
+    if (tr.a !== cid && tr.b !== cid) continue;
+    if (tr.type === 'infrastructure_pact') { m.buildSpeed += 0.02; m.tradeMult += 0.02; m.adminMult += 0.01; }
+    else if (tr.type === 'trade_company') { m.tradeMult += 0.035; m.taxMult += 0.015; }
+    else if (tr.type === 'strategic_partnership') { m.diploMult += 0.08; m.tradeMult += 0.025; m.researchMult += 0.03; m.prestigePerTurn += 0.04; }
+  }
   // Local buildings (schools, town halls, harbours, warehouses) add a modest national share of their local modifiers.
   let localResearch = 0, localAdmin = 0, localNaval = 0;
   for (const pr of Object.values(state.provinces || {})) {
@@ -255,6 +378,7 @@ export function effectiveModifiers(state, cid) {
   m.recruitment += [-0.06, 0, 0.08][ba];
   m.armyRecovery += [-0.35, 0, 0.35][ba];
   m.armyEquip += [-0.3, 0, 0.3][ba];
+  cache[cid] = { sig, mods: m };
   return m;
 }
 
@@ -280,8 +404,16 @@ export function provinceOutput(state, p) {
   const b = p.buildings || {};
   const popK = p.population / 1000;
   const local = p.localMods || {};
-  const prodMult = 1 + Math.min(0.5, (local.production || 0) + (mods.production || 0));
-  const food = popK * 0.55 * p.agriculture * ter.food * seasonFood * weatherFood * dev * stab * (1 + Math.min(0.7, mods.foodMult || 0) + Math.min(0.3, local.foodMult || 0)) + (b.farm || 0) * 2.4;
+  const role = provinceSpecialization(p);
+  const hub = country ? provinceTradeHubLevel(p) : 0;
+  const integ = country ? provinceIntegration(state, p) : 0;
+  const roleBonus = {
+    grain: { food: 1.07 }, timber: { timber: 1.1 }, mining: { stone: 1.1, iron: 1.1 }, crafts: { tools: 1.12, cloth: 1.12 },
+    maritime: { salt: 1.1, trade: 1.1 }, pastoral: { horses: 1.12 }, frontier: {}, trade: { trade: 1.06 },
+  }[role] || {};
+  const roleMult = (k) => roleBonus[k] || 1;
+  const prodMult = (1 + Math.min(0.5, (local.production || 0) + (mods.production || 0))) * (1 + integ);
+  const food = (popK * 0.55 * p.agriculture * ter.food * seasonFood * weatherFood * dev * stab * (1 + Math.min(0.7, mods.foodMult || 0) + Math.min(0.3, local.foodMult || 0)) + (b.farm || 0) * 2.4) * roleMult('food') * (1 + integ * 0.4);
   // Timber follows real woodland: timber provinces and forests outproduce open grain country.
   const timberBase = def.resource === 'timber' ? 1.7 : def.terrain === 'forest' ? 0.95 : def.resource === 'grain' ? 0.45 : 0.35;
   const timber = ((b.lumber || 0) * 1.8 + timberBase * (def.terrain === 'forest' ? 1.15 : 1) * (1 + Math.min(0.5, mods.buildSpeed || 0)) + (b.market || 0) * 0.08) * prodMult;
@@ -290,24 +422,24 @@ export function provinceOutput(state, p) {
   const horses = (def.resource === 'horses' ? 1.8 : 0.35) * (0.8 + p.development * 0.06) * prodMult;
   const tools = ((b.workshop || 0) * 1.0 + (def.resource === 'tools' ? 1.5 : 0.15) + p.economy * 0.08 + (p.industry || 0) * 0.16) * prodMult;
   const cloth = ((b.workshop || 0) * 0.8 + (def.resource === 'cloth' ? 1.6 : 0.15) + p.economy * 0.06 + (p.industry || 0) * 0.14) * prodMult;
-  const salt = ((def.resource === 'salt' ? 1.6 : 0.05) + (b.port || 0) * 0.25) * prodMult;
+  const salt = ((def.resource === 'salt' ? 1.6 : 0.05) + (b.port || 0) * 0.25) * prodMult * roleMult('salt');
   const luxury = ((def.resource === 'luxury' ? 1.2 : 0.04) + (b.market || 0) * 0.15 + p.development * 0.05) * prodMult;
-  // Multipliers are capped so long campaigns cannot compound without limit.
+  // Multipliers are capped so long campaigns cannot compound without limit. Trade hubs and integrated regions add real local advantages.
   const tradeBonus = 1 + Math.min(0.5, (mods.tradeMult || 0) * 0.45);
-  const localTrade = 1 + Math.min(0.3, local.tradeMult || 0);
+  const localTrade = (1 + Math.min(0.3, local.tradeMult || 0)) * (1 + hub * 0.05) * (1 + integ * 1.2);
   // Workforce and learning shape output: high unemployment wastes labour and literacy lifts productivity.
   const labourFactor = 1 - Math.max(0, (p.unemployment ?? 0.06) - 0.06) * 0.8;
   const learningFactor = Math.max(0.9, Math.min(1.12, 0.94 + (p.literacy ?? 0.12) * 0.5));
-  const baseEconomy = (popK * 0.11 * p.economy * dev * stab * tradeBonus + (b.market || 0) * 1.8 + (b.workshop || 0) * 1.4 + (b.port || 0) * 1.3) * labourFactor * learningFactor;
+  const baseEconomy = (popK * 0.11 * p.economy * dev * stab * tradeBonus + (b.market || 0) * 1.8 + (b.exchange || 0) * 2.2 + (b.workshop || 0) * 1.4 + (b.port || 0) * 1.3) * labourFactor * learningFactor * (1 + hub * 0.04 + integ);
   const economy = baseEconomy;
   const terrainTrade = { coast: 1.12, plains: 1.05, hills: 0.98, forest: 0.94, mountains: 0.86 }[def.terrain] ?? 1;
   const taxBonus = 1 + Math.min(0.6, mods.taxMult || 0);
   const taxRateBonus = 1 + Math.max(-0.2, Math.min(0.45, mods.taxRate || 0));
   const adminBonus = 1 + Math.min(0.3, (mods.adminMult || 0) * 0.25);
-  const localTax = 1 + Math.min(0.25, local.taxMult || 0);
+  const localTax = (1 + Math.min(0.25, local.taxMult || 0)) * (1 + hub * 0.025);
   const tax = economy * 0.94 * taxBonus * taxRateBonus * adminBonus * localTax;
-  const trade = economy * 0.18 * (1 + Math.min(0.45, (mods.tradeMult || 0) * 0.4)) * localTrade * terrainTrade;
-  const supplyCap = 8 + (p.infrastructure - 1) * 1.1 + (b.warehouse || 0) * 3 + (b.road || 0) * 1.2 + (b.port || 0) * 1.5;
+  const trade = economy * 0.18 * (1 + Math.min(0.45, (mods.tradeMult || 0) * 0.4)) * localTrade * terrainTrade * roleMult('trade');
+  const supplyCap = 8 + (p.infrastructure - 1) * 1.1 + (b.warehouse || 0) * 3 + (b.road || 0) * 1.2 + (b.port || 0) * 1.5 + integ * 5 + hub * 0.5 + (role === 'frontier' ? 2 : 0);
   return { food, timber, stone, iron, horses, tools, cloth, salt, luxury, economy, tax, trade, supplyCap, seasonFood, weather, climate };
 }
 export function provinceWeather(state, lat, lon, season) {
@@ -402,7 +534,7 @@ export function createState(opts = {}) {
     seed, rng: (hashStr(String(seed) + scenario.id, 17) >>> 0) || 1,
     date: parseDate(scenario.startDate), startDate: parseDate(scenario.startDate), endDate: parseDate(scenario.endDate), dayCount: 0,
     speed: 1, paused: false, playerId, observer,
-    countries: {}, provinces: {}, diplomacy: { relations: {}, trust: {}, treaties: [], wars: [], vassals: {}, offers: [], marriages: [], rivals: [], memories: [] }, wars: [],
+    countries: {}, provinces: {}, diplomacy: { relations: {}, trust: {}, treaties: [], wars: [], vassals: {}, offers: [], marriages: [], rivals: [], memories: [], loans: [], coalitions: [], conferences: [] }, wars: [],
     armies: [], fleets: [], battles: [], battleReports: [], victory: { achieved: false, winner: null, condition: null, continued: false },
     trade: { prices: {}, agreements: [] }, events: { queue: [], cooldowns: {} }, history: [], notifications: [],
     stats: { yearly: [] }, mapHistory: [], nextId: { army: 1, fleet: 1, war: 1, battle: 1, treaty: 1, trade: 1, history: 1, notification: 1, event: 1, front: 1 },
@@ -438,6 +570,8 @@ export function createState(opts = {}) {
       cycle: { phase: 'Stable', momentum: 0, outputIndex: 100, sinceYear: startYear, badMonths: 0, goodMonths: 0, ema: null, history: [] },
       diplomaticReputation: 50,
       tradeIncome: 0, taxIncome: 0, warExhaustion: 0, scenarioMods: {}, objectives: [], construction: [], intel: { network: 20, counter: 20 }, achievements: [], achievementDates: {},
+      projects: {}, activeProject: null, chains: {}, lastWarEndDay: null, lastWarStartDay: null, lastWarLostDay: null, lastSuccessionDay: null,
+      lastTradeTreatyDay: null, lastGreatWorkDay: null, lastGreatWorkProvince: null, lastGreatWorkProject: null, overextension: 0, resourceBalance: {}, shortages: [],
       score: 0,
     };
     c.ruler.age = Math.max(18, c.ruler.age || 30);
@@ -505,7 +639,7 @@ export function createState(opts = {}) {
       livingStandard: 42 + Math.round(hf * 18) + (def.capital ? 5 : 0), unemployment: 0.05 + hf2 * 0.05,
       literacy: 0.1 + hf * 0.12 + (def.capital ? 0.06 : 0), climate: climateZone(def.lat, def.lon),
       buildings, port: !!(buildings.port > 0 && geo && geo.coastal), devastation: 0, occupiedSince: null, controlSince: null,
-      buildingsQueue: [], events: [], history: [],
+      buildingsQueue: [], events: [], history: [], landmarks: [], migrationNet: 0,
     };
     // Apply realm-specific starting buildings and development from the country identity profile.
     const cdef = GS_COUNTRY_BY_ID[def.country];
@@ -518,6 +652,7 @@ export function createState(opts = {}) {
       }
     }
     p.supplyCapacity = 8 + (p.infrastructure - 1) * 1.1 + (p.buildings.warehouse || 0) * 3 + (p.buildings.port || 0) * 1.5;
+    p.landmarks = provinceLandmarks(p);
     p.history.push({ day: 0, date: formatDate(state.date), year: state.date.year, type: 'founding', text: `${def.name} is part of ${country.name}.` });
     state.provinces[def.id] = p;
   }
@@ -563,8 +698,8 @@ export function createState(opts = {}) {
     }
   }
 
-  addHistory(state, { type: 'scenario', countryId: state.playerId, text: `${scenario.name} begins in ${state.date.year}.`, importance: 2 });
-  for (const c of Object.values(state.countries)) addHistory(state, { type: 'founding', countryId: c.id, text: `${c.name} is ruled by ${c.ruler.name} of the ${c.dynasty} dynasty.`, importance: 1 });
+  addHistory(state, { type: 'scenario', countryId: state.playerId, text: `${scenario.name} begins in ${state.date.year}.`, importance: 2, key: 'history.scenarioStart', vars: { scenario: scenario.name, year: state.date.year } });
+  for (const c of Object.values(state.countries)) addHistory(state, { type: 'founding', countryId: c.id, text: `${c.name} is ruled by ${c.ruler.name} of the ${c.dynasty} dynasty.`, importance: 1, key: 'history.founding', vars: { country: c.name, ruler: c.ruler.name, dynasty: c.dynasty } });
   recordYearlyStats(state, true);
   return state;
 }
@@ -604,13 +739,16 @@ export function createArmy(state, cid, provinceId, templateId, scale = 1, genera
 }
 
 export function addHistory(state, entry) {
-  const item = { id: state.nextId.history++, day: state.dayCount, date: formatDate(state.date), year: state.date.year, month: state.date.month, type: entry.type || 'event', countryId: entry.countryId || null, text: entry.text, importance: entry.importance || 1 };
+  const item = { id: state.nextId.history++, day: state.dayCount, date: formatDate(state.date), year: state.date.year, month: state.date.month, type: entry.type || 'event', countryId: entry.countryId || null, text: entry.text != null ? entry.text : t(entry.key, entry.vars), importance: entry.importance || 1 };
+  if (entry.key) { item.key = entry.key; item.vars = entry.vars || {}; }
   state.history.push(item);
   if (state.history.length > 2500) state.history.splice(0, state.history.length - 2500);
   return item;
 }
 export function notify(state, countryId, type, text, extra = {}) {
-  const n = { id: state.nextId.notification++, day: state.dayCount, date: formatDate(state.date), type, text, countryId, read: false, ...extra };
+  const { key, vars, ...rest } = extra || {};
+  const n = { id: state.nextId.notification++, day: state.dayCount, date: formatDate(state.date), type, text: text != null ? text : t(key, vars), countryId, read: false, ...rest };
+  if (key) { n.key = key; n.vars = vars || {}; }
   state.notifications.push(n);
   if (state.notifications.length > 400) state.notifications.splice(0, state.notifications.length - 400);
   return n;
@@ -633,6 +771,9 @@ export function recordYearlyStats(state, initial = false) {
       livingStandard: Math.round(provs.reduce((n, p) => n + (p.livingStandard || 45), 0) / Math.max(1, provs.length) * 10) / 10,
       literacyRate: Math.round(provs.reduce((n, p) => n + (p.literacy || 0), 0) / Math.max(1, provs.length) * 100) / 100,
       influence: Math.round(c.influence || 0), legitimacy: Math.round(c.legitimacy || 0),
+      debt: Math.max(0, Math.round(-c.treasury)), fleets: state.fleets.filter(f => f.country === c.id).reduce((n, f) => n + f.ships, 0),
+      projects: GS_PROJECTS.reduce((n, def) => n + (c.projects?.[def.id] || 0), 0),
+      overextension: Math.round(c.overextension || 0),
     };
   }
   snap.tension = typeof state.worldTension === 'number' ? state.worldTension : 0;

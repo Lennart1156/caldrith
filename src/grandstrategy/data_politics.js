@@ -336,3 +336,122 @@ export const GS_EVENTS = [
   ] },
 ];
 export const GS_EVENT_BY_ID = Object.fromEntries(GS_EVENTS.map(e => [e.id, e]));
+
+// Event chains: each chain has numbered stages. A stage becomes possible only through real state conditions
+// (crisis, long peace, succession, trade hub, lost war, great work, vassal liberty, crowded city).
+// Stage 0 is the opening event; after a choice is resolved the next stage unlocks. Triggers are evaluated in politics.js.
+export const GS_CHAIN_EVENTS = [
+  // 1. Economic crisis -> reform demands -> charter or crackdown
+  { id: 'chain_reform_petitions', chain: 'reform_demands', stage: 0, category: 'Political', trigger: 'reform_crisis', weight: 16, cooldownDays: 300,
+    title: 'Petitions of the Estates', desc: 'Hard times have brought guilds, clergy and peasants to the palace with demands for reform.',
+    choices: [
+      { text: 'Negotiate a reform programme with the estates.', effects: { gold: -70, stability: 4, legitimacy: 2, estate: { peasantry: 6, burghers: 5, merchants: 3, officials: 3, nobility: -2 } } },
+      { text: 'Refuse the demands and uphold the old order.', effects: { stability: -4, unrest: 5, estate: { nobility: 4, clergy: 3, peasantry: -8, burghers: -5 } } },
+    ] },
+  { id: 'chain_reform_charter', chain: 'reform_demands', stage: 1, category: 'Political', trigger: 'reform_movement', weight: 14, cooldownDays: 240,
+    title: 'A Reform Movement Spreads', desc: 'The towns and estates have organised leagues that demand a voice in law and taxes.',
+    choices: [
+      { text: 'Grant a charter of estates and towns.', effects: { influence: -8, stability: 5, legitimacy: 2, estate: { burghers: 8, merchants: 5, peasantry: 5, nobility: -4 }, tempMods: { days: 1825, mods: { taxMult: 0.03, stability: 1 }   } } },
+      { text: 'Dissolve the leagues and arrest their leaders.', effects: { gold: -60, stability: -3, unrest: 3, estate: { burghers: -10, peasantry: -6, military: 4, nobility: 4 } } },
+    ] },
+
+  // 2. Long peace -> years of plenty -> golden age
+  { id: 'chain_years_of_plenty', chain: 'peace_dividend', stage: 0, category: 'Economic', trigger: 'long_peace', weight: 12, cooldownDays: 500,
+    title: 'Years of Plenty', desc: 'Years without war have filled the granaries and the fairs. The towns ask how the peace should be spent.',
+    choices: [
+      { text: 'Charter fairs, roads and new markets.', effects: { gold: -80, prestige: 2, estate: { merchants: 6, burghers: 5, guilds: 4 }, tempMods: { days: 1825, mods: { tradeMult: 0.06, buildSpeed: 0.04 }   } } },
+      { text: 'Lower dues and let the people prosper.', effects: { gold: -30, stability: 3, estate: { peasantry: 7, merchants: 3 }, tempMods: { days: 1825, mods: { popGrowth: 0.004 }   } } },
+    ] },
+  { id: 'chain_golden_age', chain: 'peace_dividend', stage: 1, category: 'Economic', trigger: 'peace_high', weight: 12, cooldownDays: 500,
+    title: 'A Golden Age of Trade', desc: 'A decade of peace has made the realm a crossroads of merchants and scholars. The cities ask for fuller charters.',
+    choices: [
+      { text: 'Endow the cities and their companies.', effects: { gold: -120, prestige: 4, estate: { merchants: 8, burghers: 6, guilds: 3 }, tempMods: { days: 3650, mods: { tradeMult: 0.05, researchMult: 0.03 }   } } },
+      { text: 'Keep the peace without new privileges.', effects: { stability: 2, legitimacy: 1, estate: { nobility: 4, peasantry: 3 } } },
+    ] },
+
+  // 3. Throne change -> new crown -> rival court
+  { id: 'chain_new_crown', chain: 'succession_crisis', stage: 0, category: 'Dynastic', trigger: 'recent_succession', weight: 18, cooldownDays: 365,
+    title: 'The New Crown', desc: 'A new ruler has taken the throne. The great houses watch closely to see how the succession will be secured.',
+    choices: [
+      { text: 'Summon the estates and confirm the succession.', effects: { gold: -60, stability: 3, legitimacy: 4, estate: { nobility: 5, clergy: 4, burghers: 3 } } },
+      { text: 'Assert the crown’s right without delay.', effects: { prestige: 3, legitimacy: 1, stability: -2, estate: { nobility: -6, military: 4 } } },
+    ] },
+  { id: 'chain_rival_court', chain: 'succession_crisis', stage: 1, category: 'Dynastic', trigger: 'succession_feud', weight: 15, cooldownDays: 300,
+    title: 'A Rival Court', desc: 'A rival branch of the dynasty has gathered malcontents and foreign envoys at a separate court.',
+    choices: [
+      { text: 'Compromise and grant the rivals offices.', effects: { gold: -50, stability: 3, legitimacy: 2, estate: { nobility: 7, burghers: -2 } } },
+      { text: 'Confront the rival court and seize its lands.', effects: { legitimacy: 2, stability: -4, estate: { nobility: -10, military: 5 }, tempMods: { days: 730, mods: { armyDef: 0.03 }   } } },
+    ] },
+
+  // 4. Successful trade hub -> merchant charter -> great exchange
+  { id: 'chain_merchant_charter', chain: 'trade_charter_city', stage: 0, category: 'Economic', trigger: 'trade_hub', provinceContext: 'trade_hub', weight: 15, cooldownDays: 420,
+    title: 'A Merchant Charter in {province}', desc: 'Merchants of {province} have prospered from trade and ask for a charter to govern their market, weigh goods and keep a hall.',
+    choices: [
+      { text: 'Grant the charter and endow the exchange.', effects: { gold: -70, estate: { merchants: 6, burghers: 4, guilds: -2 } }, provinceBoost: { economy: 0.08, urbanShare: 0.02, localMods: { tradeMult: 0.03 }  } },
+      { text: 'Tax the foreign merchants and keep the market under crown officers.', effects: { gold: 60, stability: 1, estate: { merchants: -4, officials: 4 } } },
+    ] },
+  { id: 'chain_great_exchange', chain: 'trade_charter_city', stage: 1, category: 'Economic', trigger: 'trade_hub_high', provinceContext: 'trade_hub', weight: 14, cooldownDays: 420,
+    title: '{province} Becomes a Great Exchange', desc: 'The market of {province} now draws ships and caravans from across the continent. Its citizens ask for a permanent charter of rights.',
+    choices: [
+      { text: 'Confirm the city’s charter and its privileges.', effects: { prestige: 3, stability: 1, estate: { merchants: 8, burghers: 7, guilds: 3, nobility: -3 } }, provinceBoost: { economy: 0.1, localMods: { tradeMult: 0.04, taxMult: 0.02 }  } },
+      { text: 'Keep the city under direct royal rule.', effects: { gold: 50, legitimacy: 2, estate: { officials: 4, nobility: 3, burghers: -5, merchants: -4 } } },
+    ] },
+
+  // 5. Lost war -> inquiry -> reform league
+  { id: 'chain_after_defeat', chain: 'lost_war_reform', stage: 0, category: 'Military', trigger: 'recent_defeat', weight: 18, cooldownDays: 365,
+    title: 'After the Defeat', desc: 'The late war ended badly. Veterans, towns and estates demand an inquiry into the conduct of the war.',
+    choices: [
+      { text: 'Reform the army and open the officers’ rolls.', effects: { gold: -80, prestige: -1, stability: 2, estate: { burghers: 4, military: -3, officials: 3 }, tempMods: { days: 1825, mods: { armyDef: 0.05, armyEquip: 0.05 }   } } },
+      { text: 'Blame the commanders and quiet the talk.', effects: { stability: -2, legitimacy: 1, estate: { military: -8, nobility: 3 } } },
+    ] },
+  { id: 'chain_reform_league', chain: 'lost_war_reform', stage: 1, category: 'Political', trigger: 'defeat_unrest', weight: 15, cooldownDays: 300,
+    title: 'The Reform League', desc: 'The defeat still weighs on the realm. A league of towns and disgruntled officers demands a permanent council of war and finance.',
+    choices: [
+      { text: 'Create a council of war and finance.', effects: { influence: -8, stability: 4, estate: { burghers: 5, military: 4, officials: 4, nobility: -4 }, tempMods: { days: 3650, mods: { adminMult: 0.04, armyDef: 0.03 }   } } },
+      { text: 'Dissolve the league.', effects: { stability: -4, estate: { burghers: -8, military: -6, peasantry: -3, nobility: 4 } } },
+    ] },
+
+  // 6. Great work -> regional change -> new regional centre
+  { id: 'chain_new_work', chain: 'great_work_region', stage: 0, category: 'Economic', trigger: 'project_done', provinceContext: 'great_work', weight: 20, cooldownDays: 600,
+    title: 'A Great Work Changes {province}', desc: 'The new {project} is complete. Traders, craftsmen and settlers already gather near {province}, and the region is changing.',
+    choices: [
+      { text: 'Help the towns and settlers to settle.', effects: { gold: -50, stability: 2, estate: { burghers: 4, merchants: 4, peasantry: 4 } }, provinceBoost: { development: 1, economy: 0.06  } },
+      { text: 'Lease the new works to the guilds for revenue.', effects: { gold: 70, estate: { guilds: 5, merchants: -2 } }, provinceBoost: { localMods: { tradeMult: 0.02 }  } },
+    ] },
+  { id: 'chain_regional_centre', chain: 'great_work_region', stage: 1, category: 'Economic', trigger: 'project_followup', provinceContext: 'great_work', weight: 15, cooldownDays: 600,
+    title: 'A New Regional Centre', desc: 'The works around {province} attract craftsmen and merchants. It is becoming the economic heart of the region.',
+    choices: [
+      { text: 'Charter a regional fair and exchange.', effects: { gold: -60, prestige: 2, estate: { merchants: 6, guilds: 4, burghers: 4 } }, provinceBoost: { economy: 0.08, localMods: { tradeMult: 0.04 }  } },
+      { text: 'Collect tolls for the crown.', effects: { gold: 60, estate: { officials: 4, nobility: 2 } } },
+    ] },
+
+  // 7. Powerful vassal -> autonomy demand -> ultimatum
+  { id: 'chain_vassal_autonomy', chain: 'vassal_autonomy', stage: 0, category: 'Diplomatic', trigger: 'vassal_demand', vassalContext: true, weight: 18, cooldownDays: 400,
+    title: 'A Vassal Demands Autonomy', desc: '{vassal} has grown proud and wealthy. Its envoys demand fuller rights of law, tax and war.',
+    choices: [
+      { text: 'Grant wider autonomy within the realm.', effects: { stability: 2, prestige: -2, estate: { nobility: 3, burghers: 3 } }, vassalEffect: { liberty: -20, relation: 10  } },
+      { text: 'Refuse and remind the vassal of its oath.', effects: { prestige: 2, stability: -1, estate: { nobility: 2, military: 2 } }, vassalEffect: { liberty: 12, relation: -10  } },
+    ] },
+  { id: 'chain_vassal_ultimatum', chain: 'vassal_autonomy', stage: 1, category: 'Diplomatic', trigger: 'vassal_ultimatum', vassalContext: true, weight: 18, cooldownDays: 300,
+    title: '{vassal} Threatens to Break Its Oath', desc: 'Talks have failed. {vassal} gathers its own councils and warns that it may end its vassalage by force.',
+    choices: [
+      { text: 'Negotiate a new compact and lower its tribute.', effects: { gold: -60, prestige: -2, stability: 1 }, vassalEffect: { liberty: -25, relation: 8  } },
+      { text: 'Prepare to enforce the oath.', effects: { prestige: 2, estate: { military: 5, nobility: 4 } }, vassalEffect: { liberty: 8, relation: -12  } },
+    ] },
+
+  // 8. Local development problem in a crowded trade city -> municipal reform
+  { id: 'chain_crowded_city', chain: 'crowded_city', stage: 0, category: 'Demographic', trigger: 'crowded_hub', provinceContext: 'crowded_hub', weight: 14, cooldownDays: 480,
+    title: 'Overcrowding in {province}', desc: 'Too many people have crowded into {province}. Rents are rising, lanes are choked and the poor quarters lack water and work.',
+    choices: [
+      { text: 'Fund new lanes, drains and granaries.', effects: { gold: -70, stability: 2, estate: { burghers: 4, peasantry: 4, officials: 3 } }, provinceBoost: { infrastructure: 0.2, localMods: { tradeMult: 0.02 }  } },
+      { text: 'Let the guilds manage the influx and share the cost.', effects: { gold: 20, estate: { guilds: 5, merchants: 3, peasantry: -3 } }, provinceBoost: { unemployment: -0.02 } },
+    ] },
+  { id: 'chain_city_charter', chain: 'crowded_city', stage: 1, category: 'Economic', trigger: 'city_reform', provinceContext: 'crowded_hub', weight: 14, cooldownDays: 420,
+    title: 'A New Municipal Charter for {province}', desc: 'The wards of {province} have drawn up a charter for streets, markets and poor relief. The crown must decide how much power to grant.',
+    choices: [
+      { text: 'Grant the city a charter of self-government.', effects: { prestige: 2, stability: 2, estate: { burghers: 7, merchants: 5, guilds: 4, nobility: -3 } }, provinceBoost: { economy: 0.07, localMods: { taxMult: 0.02 }  } },
+      { text: 'Keep the city under royal officials.', effects: { gold: 40, legitimacy: 2, estate: { officials: 5, nobility: 3, burghers: -6 } } },
+    ] },
+];
+export const GS_CHAIN_EVENT_BY_ID = Object.fromEntries(GS_CHAIN_EVENTS.map(e => [e.id, e]));
+export const GS_EVENT_IDS = new Set([...GS_EVENTS.map(e => e.id), ...GS_CHAIN_EVENTS.map(e => e.id)]);

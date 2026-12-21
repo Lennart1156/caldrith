@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy AI Design
 
-Version 1.6.0 (refinement pass) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
+Version 1.7.0 (deep world simulation pass) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
 
 ## 1. Goals
 
@@ -8,6 +8,7 @@ Version 1.6.0 (refinement pass) · module `src/grandstrategy/ai.js` (with diplom
 - The AI must be **cheap enough** to run eight realms for decades in Node tests and in real time in the browser (thinking is staggered; each AI realm thinks every 18/12/9/7 days depending on difficulty).
 - AI difficulty changes **decision quality and strategic competence only** (think interval, sloppiness, foresight, extra-project threshold, war caution, reserve buffer, development threshold); it never adds gold, resources, troops, research or combat bonuses.
 - The AI uses the **same validated command/helper surface** as the player wherever practical, and never gets free resources or information the realm could not have.
+- **1.7.0 long-term planning:** every personality has project preferences (`PROJECT_PREFS`) and reserves gold for national projects; economic and naval realms favour chartered exchanges, dockyards and academies, defensive and stability realms favour granaries and citadels, expansionist realms favour highways and citadels. AI realms buy missing strategic goods (tools, iron, horses, cloth, salt) based on real balance and shortages. In diplomacy the AI evaluates loans by treasury, income, debt cap, relations, trust and favors; calls or attends conferences; mediates wars between third parties; proposes and answers counter-offers in peace talks; joins and forms coalitions against aggressive powers; requests or grants guarantees; and considers province exchanges, aid and long-term treaties. `aiExplain` reports active projects, completed projects, overextension, shortages and active loans in plain language.
 - Personality and long-term strategy should be visible in behaviour: a naval realm builds ports and fleets, an economic realm invests in markets, an expansionist realm prepares and picks wars more readily, a defensive realm fortifies borders and prefers garrisons, a technological realm chases research, a stability-focused realm builds farms, granaries, churches and town halls.
 
 ## 2. Control and scheduling

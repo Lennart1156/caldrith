@@ -28,8 +28,8 @@ export function setDoctrine(state, cid, doctrineId, silent = false) {
   const old = c.doctrine;
   c.doctrine = doctrineId; c.lastDoctrineChange = state.dayCount;
   c.stability = clampNum(c.stability - 1, 0, 100);
-  addHistory(state, { type: 'military', countryId: cid, text: `${c.name} adopted the ${def.name} doctrine${old ? ' in place of ' + (GS_DOCTRINES[old]?.name || old) : ''}.`, importance: 2 });
-  if (!silent) notify(state, cid, 'info', `Military doctrine: ${def.name}.`);
+  addHistory(state, { type: 'military', countryId: cid, text: `${c.name} adopted the ${def.name} doctrine${old ? ' in place of ' + (GS_DOCTRINES[old]?.name || old) : ''}.`, importance: 2, key: old ? 'history.doctrineReplace' : 'history.doctrine', vars: { country: c.name, doctrine: def.name, previous: old ? (GS_DOCTRINES[old]?.name || old) : '' } });
+  if (!silent) notify(state, cid, 'info', `Military doctrine: ${def.name}.`, { key: 'notify.doctrine', vars: { doctrine: def.name } });
   return { ok: true, doctrine: doctrineId, cost };
 }
 export function gainGeneralExperience(state, cid, gen, amount, won = false) {
@@ -45,8 +45,8 @@ export function gainGeneralExperience(state, cid, gen, amount, won = false) {
       const extra = pickGeneralTrait(gen);
       if (extra) gen.traits.push(extra);
     }
-    addHistory(state, { type: 'military', countryId: cid, text: `General ${gen.name} grew in skill (${gen.skill}) after ${won ? 'victory' : 'hard fighting'}.`, importance: 1 });
-    notify(state, cid, 'good', `${gen.name} gained a skill level in command.`);
+    addHistory(state, { type: 'military', countryId: cid, text: `General ${gen.name} grew in skill (${gen.skill}) after ${won ? 'victory' : 'hard fighting'}.`, importance: 1, key: 'history.generalSkill', vars: { general: gen.name, skill: gen.skill } });
+    notify(state, cid, 'good', `${gen.name} gained a skill level in command.`, { key: 'notify.generalSkill', vars: { general: gen.name } });
   } else {
     gen.battles = (gen.battles || 0) + 1;
   }
@@ -83,8 +83,8 @@ export function recruitArmy(state, cid, provinceId, templateId = 'balanced', gen
   };
   state.armies.push(army);
   if (generalId) assignGeneral(state, cid, army.id, generalId);
-  addHistory(state, { type: 'military', countryId: cid, text: `${c.name} raised the ${army.name} (${total} regiments) in ${p.name}.`, importance: 1 });
-  if (!silent) notify(state, cid, 'info', `${army.name} mustered in ${p.name}.`);
+  addHistory(state, { type: 'military', countryId: cid, text: `${c.name} raised the ${army.name} (${total} regiments) in ${p.name}.`, importance: 1, key: 'history.armyRaised', vars: { country: c.name, army: army.name, regiments: total, province: p.name } });
+  if (!silent) notify(state, cid, 'info', `${army.name} mustered in ${p.name}.`, { key: 'notify.armyRaised', vars: { army: army.name, province: p.name } });
   return { ok: true, army, cost };
 }
 export function assignGeneral(state, cid, armyId, generalId) {
@@ -214,18 +214,18 @@ export function occupyProvince(state, cid, p, silent = false) {
   p.controller = cid;
   p.occupiedSince = p.owner === cid ? null : state.dayCount;
   p.controlSince = state.dayCount;
-  addProvinceHistory(state, p, p.owner === cid ? 'liberation' : 'occupation', p.owner === cid ? `${country.name} retook ${p.name}.` : `${country.name} occupied ${p.name}.`);
+  addProvinceHistory(state, p, p.owner === cid ? 'liberation' : 'occupation', p.owner === cid ? `${country.name} retook ${p.name}.` : `${country.name} occupied ${p.name}.`, p.owner === cid ? { key: 'province.retaken', vars: { country: country.name, province: p.name } } : { key: 'province.occupied', vars: { country: country.name, province: p.name } });
   p.devastation = Math.min(100, (p.devastation || 0) + (p.owner === cid ? 0 : 8));
   p.stability = clampNum(p.stability - (p.owner === cid ? 0 : 8), 0, 100);
   if (p.owner !== cid) {
     const owner = getCountry(state, p.owner);
     if (owner) owner.stability = clampNum(owner.stability - (p.capital ? 2.5 : 0.5), 0, 100);
-    addHistory(state, { type: 'occupation', countryId: cid, text: `${country.name} occupied ${p.name}${p.owner !== cid ? ' (' + (owner?.name || p.owner) + ')' : ''}.`, importance: p.capital ? 3 : 2 });
-    notify(state, p.owner, 'warn', `${country.name} occupied ${p.name}.`);
-    if (state.playerId === cid && !silent) notify(state, cid, 'good', `Your army occupied ${p.name}.`);
+    addHistory(state, { type: 'occupation', countryId: cid, text: `${country.name} occupied ${p.name}${p.owner !== cid ? ' (' + (owner?.name || p.owner) + ')' : ''}.`, importance: p.capital ? 3 : 2, key: p.owner !== cid ? 'history.occupiedFrom' : 'history.occupied', vars: { country: country.name, province: p.name, owner: owner?.name || p.owner } });
+    notify(state, p.owner, 'warn', `${country.name} occupied ${p.name}.`, { key: 'notify.occupiedEnemy', vars: { country: country.name, province: p.name } });
+    if (state.playerId === cid && !silent) notify(state, cid, 'good', `Your army occupied ${p.name}.`, { key: 'notify.occupiedSelf', vars: { province: p.name } });
   } else {
-    addHistory(state, { type: 'liberation', countryId: cid, text: `${country.name} retook ${p.name}.`, importance: p.capital ? 3 : 2 });
-    notify(state, old, 'warn', `${country.name} retook ${p.name}.`);
+    addHistory(state, { type: 'liberation', countryId: cid, text: `${country.name} retook ${p.name}.`, importance: p.capital ? 3 : 2, key: 'history.retaken', vars: { country: country.name, province: p.name } });
+    notify(state, old, 'warn', `${country.name} retook ${p.name}.`, { key: 'notify.retaken', vars: { country: country.name, province: p.name } });
   }
   for (const war of state.wars) if (!war.ended) recomputeWarScore(state, war);
   return true;
@@ -247,8 +247,8 @@ export function beginBattle(state, provinceId, sideA, sideB) {
   for (const a of sideA) { battle.armies.push(a.id); battle.sideOf[a.id] = 'A'; a.battleId = battle.id; a.order = null; a.stance = 'fighting'; }
   for (const a of sideB) { battle.armies.push(a.id); battle.sideOf[a.id] = 'B'; a.battleId = battle.id; a.order = null; a.stance = 'fighting'; }
   state.battles.push(battle);
-  addHistory(state, { type: 'battle', countryId: battle.leadA, text: `Battle of ${p.name} began between ${getCountry(state, battle.leadA)?.name} and ${getCountry(state, battle.leadB)?.name}.`, importance: 2 });
-  if (state.playerId === battle.leadA || state.playerId === battle.leadB) notify(state, state.playerId, 'battle', `Battle in ${p.name}!`);
+  addHistory(state, { type: 'battle', countryId: battle.leadA, text: `Battle of ${p.name} began between ${getCountry(state, battle.leadA)?.name} and ${getCountry(state, battle.leadB)?.name}.`, importance: 2, key: 'history.battleStart', vars: { province: p.name, a: getCountry(state, battle.leadA)?.name, b: getCountry(state, battle.leadB)?.name } });
+  if (state.playerId === battle.leadA || state.playerId === battle.leadB) notify(state, state.playerId, 'battle', `Battle in ${p.name}!`, { key: 'notify.battleStart', vars: { province: p.name } });
   return battle;
 }
 export function armiesInProvince(state, provinceId) { return state.armies.filter(a => a.province === provinceId && !a.battleId && a.strength > 0.1); }
@@ -376,7 +376,7 @@ function destroyArmy(state, a, battle) {
   a.battleId = null; a.destroyed = true;
   if (a.general) { const g = findGeneral(state, a.country, a.general); if (g && g.assignedArmy === a.id) g.assignedArmy = null; }
   state.armies = state.armies.filter(x => x !== a);
-  addHistory(state, { type: 'battle', countryId: a.country, text: `${getCountry(state, a.country)?.name}'s ${a.name} was destroyed in battle.`, importance: 2 });
+  addHistory(state, { type: 'battle', countryId: a.country, text: `${getCountry(state, a.country)?.name}'s ${a.name} was destroyed in battle.`, importance: 2, key: 'history.armyDestroyed', vars: { country: getCountry(state, a.country)?.name, army: a.name } });
 }
 function finishBattle(state, battle, winnerSide) {
   if (battle.status !== 'active') return;
@@ -417,9 +417,9 @@ function finishBattle(state, battle, winnerSide) {
   };
   state.battleReports.push(report);
   if (state.battleReports.length > 200) state.battleReports.shift();
-  addHistory(state, { type: 'battle', countryId: lead, text: `Battle of ${p?.name || battle.province} ended: ${getCountry(state, lead)?.name || lead} was victorious.`, importance: 2 });
-  if (state.playerId === lead) notify(state, state.playerId, 'good', `Victory at ${p?.name || battle.province}!`);
-  else if (state.playerId === (winnerSide === 'A' ? battle.leadB : battle.leadA)) notify(state, state.playerId, 'warn', `Defeat at ${p?.name || battle.province}.`);
+  addHistory(state, { type: 'battle', countryId: lead, text: `Battle of ${p?.name || battle.province} ended: ${getCountry(state, lead)?.name || lead} was victorious.`, importance: 2, key: 'history.battleEnd', vars: { province: p?.name || battle.province, winner: getCountry(state, lead)?.name || lead } });
+  if (state.playerId === lead) notify(state, state.playerId, 'good', `Victory at ${p?.name || battle.province}!`, { key: 'notify.victoryBattle', vars: { province: p?.name || battle.province } });
+  else if (state.playerId === (winnerSide === 'A' ? battle.leadB : battle.leadA)) notify(state, state.playerId, 'warn', `Defeat at ${p?.name || battle.province}.`, { key: 'notify.defeatBattle', vars: { province: p?.name || battle.province } });
   updateWarScores(state);
 }
 
@@ -433,7 +433,7 @@ export function processArmyMovement(state) {
     if (!order.steps || order.step >= order.steps.length) { army.order = null; army.stance = 'balanced'; continue; }
     const next = order.steps[order.step];
     const p = getProvince(state, next.to);
-    if (!p || !canEnterProvince(state, army.country, p)) { army.order = null; army.stance = 'balanced'; notify(state, army.country, 'warn', `${army.name} cannot enter ${p?.name || 'the destination'}.`); continue; }
+    if (!p || !canEnterProvince(state, army.country, p)) { army.order = null; army.stance = 'balanced'; notify(state, army.country, 'warn', `${army.name} cannot enter ${p?.name || 'the destination'}.`, { key: 'notify.cannotEnter', vars: { army: army.name, destination: p?.name || 'the destination' } }); continue; }
     order.progress += 1;
     if (order.progress < order.days) continue;
     // Arrive in the next province.
@@ -455,7 +455,7 @@ export function processArmyMovement(state) {
     if (order.step >= order.steps.length) {
       army.order = null; army.stance = 'balanced';
       if (dest.controller === army.country) {
-        if (state.playerId === army.country) notify(state, army.country, 'info', `${army.name} arrived in ${dest.name}.`);
+        if (state.playerId === army.country) notify(state, army.country, 'info', `${army.name} arrived in ${dest.name}.`, { key: 'notify.arrived', vars: { army: army.name, province: dest.name } });
       }
     } else {
       const nxt = order.steps[order.step];
@@ -493,7 +493,11 @@ export function processArmyUpkeepAndSupply(state) {
         a.org = clampNum(a.org + 0.45 * rec, 0, 100); a.morale = clampNum(a.morale + 0.25 * rec, 0, 100); a.readiness = clampNum(a.readiness + 0.45 * rec, 0, 100);
         // Friendly depots and workshops replace worn weapons, harness and siege gear.
         const eqTarget = clampNum(55 + (mods.supplyMult || 0) * 40 + (ownerTechs.standing_companies ? 10 : 0) + (ownerTechs.blast_forges ? 8 : 0) + (mods.armyEquip || 0) * 25, 40, 100);
-        if ((a.equipment ?? 70) < eqTarget) a.equipment = clampNum((a.equipment ?? 70) + 0.1 + Math.max(0, mods.armyEquip || 0) * 0.08, 0, 100);
+        // A shortage of tools or iron stops refits: worn equipment decays until imports or markets deliver goods.
+        if ((a.equipment ?? 70) < eqTarget) {
+          if (state.countries[a.country]?.equipmentShortage) a.equipment = clampNum((a.equipment ?? 70) - 0.02, 10, 100);
+          else a.equipment = clampNum((a.equipment ?? 70) + 0.1 + Math.max(0, mods.armyEquip || 0) * 0.08, 0, 100);
+        }
       } else if (a.order) {
         a.readiness = clampNum(a.readiness + 0.08, 0, 100);
       }
@@ -530,7 +534,7 @@ export function buildFleet(state, cid, provinceId, ships = 1, transports = 1) {
   const num = state.fleets.filter(f => f.country === cid).length + 1;
   const fleet = { id: 'F' + (state.nextId.fleet++), name: `${num}. Fleet`, country: cid, province: provinceId, ships, transports, admiral: null, org: 75, morale: 78, order: null, moveProgress: 0 };
   state.fleets.push(fleet);
-  addHistory(state, { type: 'navy', countryId: cid, text: `${c.name} launched the ${fleet.name} at ${p.name}.`, importance: 1 });
+  addHistory(state, { type: 'navy', countryId: cid, text: `${c.name} launched the ${fleet.name} at ${p.name}.`, importance: 1, key: 'history.fleetLaunched', vars: { country: c.name, fleet: fleet.name, province: p.name } });
   return { ok: true, fleet, cost };
 }
 export function moveFleet(state, cid, fleetId, targetId) {

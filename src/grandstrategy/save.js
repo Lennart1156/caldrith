@@ -64,9 +64,31 @@ export function migrateSave(raw) {
     if (state.settings.historyYear === undefined) state.settings.historyYear = null;
     schema = 2;
   }
+  if (schema < 3) {
+    // Schema 3 (1.7.0): projects, province profiles, event chains, loans, coalitions, conferences and strategic balances.
+    state.diplomacy = state.diplomacy || {};
+    state.diplomacy.loans = state.diplomacy.loans || [];
+    state.diplomacy.coalitions = state.diplomacy.coalitions || [];
+    state.diplomacy.conferences = state.diplomacy.conferences || [];
+    for (const c of Object.values(state.countries || {})) {
+      c.projects = c.projects || {};
+      if (c.activeProject === undefined) c.activeProject = null;
+      c.chains = c.chains || {};
+      c.resourceBalance = c.resourceBalance || {};
+      c.shortages = c.shortages || [];
+      c.overextension = c.overextension || 0;
+    }
+    for (const p of Object.values(state.provinces || {})) {
+      if (!Array.isArray(p.landmarks)) p.landmarks = [];
+      if (p.migrationNet === undefined) p.migrationNet = 0;
+    }
+    schema = 3;
+  }
+  if (!state.countries || typeof state.countries !== 'object' || !Object.keys(state.countries).length) throw new Error('Save data has no realms.');
+  if (!state.provinces || typeof state.provinces !== 'object' || !Object.keys(state.provinces).length) throw new Error('Save data has no provinces.');
   state.schema = GS_SCHEMA;
   state.gameVersion = GS_GAME_VERSION;
-  return { meta: { ...(data.meta || {}), schema: GS_SCHEMA }, state, fromSchema: Number(data.meta?.schema ?? 0) };
+  return { meta: { ...(data.meta || {}), schema: GS_SCHEMA }, state, fromSchema: Number(data.meta?.schema ?? data.state?.schema ?? 0) };
 }
 
 export function deserializeState(rawOrString) {
@@ -101,8 +123,16 @@ export function loadFromSlot(storage, slot) {
   try {
     const text = st.getItem(GS_SAVE_PREFIX + slot);
     if (!text) return { ok: false, reason: 'Save slot is empty.' };
+    let parsed;
+    try { parsed = JSON.parse(text); } catch { return { ok: false, reason: 'Could not load save: the save file is damaged (invalid JSON).' }; }
+    const oldSchema = Number(parsed?.meta?.schema ?? parsed?.state?.schema ?? 0);
+    let backupKey = null;
+    // Before a migration changes the save format, keep the untouched original data as a safety copy.
+    if (oldSchema < GS_SCHEMA) {
+      try { backupKey = 'gs_save_backup_' + slot; st.setItem(backupKey, text); } catch { backupKey = null; }
+    }
     const state = deserializeState(text);
-    return { ok: true, state, meta: saveMeta(state) };
+    return { ok: true, state, meta: saveMeta(state), backupKey, migratedFrom: oldSchema < GS_SCHEMA ? oldSchema : null };
   } catch (err) {
     return { ok: false, reason: 'Could not load save: ' + (err?.message || 'invalid data') };
   }
@@ -127,13 +157,27 @@ export function listSaves(storage) {
     try {
       const data = JSON.parse(text);
       const meta = data.meta || {};
-      out.push({ slot, empty: false, ...meta, bytes: text.length });
+      const oldSchema = Number(meta.schema ?? data.state?.schema ?? 0);
+      out.push({ slot, empty: false, ...meta, needsMigration: oldSchema < GS_SCHEMA, backupAvailable: !!st.getItem('gs_save_backup_' + slot), bytes: text.length });
     } catch {
       out.push({ slot, empty: false, corrupt: true });
     }
   }
   return out;
 }
-export function exportSave(state) { return serializeState(initializeState(state)); }
-export function importSave(text) { return { ok: true, state: deserializeState(text) }; }
+export function exportSave(state) {
+  const text = serializeState(initializeState(state));
+  const player = state.playerId ? state.countries[state.playerId] : null;
+  const filename = `caldrith-gs-${player?.id || 'observer'}-${dateKey(state.date)}.json`;
+  return { ok: true, text, filename };
+}
+export function importSave(text) {
+  if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'The imported file is empty.' };
+  try {
+    const state = deserializeState(text);
+    return { ok: true, state, meta: saveMeta(state) };
+  } catch (err) {
+    return { ok: false, reason: 'Import failed: ' + (err?.message || 'the file is not a valid Grand Strategy save.') };
+  }
+}
 export function rebuildWorldCache(state) { return initializeState(state); }
