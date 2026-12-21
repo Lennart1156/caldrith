@@ -81,7 +81,7 @@ Continental, Islands, Archipelago, Desert, Forest, Plains, Mountains, Rivers, La
 - **Scenario editor**: place terrain, units, buildings, resources, start positions and objectives; save, load and play custom scenarios.
 - **Multiplayer**: local tabs via BroadcastChannel or online rooms through the bundled WebSocket relay (`tools/server.mjs`). Host-authoritative snapshots, lobby with teams and ready states.
 
-### Grand Strategy (version 1.4.0, dynamic 2D/3D world map)
+### Grand Strategy (version 1.5.0, dynamic 2D/3D world map)
 The main menu offers two entries: **Classic RTS** (the original game, unchanged) and **Grand Strategy**, which opens `strategy.html`. The old `?mode=3d` query is kept only for link compatibility; 2D and 3D are now one map.
 
 - **One living world, 96 provinces, 8 realms.** Iberia, Francia, Britannia, Germania, Italia, Byzantium, Scandinavia and Rus each start with 12 provinces on a province raster built over the hand-drawn Europe coastlines. All 64 earlier provinces and capitals are preserved. The world map supports 23 map modes (including the new Research and Influence modes).
@@ -92,13 +92,15 @@ The main menu offers two entries: **Classic RTS** (the original game, unchanged)
 - **8 AI realms, 12 personalities.** Every AI ruler runs its own economy, construction, research, focus, laws, court, military, diplomacy and peace feelers. New **technological** and **stability** personalities join the roster, AI realms keep long-term goals for two years (for example develop the homeland, fortify borders, industrialize, lead in research), choose doctrines and create/defend frontlines.
 - **20 realm panels** (overview, politics, government, court, focus, economy, construction, trade, research, diplomacy, military, navy, logistics, population, culture, religion, intelligence, statistics, world history, decisions) plus a province inspector, event modals, notifications, help, mod loader and a start screen with 11 scenarios, seed and Observer Mode.
 - **Modding.** Validated JSON mod packs can add or replace technologies, focuses, events, decisions, buildings, army templates and map modes at runtime, plus terrains, governments, estates, laws and victory types at boot. A bad pack is rejected as a whole. Load or remove packs in Settings; they persist in `localStorage.gs_mods`. See [MODDING.md](MODDING.md).
-- **Separate saves.** Grand Strategy uses `gs_save_*` keys and `gs_settings`; Classic RTS saves (`ec_save_*`), settings and mode stay untouched. Saves are versioned (schema 2, version 1.4.0) with migration from older schemas, camera/map-mode persistence and corruption handling; 2D and 3D share them.
+- **Separate saves.** Grand Strategy uses `gs_save_*` keys and `gs_settings`; Classic RTS saves (`ec_save_*`), settings and mode stay untouched. Saves are versioned (schema 2, version 1.5.0) with migration from older schemas, camera/map-mode persistence and corruption handling; 2D and 3D share them.
 - **English, Deutsch, Polski.** Every new visible string uses `t()`; the dictionaries cover 2,311 keys each with matching placeholders.
 
 More: [GRAND_STRATEGY_DESIGN.md](GRAND_STRATEGY_DESIGN.md) · [GRAND_STRATEGY_ARCHITECTURE.md](GRAND_STRATEGY_ARCHITECTURE.md) · [GRAND_STRATEGY_BALANCE.md](GRAND_STRATEGY_BALANCE.md) · [AI_DESIGN.md](AI_DESIGN.md) · [WORLD_MAP_STATUS.md](WORLD_MAP_STATUS.md) · [MODDING.md](MODDING.md)
 
 ### Interface, languages and access
-- Dark stone, aged navy, parchment and antique gold interface with system serif fonts, an original Caldrith emblem and 155 original SVG icons drawn for the game (no font or icon files from other projects).
+- **Unified historical interface (1.5.0).** Charcoal and deep umber chrome, aged parchment dossiers, antique brass rules, muted heraldic colours and tabular numerals. Cormorant Garamond and Cinzel titles pair with Barlow Semi Condensed interface text, self-hosted from `assets/fonts/`. The Classic RTS and Grand Strategy menus, HUD, panels, event dialogs, save and settings screens share one design language.
+- **Atmosphere.** Oil-painted title backdrops, eight ruler portraits, four event illustrations, eight vector realm coats of arms and a 61-icon line set (all local in `assets/art/`, `assets/heraldry/` and `assets/ui/`). The map uses a restrained cartographic palette with relief shading, coastlines, rivers, borders and capital labels in 2D and a three-dimensional terrain view with snow, shadow and haze.
+- **No AI-design leftovers.** Rounded dashboard cards, neon glows, purple gradients, emoji icons and oversized decorative headings are removed from both modes. All 155 Classic SVG icons remain, alongside the original Caldrith emblem.
 - Full touch controls: drag to pan, tap to select and order, pinch to zoom, two-finger tap to cancel, minimap touch, compact HUD and scrollable panels.
 - English, Deutsch and Polski. Run `node tools/langcheck.mjs` to verify that every text has a translation.
 

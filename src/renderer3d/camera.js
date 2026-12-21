@@ -36,7 +36,7 @@ export const CAMERA_LIMITS = { minDist: 0.45, maxDist: 3.4, minPitch: 0.26, maxP
 export const VIEW_HYSTERESIS = { enterDist: 2.05, enterPitch: 1.24, exitDist: 2.75, exitPitch: 1.40 };
 export const VIEW_PRESETS = {
   '2d': { target: { x: 0, z: 0.02 }, yaw: 0, pitch: 1.50, dist: 1.68 },
-  '3d': { target: { x: 0, z: 0.02 }, yaw: 0, pitch: 0.82, dist: 1.55 },
+  '3d': { target: { x: 0, z: 0.035 }, yaw: 0, pitch: 0.76, dist: 1.42 },
 };
 
 export class OrbitCamera {

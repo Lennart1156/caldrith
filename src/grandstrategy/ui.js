@@ -74,7 +74,9 @@ export class GrandStrategyUI {
     this.syncMapToggleButtons();
   }
   applyChromeLabels() {
-    const setText = (id, text) => { const el = this.$(id); if (el && el.textContent !== text) el.textContent = text; };
+    // Buttons that also contain an icon update only their text span; labels update directly.
+    const setText = (id, text) => { const el = this.$(id); if (!el) return; const tgt = el.querySelector?.(':scope > span:not(.tb-badge)') || el; if (tgt.textContent !== text) tgt.textContent = text; };
+    setText('gsNavSub', t('Grand Strategy'));
     setText('gsMapModeLabel', t('Map mode')); setText('gsToggleBorders', t('Borders')); setText('gsToggleLabels', t('Labels'));
     setText('gsView2D', t('Top-down 2D')); setText('gsView3D', t('3D view')); setText('gsTiltLabel', t('Tilt'));
     setText('gsHudTitle', t('View settings')); setText('gsQualityLabel', t('Graphics')); setText('gsWaterLabel', t('Water quality'));
@@ -173,10 +175,10 @@ export class GrandStrategyUI {
     window.addEventListener('keydown', (e) => this.onKey(e));
   }
   syncHudToggle() {
-    const body = this.$('gs3dHudBody'); const carets = this.$('gs3dHudCaret'); const btn = this.$('gs3dHudToggle');
+    const body = this.$('gs3dHudBody'); const btn = this.$('gs3dHudToggle');
     if (body) body.classList.toggle('hidden', !this.ui.hudOpen);
-    if (carets) carets.textContent = this.ui.hudOpen ? '▾' : '▸';
     if (btn) btn.setAttribute('aria-expanded', this.ui.hudOpen ? 'true' : 'false');
+    btn?.classList.toggle('hud-open', this.ui.hudOpen);
   }
   toggleHud() { this.ui.hudOpen = !this.ui.hudOpen; this.syncHudToggle(); }
   onKey(e) {
@@ -332,7 +334,7 @@ export class GrandStrategyUI {
     this.$('gsMap3d')?.classList.remove('hidden');
     this.$('gs3dLabels')?.classList.remove('hidden');
     this.$('gs3dHud')?.classList.remove('hidden');
-    this.$('gsMinimap')?.parentElement?.classList.add('hidden');
+    this.$('gsMinimap')?.closest('.gs-minimap-wrap')?.classList.add('hidden');
     const app = this.$('gsApp'); app?.classList.add('gs-webgl'); app?.classList.remove('gs-fallback-2d', 'gs-transition');
     this.sync3DControls();
     this.syncHudToggle();
@@ -354,7 +356,7 @@ export class GrandStrategyUI {
     }
     this.$('gsMap')?.classList.remove('hidden');
     this.$('gsMap3d')?.classList.add('hidden'); this.$('gs3dLabels')?.classList.add('hidden'); this.$('gs3dHud')?.classList.add('hidden'); this.$('gs3dDebug')?.classList.add('hidden');
-    this.$('gsMinimap')?.parentElement?.classList.remove('hidden');
+    this.$('gsMinimap')?.closest('.gs-minimap-wrap')?.classList.remove('hidden');
     const app = this.$('gsApp'); app?.classList.remove('gs-webgl', 'gs-mode-3d', 'gs-transition'); app?.classList.add('gs-mode-2d', 'gs-fallback-2d');
     this.ui.mode3d = false;
     this.map2d?.invalidate();
@@ -507,7 +509,7 @@ export class GrandStrategyUI {
     const oldTime = tb.querySelector('.tb-time'), newTime = temp.querySelector('.tb-time');
     if (oldTime && newTime) {
       const op = oldTime.querySelector('[data-gs-cmd*="togglePause"]'), np = newTime.querySelector('[data-gs-cmd*="togglePause"]');
-      if (op && np) { if (op.textContent !== np.textContent) op.textContent = np.textContent; if (op.className !== np.className) op.className = np.className; }
+      if (op && np) { if (op.innerHTML !== np.innerHTML) op.innerHTML = np.innerHTML; if (op.className !== np.className) op.className = np.className; }
       const os = oldTime.querySelectorAll('.tb-btn.speed'), ns = newTime.querySelectorAll('.tb-btn.speed');
       ns.forEach((nb, i) => { const ob = os[i]; if (ob) { if (ob.className !== nb.className) ob.className = nb.className; } });
       const ol = oldTime.querySelector('.tb-paused'), nl = newTime.querySelector('.tb-paused');
@@ -519,7 +521,7 @@ export class GrandStrategyUI {
       const pairs = [['[data-gs-act="notifications"]']];
       for (const [sel] of pairs) {
         const ob = oldAct.querySelector(sel), nb = newAct.querySelector(sel);
-        if (ob && nb) { if (ob.textContent !== nb.textContent) ob.textContent = nb.textContent; if (ob.className !== nb.className) ob.className = nb.className; }
+        if (ob && nb) { if (ob.innerHTML !== nb.innerHTML) ob.innerHTML = nb.innerHTML; if (ob.className !== nb.className) ob.className = nb.className; }
       }
     }
   }

@@ -152,7 +152,7 @@ export function buildRiversAndLakes(state, heightScale = 1, detail = 1) {
     colors.push(col[0], col[1], col[2], col[3]);
   };
   const net = getRiverNetwork(state);
-  const riverCol = [0.24, 0.55, 0.78, 0.9];
+  const riverCol = [0.20, 0.44, 0.62, 0.72];
   for (const river of net.rivers) {
     for (let i = 0; i + 1 < river.points.length; i++) {
       const a = river.points[i], b = river.points[i + 1];
@@ -184,7 +184,7 @@ export function buildRiversAndLakes(state, heightScale = 1, detail = 1) {
 export function buildRoads(state, heightScale = 1, detail = 1) {
   const positions = [], colors = [];
   const geo = state.world.provinces;
-  const roadCol = [0.8, 0.68, 0.44, 0.6];
+  const roadCol = [0.72, 0.60, 0.38, 0.42];
   const push = (nx, ny, lift = 0.007) => {
     const x = Math.max(0, Math.min(0.9999, nx)), y = Math.max(0, Math.min(0.9999, ny));
     positions.push(nxToX(x), heightAtNorm(state, x, y) * heightScale + lift, nyToZ(y));
@@ -220,22 +220,23 @@ export function buildRoads(state, heightScale = 1, detail = 1) {
 // Lines for trade routes and army movement orders (army orders follow their full path when known).
 export function buildRoutes(state, heightScale = 1) {
   const positions = [], colors = [];
-  const line = (nx1, ny1, nx2, ny2, col, lift = 0.012) => {
-    const steps = 12;
+  const line = (nx1, ny1, nx2, ny2, col, lift = 0.012, steps = 14, dashed = false, arc = 0.012) => {
     for (let i = 0; i < steps; i++) {
+      if (dashed && i % 2 === 1) continue;
       const f1 = i / steps, f2 = (i + 1) / steps;
       for (const f of [f1, f2]) {
-        const nx = nx1 + (nx2 - nx1) * f, ny = ny1 + (ny2 - ny1) * f;
-        const y = Math.max(heightAtNorm(state, nx, ny) * heightScale, 0.02) + lift + Math.sin(f * Math.PI) * 0.04;
+        const nx = Math.max(0, Math.min(0.9999, nx1 + (nx2 - nx1) * f)), ny = Math.max(0, Math.min(0.9999, ny1 + (ny2 - ny1) * f));
+        const y = Math.max(heightAtNorm(state, nx, ny) * heightScale, 0.02) + lift + Math.sin(f * Math.PI) * arc;
         positions.push(nxToX(nx), y, nyToZ(ny)); colors.push(col[0], col[1], col[2], col[3]);
       }
     }
   };
   const byId = geoIndex(state);
   const center = (cid) => { const c = state.countries[cid]; const p = c ? state.provinces[c.capital] : null; return p ? byId.get(p.id)?.centerNorm : null; };
+  // Trade routes are quiet dotted ink lines that follow the terrain gently.
   for (const ag of state.trade.agreements) {
     const a = center(ag.a), b = center(ag.b);
-    if (a && b) line(a.x, a.y, b.x, b.y, [0.55, 0.85, 0.95, 0.48]);
+    if (a && b) line(a.x, a.y, b.x, b.y, [0.85, 0.76, 0.55, 0.16], 0.007, 28, true, 0.003);
   }
   for (const army of state.armies) {
     if (!army.order || army.order.type !== 'move') continue;
@@ -246,7 +247,7 @@ export function buildRoutes(state, heightScale = 1) {
     let prev = startGeo.centerNorm;
     for (const st of stepList) {
       const g = byId.get(st.to); if (!g) continue;
-      line(prev.x, prev.y, g.centerNorm.x, g.centerNorm.y, col, 0.035);
+      line(prev.x, prev.y, g.centerNorm.x, g.centerNorm.y, col, 0.03, 18, false, 0.016);
       prev = g.centerNorm;
     }
   }
@@ -439,12 +440,21 @@ export function buildLabels(state, camera, width, height, density = 1, showLabel
   const out = [];
   for (const lb of candidates) {
     const wide = lb.kind === 'country' || lb.selected;
-    const tw = lb.text.length * (wide ? 7.4 : 6.1) + (wide ? 16 : 10);
-    const th = wide ? 21 : 16;
-    const rect = { x0: lb.x - tw / 2, x1: lb.x + tw / 2, y0: lb.y - th, y1: lb.y + (wide ? 4 : 2) };
+    const tw = lb.kind === 'country' ? lb.text.length * 11.2 + 22 : lb.text.length * (wide ? 7.2 : 6.2) + (wide ? 16 : 10);
+    const th = wide ? 23 : 16;
+    const makeRect = (y) => ({ x0: lb.x - tw / 2, x1: lb.x + tw / 2, y0: y - th, y1: y + (wide ? 4 : 2) });
+    const collides = (r) => placed.some(p => !(r.x1 + 3 < p.x0 || r.x0 - 3 > p.x1 || r.y1 + 2 < p.y0 || r.y0 - 2 > p.y1));
+    let rect = makeRect(lb.y);
+    // Country names are essential: nudge them upward/downward instead of dropping them when capitals are close.
+    if (lb.kind === 'country' && collides(rect)) {
+      for (const dy of [-24, 24, -48, 48]) {
+        const alt = makeRect(lb.y + dy);
+        if (alt.x1 < 0 || alt.x0 > width || alt.y1 < 0 || alt.y0 > height) continue;
+        if (!collides(alt)) { lb.y += dy; rect = alt; break; }
+      }
+    }
     if (rect.x1 < 0 || rect.x0 > width || rect.y1 < 0 || rect.y0 > height) continue;
-    const hit = placed.some(r => !(rect.x1 + 3 < r.x0 || rect.x0 - 3 > r.x1 || rect.y1 + 2 < r.y0 || rect.y0 - 2 > r.y1));
-    if (hit && (lb.priority || 0) < 100) continue;
+    if (collides(rect) && (lb.priority || 0) < 100) continue;
     placed.push(rect);
     out.push(lb);
   }

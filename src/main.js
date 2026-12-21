@@ -87,10 +87,10 @@ function listSaves() {
   for (const slot of ['auto', 0, 1, 2, 3, 4]) {
     const title = slot === 'auto' ? t('Autosave') : t('Slot {n}', { n: slot + 1 });
     const d = readSave(slot);
-    if (!d || !d.meta) { out.push({ slot, title, meta: t('Empty slot'), empty: true }); continue; }
+    if (!d || !d.meta) { out.push({ slot, title, meta: t('Empty slot'), empty: true, ts: 0 }); continue; }
     const m = d.meta, dt = new Date(d.ts || Date.now());
     const when = `${dt.toLocaleDateString()} ${dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-    out.push({ slot, title, empty: false, meta: `${m.mapName || m.mapType} · ${fmtTime(m.time || 0)} · ${m.age || ''} · ${m.civ || ''} · ${m.players || ''} · ${when}${m.campaign ? ' · ' + t('Campaign') : ''}` });
+    out.push({ slot, title, empty: false, ts: Number(d.ts) || 0, meta: `${m.mapName || m.mapType} · ${fmtTime(m.time || 0)} · ${m.age || ''} · ${m.civ || ''} · ${m.players || ''} · ${when}${m.campaign ? ' · ' + t('Campaign') : ''}` });
   }
   return out;
 }

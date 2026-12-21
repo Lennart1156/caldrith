@@ -19,28 +19,29 @@ import { TREATY_NAMES, diplomaticStatus, evaluateTreaty, evaluatePeace, overlord
 import { listLoadedMods } from './modding.js';
 
 export const PANELS = [
-  { id: 'overview', name: 'Country overview', icon: '♛' },
-  { id: 'politics', name: 'Politics', icon: '⚖' },
-  { id: 'government', name: 'Government', icon: '⚜' },
-  { id: 'court', name: 'Royal court', icon: '♞' },
-  { id: 'focus', name: 'National focus', icon: '✦' },
-  { id: 'economy', name: 'Economy', icon: '◈' },
-  { id: 'construction', name: 'Construction', icon: '⚒' },
-  { id: 'trade', name: 'Trade', icon: '⇄' },
-  { id: 'research', name: 'Research', icon: '✎' },
-  { id: 'diplomacy', name: 'Diplomacy', icon: '✉' },
-  { id: 'military', name: 'Military', icon: '⚔' },
-  { id: 'navy', name: 'Navy', icon: '⚓' },
-  { id: 'logistics', name: 'Logistics', icon: '⛺' },
-  { id: 'population', name: 'Population', icon: '☺' },
-  { id: 'culture', name: 'Culture', icon: '♫' },
-  { id: 'religion', name: 'Religion', icon: '✟' },
-  { id: 'intelligence', name: 'Intelligence', icon: '◉' },
-  { id: 'statistics', name: 'Statistics', icon: '▤' },
-  { id: 'history', name: 'World history', icon: '⌛' },
-  { id: 'decisions', name: 'Decisions', icon: '✓' },
+  { id: 'overview', name: 'Country overview', icon: 'crown', group: 'Realm' },
+  { id: 'politics', name: 'Politics', icon: 'scales', group: 'Realm' },
+  { id: 'government', name: 'Government', icon: 'throne', group: 'Realm' },
+  { id: 'court', name: 'Royal court', icon: 'knight', group: 'Realm' },
+  { id: 'focus', name: 'National focus', icon: 'focus', group: 'Realm' },
+  { id: 'economy', name: 'Economy', icon: 'coins', group: 'Governance' },
+  { id: 'construction', name: 'Construction', icon: 'hammer', group: 'Governance' },
+  { id: 'trade', name: 'Trade', icon: 'trade', group: 'Governance' },
+  { id: 'research', name: 'Research', icon: 'book', group: 'Governance' },
+  { id: 'decisions', name: 'Decisions', icon: 'seal', group: 'Governance' },
+  { id: 'diplomacy', name: 'Diplomacy', icon: 'envelope', group: 'Foreign affairs' },
+  { id: 'military', name: 'Military', icon: 'swords', group: 'Foreign affairs' },
+  { id: 'navy', name: 'Navy', icon: 'anchor', group: 'Foreign affairs' },
+  { id: 'logistics', name: 'Logistics', icon: 'wagon', group: 'Foreign affairs' },
+  { id: 'intelligence', name: 'Intelligence', icon: 'eye', group: 'Foreign affairs' },
+  { id: 'population', name: 'Population', icon: 'people', group: 'Society' },
+  { id: 'culture', name: 'Culture', icon: 'lyre', group: 'Society' },
+  { id: 'religion', name: 'Religion', icon: 'temple', group: 'Society' },
+  { id: 'statistics', name: 'Statistics', icon: 'chart', group: 'Chronicle' },
+  { id: 'history', name: 'World history', icon: 'hourglass', group: 'Chronicle' },
 ];
 
+export function gsi(name, cls = '') { return `<i class="gsi gsi-${name}${cls ? ' ' + cls : ''}" aria-hidden="true"></i>`; }
 export function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 export function fmt(n, d = 0) { const v = Number(n) || 0; return v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
 export function pct(v) { return Math.round((Number(v) || 0) * 100) + '%'; }
@@ -48,7 +49,15 @@ function bar(v, max = 100, cls = '') { const p = Math.max(0, Math.min(100, (Numb
 function cmdBtn(label, cmd, cls = '', title = '') { return `<button class="gs-btn ${cls}" data-gs-cmd='${esc(JSON.stringify(cmd))}' ${title ? `title="${esc(title)}"` : ''}>${label}</button>`; }
 function actBtn(label, act, data = {}, cls = '', title = '') { const attrs = Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' '); return `<button class="gs-btn ${cls}" data-gs-act="${act}" ${attrs} ${title ? `title="${esc(title)}"` : ''}>${label}</button>`; }
 function flag(c, size = 34) {
-  return `<span class="gs-flag" style="--c1:${c.color};--c2:${c.color2};width:${size}px;height:${Math.round(size * 0.72)}px" title="${esc(t(c.name))}"><i>${esc((c.short || c.name || '?').slice(0, 1))}</i></span>`;
+  const w = Math.round(size * 0.84);
+  return `<span class="gs-flag" style="--c1:${c.color};--c2:${c.color2};width:${w}px;height:${size}px" title="${esc(t(c.name))}"><img src="assets/heraldry/${esc(c.id)}.svg" alt=""></span>`;
+}
+function portrait(c, cls = '') {
+  return `<img class="gs-portrait${cls ? ' ' + cls : ''}" src="assets/art/portraits/${esc(c.id)}.jpg" alt="" loading="lazy">`;
+}
+function panelIcon(ctx, panelId) {
+  const p = PANELS.find(x => x.id === panelId);
+  return p ? gsi(p.icon) : '';
 }
 function meOf(ctx) { return ctx.state.playerId ? ctx.state.countries[ctx.state.playerId] : null; }
 function viewCountry(ctx) { return ctx.ui.viewCountry && ctx.state.countries[ctx.ui.viewCountry] ? ctx.state.countries[ctx.ui.viewCountry] : meOf(ctx) || Object.values(ctx.state.countries)[0]; }
@@ -81,6 +90,14 @@ function effectText(effects, withMods = true) {
   return parts.join(' · ');
 }
 function costText(cost) { return Object.entries(cost || {}).map(([k, v]) => `${v} ${t(COST_LABELS[k] || k)}`).join(', ') || t('None'); }
+function modifierLabel(m) {
+  const id = String(m?.label || m?.id || '');
+  if (id.startsWith('event_')) { const e = GS_EVENT_BY_ID[id.slice(6)]; if (e) return e.title; }
+  if (id.startsWith('decision_')) { const d = GS_DECISION_BY_ID[id.slice(9)]; if (d) return d.name; }
+  if (id.startsWith('focus_')) { const f = GS_FOCUS_BY_ID[id.slice(6)]; if (f) return f.name; }
+  if (id.startsWith('succession_')) return 'Recent Succession';
+  return id;
+}
 export function tooltipForProvince(state, p) {
   if (!p) return '';
   const c = state.countries[p.owner];
@@ -95,39 +112,50 @@ export function renderTopbar(ctx) {
   const pop = c ? countryProvinces(s, c.id).reduce((n, p) => n + p.population, 0) : Object.values(s.provinces).reduce((n, p) => n + p.population, 0);
   const unread = s.notifications.filter(n => !n.read && (s.playerId == null || n.countryId === s.playerId || n.countryId === undefined)).length;
   const focus = c ? (c.focus ? GS_FOCUS_BY_ID[c.focus.id] : null) : null;
+  const research = c && c.research ? GS_TECH_BY_ID[c.research.id] : null;
+  const balance = c && c.economy?.lastMonth ? c.economy.lastMonth.balance : null;
+  const wars = c ? s.wars.filter(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id))) : [];
+  const tension = worldTension(s);
   const feedPaused = s.paused || !s.speed;
+  const cell = (icon, label, value, extra = '', cls = '', tip = '') => `<span class="tb-cell ${cls}" title="${esc(tip || label)}">${gsi(icon)}<span class="tb-cell-text"><span class="tb-k">${esc(t(label))}</span><b>${value}</b></span>${extra}</span>`;
   return `
-    ${c ? `<div class="tb-nation">${flag(c, 36)}<div><div class="tb-name">${esc(t(c.name))}</div><div class="tb-sub">${esc(t(GS_GOVERNMENTS[c.government]?.name || c.government))} · ${esc(t(c.ruler?.name || ''))}</div></div></div>` : `<div class="tb-nation"><div><div class="tb-name">${t('Observer Mode')}</div><div class="tb-sub">${t('Watch the world unfold')}</div></div></div>`}
-    <div class="tb-date"><div class="tb-date-main">${esc(formatDate(s.date))}</div><div class="tb-sub">${esc(t(eraOf(s.date.year)))} · ${esc(t(GS_SCENARIO_BY_ID[s.scenarioId]?.name || s.scenarioId))}</div></div>
-    ${c ? `<div class="tb-res">
-      <span title="${t('Treasury')}"><i class="ic-gold">◈</i>${fmt(c.treasury)}</span>
-      <span title="${t('Population')}"><i class="ic-pop">☺</i>${fmt(pop)}</span>
-      <span title="${t('Food')}"><i class="ic-food">❦</i>${fmt(c.resources.food)}</span>
-      <span title="${t('Timber')}"><i>♣</i>${fmt(c.resources.timber)}</span>
-      <span title="${t('Stone')}"><i>◆</i>${fmt(c.resources.stone)}</span>
-      <span title="${t('Iron')}"><i>⚒</i>${fmt(c.resources.iron)}</span>
-      <span title="${t('Stability')}"><i>⚖</i>${fmt(c.stability)}%</span>
-      <span class="tb-stab ${c.stability < 35 ? 'bad' : c.stability > 65 ? 'good' : ''}">${t('Stability')}</span>
-    </div>` : ''}
-    <div class="tb-obj">${c ? `<span class="tb-obj-label">${t('National focus')}:</span> ${focus ? `${esc(t(focus.name))} (${Math.round(c.focus.progress)}/${focus.days} ${t('days')})` : esc(t('None'))}` : `<span>${esc(t(GS_SCENARIO_BY_ID[s.scenarioId]?.objective || ''))}</span>`}</div>
+    ${c ? `<div class="tb-nation">${flag(c, 38)}<div class="tb-nation-text"><div class="tb-name">${esc(t(c.name))}</div><div class="tb-sub">${esc(t(GS_GOVERNMENTS[c.government]?.name || c.government))} · ${esc(t(c.ruler?.name || ''))}</div></div></div>` : `<div class="tb-nation"><div class="tb-nation-text"><div class="tb-name">${t('Observer Mode')}</div><div class="tb-sub">${t('Watch the world unfold')}</div></div></div>`}
+    <div class="tb-date" title="${esc(t(eraOf(s.date.year)))} · ${esc(t(GS_SCENARIO_BY_ID[s.scenarioId]?.name || s.scenarioId))}"><div class="tb-date-main">${esc(formatDate(s.date))}</div><div class="tb-sub">${esc(t(GS_SCENARIO_BY_ID[s.scenarioId]?.name || s.scenarioId))}</div></div>
+    ${c ? `<div class="tb-res" aria-label="${esc(t('Realm'))} ledger">
+      ${cell('coin', 'Treasury', fmt(c.treasury), balance != null ? `<em class="tb-delta ${balance >= 0 ? 'pos' : 'neg'}">${balance >= 0 ? '+' : ''}${fmt(balance, 1)}</em>` : '', 'tb-gold', `${t('Treasury')} · ${t('Monthly balance')}: ${balance != null ? fmt(balance, 1) : '—'}`)}
+      ${cell('wheat', 'Food', fmt(c.resources.food), '', c.resources.food < 40 ? 'neg' : '', `${t('Food')} · ${t('Stock')}`)}
+      ${cell('timber', 'Timber', fmt(c.resources.timber), '', '', `${t('Timber')} · ${t('Stock')}`)}
+      ${cell('stone', 'Stone', fmt(c.resources.stone), '', '', `${t('Stone')} · ${t('Stock')}`)}
+      ${cell('iron', 'Iron', fmt(c.resources.iron), '', '', `${t('Iron')} · ${t('Stock')}`)}
+      ${cell('people', 'Population', fmt(pop), '', '', `${t('Population')}`)}
+      ${cell('scales', 'Stability', `${fmt(c.stability)}%`, '', `tb-stab-cell ${c.stability < 35 ? 'bad' : c.stability > 65 ? 'good' : ''}`, `${t('Stability')}`)}
+    </div>` : `<div class="tb-res tb-res-empty"><span class="tb-observer-note">${esc(t(GS_SCENARIO_BY_ID[s.scenarioId]?.objective || ''))}</span></div>`}
+    <div class="tb-obj">${c ? `
+      <span class="tb-status">${gsi('laurel')}<span class="tb-k">${t('National focus')}</span><b>${focus ? `${esc(t(focus.name))} <em>${Math.round(c.focus.progress)}/${focus.days} ${t('days')}</em>` : esc(t('None'))}</b></span>
+      <span class="tb-status">${gsi('book')}<span class="tb-k">${t('Research')}</span><b>${research ? `${esc(t(research.name))} <em>${Math.round(c.research.progress)}/${research.days} ${t('days')}</em>` : esc(t('None'))}</b></span>
+      <span class="tb-status tb-diplo ${wars.length ? 'war' : ''}" title="${t('International tension')} ${fmt(tension, 0)}">${gsi('alert')}<span class="tb-k">${t('Diplomacy')}</span><b>${wars.length ? `${wars.length} ${t('At war')}` : t('At peace')}${wars.length ? ` <em>${t('War exhaustion')} ${fmt(c.warExhaustion, 0)}%</em>` : ''}</b></span>` : `<span class="tb-status"><span class="tb-k">${t('Scenario')}</span><b>${esc(t(GS_SCENARIO_BY_ID[s.scenarioId]?.objective || ''))}</b></span>`}</div>
     <div class="tb-time">
-      <button class="tb-btn ${s.paused ? 'on' : ''}" data-gs-cmd='${esc(JSON.stringify({ type: 'togglePause' }))}' title="${t('Pause or resume')} (Space)">${s.paused ? '▶' : '⏸'}</button>
-      ${[1, 2, 3, 4, 5].map(n => `<button class="tb-btn speed ${!s.paused && s.speed === n ? 'on' : ''}" data-gs-cmd='${esc(JSON.stringify({ type: 'setSpeed', speed: n }))}' title="${t('Speed')} ${n}">${n}×</button>`).join('')}
+      <button class="tb-btn tb-play ${s.paused ? 'on' : ''}" data-gs-cmd='${esc(JSON.stringify({ type: 'togglePause' }))}' title="${t('Pause or resume')} (Space)" aria-label="${t('Pause or resume')}">${s.paused ? gsi('play') : gsi('pause')}</button>
+      <span class="tb-speeds">${[1, 2, 3, 4, 5].map(n => `<button class="tb-btn speed ${!s.paused && s.speed === n ? 'on' : ''}" data-gs-cmd='${esc(JSON.stringify({ type: 'setSpeed', speed: n }))}' title="${t('Speed')} ${n}">${n}×</button>`).join('')}</span>
       ${feedPaused ? `<span class="tb-paused">${t('Paused')}</span>` : ''}
     </div>
     <div class="tb-actions">
-      <button class="tb-btn ${!ctx.ui.mode3d ? 'on' : ''}" data-gs-act="view-2d" title="${t('Top-down 2D political map')}">2D</button>
-      <button class="tb-btn ${ctx.ui.mode3d ? 'on' : ''}" data-gs-act="view-3d" title="${t('3D world view')}">3D</button>
-      <button class="tb-btn ${unread ? 'bell-on' : ''}" data-gs-act="notifications" title="${t('Notifications')}">✉ ${unread || ''}</button>
-      <button class="tb-btn" data-gs-act="save-modal" title="${t('Saves')} (S)">💾</button>
-      <button class="tb-btn" data-gs-act="help-modal" title="${t('Help')} (H)">?</button>
-      <button class="tb-btn" data-gs-act="settings-modal" title="${t('Settings')}">⚙</button>
-      <button class="tb-btn danger" data-gs-act="exit-menu" title="${t('Return to main menu')}">✕</button>
+      <span class="tb-view-pair"><button class="tb-btn ${!ctx.ui.mode3d ? 'on' : ''}" data-gs-act="view-2d" title="${t('Top-down 2D political map')}">${gsi('map2d')}<span>2D</span></button><button class="tb-btn ${ctx.ui.mode3d ? 'on' : ''}" data-gs-act="view-3d" title="${t('3D world view')}">${gsi('map3d')}<span>3D</span></button></span>
+      <button class="tb-btn tb-icon ${unread ? 'bell-on' : ''}" data-gs-act="notifications" title="${t('Notifications')}" aria-label="${t('Notifications')}">${gsi('bell')}${unread ? `<span class="tb-badge">${unread}</span>` : ''}</button>
+      <button class="tb-btn tb-icon" data-gs-act="save-modal" title="${t('Saves')} (S)" aria-label="${t('Saves')}">${gsi('save')}</button>
+      <button class="tb-btn tb-icon" data-gs-act="help-modal" title="${t('Help')} (H)" aria-label="${t('Help')}">${gsi('help')}</button>
+      <button class="tb-btn tb-icon" data-gs-act="settings-modal" title="${t('Settings')}" aria-label="${t('Settings')}">${gsi('settings')}</button>
+      <button class="tb-btn tb-icon danger" data-gs-act="exit-menu" title="${t('Return to main menu')}" aria-label="${t('Return to main menu')}">${gsi('close')}</button>
     </div>`;
 }
 
 export function renderNav(ctx) {
-  return PANELS.map(p => `<button class="nav-btn ${ctx.ui.panel === p.id ? 'on' : ''}" data-gs-act="panel" data-panel="${p.id}" title="${esc(t(p.name))}"><span>${p.icon}</span><em>${esc(t(p.name))}</em></button>`).join('');
+  let lastGroup = null;
+  return PANELS.map(p => {
+    const groupHead = p.group && p.group !== lastGroup ? `<div class="nav-group"><span>${esc(t(p.group))}</span></div>` : '';
+    lastGroup = p.group;
+    return `${groupHead}<button class="nav-btn ${ctx.ui.panel === p.id ? 'on' : ''}" data-gs-act="panel" data-panel="${p.id}" title="${esc(t(p.name))}">${gsi(p.icon)}<em>${esc(t(p.name))}</em></button>`;
+  }).join('');
 }
 
 export function renderLegend(ctx) {
@@ -217,36 +245,53 @@ function renderOverview(ctx) {
   const techBranchCount = new Set(Object.keys(c.techs || {}).map(id => GS_TECH_BY_ID[id]?.branch).filter(Boolean)).size;
   const rank = getRankings(s).findIndex(r => r.id === c.id) + 1;
   const relLabel = { war: 'At war', alliance: 'Alliance', vassal: 'Vassal', overlord: 'Overlord', access: 'Military access', marriage: 'Royal marriage', guarantee: 'Guarantee', trade: 'Trade agreement', truce: 'Non-aggression pact', peace: 'Peace', self: 'Self' };
-  return `<div class="panel-pad">
-    <div class="prov-head"><div><h3>${esc(t(c.name))}</h3><div class="muted">${esc(t(c.short || c.name))} · ${t('Rank')} #${rank || '-'} · ${esc(t(c.personality || ''))}</div></div>${flag(c, 52)}</div>
+  return `<div class="panel-pad overview-panel">
+    <div class="ov-hero" style="--c:${c.color}">
+      <div class="ov-portrait-frame">${portrait(c)}</div>
+      <div class="ov-identity">
+        <div class="ov-kicker">${gsi('crown')} ${t('Country overview')}</div>
+        <h3>${esc(t(c.name))}</h3>
+        <div class="ov-byline">${esc(t(c.short || c.name))} · ${t('Rank')} #${rank || '-'} · ${esc(t(c.personality || ''))}</div>
+        <div class="ov-ruler">${esc(c.ruler.name)} <span>${esc(c.dynasty)} · ${t('Age')} ${c.ruler.age}</span></div>
+        <div class="ov-tags"><span class="chip gold">${gsi('crownSmall')} ${esc(t(GS_GOVERNMENTS[c.government]?.name || c.government))}</span><span class="chip">${gsi('crown')} ${t('Rank')} #${rank || '-'}</span></div>
+      </div>
+      <div class="ov-arms">${flag(c, 78)}</div>
+    </div>
+    <div class="ov-stat-strip">
+      <div><span>${t('Prestige')}</span><b>${fmt(c.prestige, 1)}</b></div>
+      <div><span>${t('Population')}</span><b>${fmt(pop)}</b></div>
+      <div><span>${t('Treasury')}</span><b class="${c.treasury < 0 ? 'bad' : ''}">${fmt(c.treasury)}</b></div>
+      <div><span>${t('Military strength')}</span><b>${fmt(armyStr, 1)}</b></div>
+      <div><span>${t('Stability')}</span><b class="${c.stability < 35 ? 'bad' : c.stability > 65 ? 'good' : ''}">${fmt(c.stability)}%</b></div>
+      <div><span>${t('Provinces owned / controlled')}</span><b>${provs.length} / ${ctrl.length}</b></div>
+    </div>
+    <div class="ov-actions">${actBtn(gsi('focus') + ' ' + t('Focus capital'), 'focus-capital', {}, 'primary')}${actBtn(gsi('knight') + ' ' + t('Inspect capital') + ' · ' + esc(provName(ctx, c.capital)), 'select-province', { id: c.capital })}</div>
     <div class="gs-note">${t('Click any country on the map or in Diplomacy to inspect it. Country traits and active modifiers shape every calculation.')}</div>
+    <div class="gs-sec-title">${t('Realm')} <span class="muted">${esc(t(c.ruler.name))} · ${esc(c.dynasty)}</span></div>
     <div class="gs-grid2">
       <div><span class="muted">${t('Government')}</span><b>${esc(t(GS_GOVERNMENTS[c.government]?.name || c.government))}</b></div>
       <div><span class="muted">${t('Ruler')}</span><b>${esc(c.ruler.name)} (${c.ruler.age}) · ${esc(c.dynasty)}</b></div>
       <div><span class="muted">${t('Capital')}</span><b>${esc(provName(ctx, c.capital))}</b></div>
       <div><span class="muted">${t('Population')}</span><b>${fmt(pop)} (${t('controlled')}: ${fmt(popCtrl)})</b></div>
-      <div><span class="muted">${t('Provinces owned / controlled')}</span><b>${provs.length} / ${ctrl.length}</b></div>
-      <div><span class="muted">${t('Treasury')}</span><b>${fmt(c.treasury)} ${t('Gold')} ${c.treasury < 0 ? '⚠' : ''}</b></div>
-      <div><span class="muted">${t('Monthly balance')}</span><b>${c.economy.lastMonth ? `${fmt(c.economy.lastMonth.balance, 1)} ${t('Gold')}` : '—'}</b></div>
+      <div><span class="muted">${t('Treasury')}</span><b>${fmt(c.treasury)} ${t('Gold')}</b></div>
+      <div><span class="muted">${t('Monthly balance')}</span><b class="${(c.economy.lastMonth?.balance || 0) < 0 ? 'bad' : 'good'}">${c.economy.lastMonth ? `${fmt(c.economy.lastMonth.balance, 1)} ${t('Gold')}` : '—'}</b></div>
       <div><span class="muted">${t('Military strength')}</span><b>${fmt(armyStr, 1)} ${t('regiments')} · ${fleets.length} ${t('fleets')}</b></div>
-      <div><span class="muted">${t('Stability')}</span><b>${fmt(c.stability)}% ${bar(c.stability)}</b></div>
+      <div><span class="muted">${t('Stability')}</span><b>${fmt(c.stability)}% ${bar(c.stability, 100, c.stability < 35 ? 'bad' : c.stability > 65 ? 'good' : '')}</b></div>
       <div><span class="muted">${t('Legitimacy')}</span><b>${fmt(c.legitimacy)}% ${bar(c.legitimacy)}</b></div>
-      <div><span class="muted">${t('Prestige')}</span><b>${fmt(c.prestige, 1)}</b></div>
       <div><span class="muted">${t('National unity')}</span><b>${fmt(c.unity)}%</b></div>
       <div><span class="muted">${t('War exhaustion')}</span><b>${fmt(c.warExhaustion)}%</b></div>
       <div><span class="muted">${t('Culture')} / ${t('Religion')}</span><b>${esc(t(GS_CULTURES[c.culture]?.name || c.culture))} / ${esc(t(GS_RELIGIONS[c.religion]?.name || c.religion))}</b></div>
       <div><span class="muted">${t('Technology progress')}</span><b>${Object.keys(c.techs || {}).length} ${t('known')} · ${techBranchCount} ${t('branches')}</b></div>
       <div><span class="muted">${t('National focus')}</span><b>${focus ? `${esc(t(focus.name))} ${Math.round(c.focus.progress)}/${focus.days}` : esc(t('None'))}</b></div>
     </div>
-    <div class="gs-actions">${cmdBtn(t('Focus capital'), null, 'primary').replace("data-gs-cmd='null'", `data-gs-act="focus-capital"`)} ${cmdBtn(t('Inspect capital'), null).replace("data-gs-cmd='null'", `data-gs-act="select-province" data-id="${c.capital}"`)}</div>
     <div class="gs-sec-title">${t('National ideas and modifiers')}</div>
-    <div class="chips">${(c.traits || []).map(tid => { const d = GS_TRAITS[tid]; return d ? `<span class="chip gold" title="${esc(t(d.desc))}">${esc(t(d.name))}</span>` : ''; }).join('')}</div>
-    ${(c.modifiers || []).length ? `<div class="chips">${c.modifiers.map(m => `<span class="chip" title="${esc(effectText({ mods: m.mods }, false))}">${esc(t(m.label || m.id))}${m.expiresDay ? ` (${Math.max(0, m.expiresDay - s.dayCount)}d)` : ''}</span>`).join('')}</div>` : ''}
+    <div class="chips">${(c.traits || []).map(tid => { const d = GS_TRAITS[tid]; return d ? `<span class="chip gold" title="${esc(t(d.desc))}">${gsi('laurel')} ${esc(t(d.name))}</span>` : ''; }).join('')}</div>
+    ${(c.modifiers || []).length ? `<div class="chips">${c.modifiers.map(m => `<span class="chip" title="${esc(effectText({ mods: m.mods }, false))}">${esc(t(modifierLabel(m)))}${m.expiresDay ? ` (${Math.max(0, m.expiresDay - s.dayCount)}d)` : ''}</span>`).join('')}</div>` : ''}
     <div class="small muted">${t('Active modifiers')}: ${Object.entries(mods).filter(([k, v]) => v && k !== 'taxRate').slice(0, 10).map(([k, v]) => `${t(EFFECT_LABELS[k] || k)} ${v > 0 ? '+' : ''}${Math.abs(v) < 5 ? Math.round(v * 100) + '%' : fmt(v, 1)}`).join(' · ') || t('None')}</div>
-    <div class="gs-sec-title">${t('Active wars')}</div>
-    ${wars.length ? wars.map(w => { const margin = warScoreMarginFor(s, w, c.id); return `<div class="gs-row-card"><span><b>${esc(w.reason)}</b> · ${t('War score')} ${fmt(margin, 0)} · ${t('since')} ${esc(w.startDate)}</span></div>`; }).join('') : `<div class="muted small">${t('At peace.')}</div>`}
+    <div class="gs-sec-title">${t('Active wars')} <span class="muted">${wars.length}</span></div>
+    ${wars.length ? wars.map(w => { const margin = warScoreMarginFor(s, w, c.id); return `<div class="gs-row-card"><span>${gsi('swords')} <b>${esc(w.reason)}</b> · ${t('War score')} ${fmt(margin, 0)} · ${t('since')} ${esc(w.startDate)}</span></div>`; }).join('') : `<div class="muted small">${t('At peace.')}</div>`}
     <div class="gs-sec-title">${t('Diplomatic relations')}</div>
-    <div class="rel-list">${rels.map(x => `<div class="rel-row"><span>${flag(x.o, 20)} ${esc(t(x.o.name))} <em class="muted">${esc(t(relLabel[x.st] || x.st))}</em></span><span class="rel-val ${x.r >= 25 ? 'good' : x.r <= -25 ? 'bad' : ''}">${x.r > 0 ? '+' : ''}${Math.round(x.r)}</span></div>`).join('')}</div>
+    <div class="rel-list">${rels.map(x => `<div class="rel-row">${flag(x.o, 22)}<span class="rel-name">${esc(t(x.o.name))} <em class="muted">${esc(t(relLabel[x.st] || x.st))}</em></span><span class="rel-val ${x.r >= 25 ? 'good' : x.r <= -25 ? 'bad' : ''}">${x.r > 0 ? '+' : ''}${Math.round(x.r)}</span></div>`).join('')}</div>
     <div class="gs-sec-title">${t('Alliances')}: ${allies.length}</div>
   </div>`;
 }
@@ -298,10 +343,17 @@ function renderCourt(ctx) {
   const role = GS_ADVISOR_ROLES;
   return `<div class="panel-pad">
     <h3>${t('Royal court')}</h3>
-    <div class="gs-card">
-      <div class="gs-row"><b>${esc(ruler.name)}</b><span class="muted">${esc(c.dynasty)} · ${t('Age')} ${ruler.age}</span></div>
-      <div class="small muted">${t('Reign began')} ${ruler.reignStart || s.date.year - 1} · ${t('Ruler abilities')}: ${t('Administration')} ${ruler.adm} · ${t('Diplomacy')} ${ruler.dip} · ${t('Military')} ${ruler.mil}</div>
-      <div class="small">${(ruler.traits || []).map(x => `<span class="chip">${esc(t(x))}</span>`).join('')} <span class="chip gold">${t('Alignment')}: ${esc(t(ruler.alignment || 'Traditionalist'))}</span></div>
+    <div class="gs-card court-card">
+      <div class="court-hero">
+        <div class="court-portrait-frame">${portrait(c, 'court-portrait')}</div>
+        <div class="court-hero-text">
+          <div class="ov-kicker">${gsi('crown')} ${esc(c.dynasty)}</div>
+          <div class="court-name">${esc(ruler.name)}</div>
+          <div class="small muted">${t('Age')} ${ruler.age} · ${t('Reign began')} ${ruler.reignStart || s.date.year - 1}</div>
+          <div class="court-abilities"><span>${t('Administration')} <b>${ruler.adm}</b></span><span>${t('Diplomacy')} <b>${ruler.dip}</b></span><span>${t('Military')} <b>${ruler.mil}</b></span></div>
+          <div class="small">${(ruler.traits || []).map(x => `<span class="chip">${esc(t(x))}</span>`).join('')} <span class="chip gold">${t('Alignment')}: ${esc(t(ruler.alignment || 'Traditionalist'))}</span></div>
+        </div>
+      </div>
       ${c.regency ? `<div class="gs-note warn">${t('Regency')}: ${esc(c.regency.regent)} — ${t('until')} ${c.regency.untilYear}. ${t('A regency weakens royal authority until the ruler comes of age.')}</div>` : ''}
       ${c.successionCrisis ? `<div class="gs-note warn">${t('Succession dispute')}: ${esc(c.successionCrisis.rival)} — ${t('until')} ${c.successionCrisis.untilYear}. ${t('A disputed succession lowers stability and legitimacy.')}</div>` : ''}
       <div class="gs-row" style="margin-top:6px"><span>${t('Heir')}: <b>${esc(heir?.name || '—')}</b> (${t('Age')} ${heir?.age ?? '—'})</span><span class="muted small">${t('Succession law')}: ${esc(t(GS_LAW_BY_ID.succession_law.options.find(o => o.id === c.laws.succession_law)?.name || c.laws.succession_law))}</span></div>
@@ -644,9 +696,9 @@ function renderPopulation(ctx) {
     </div>
     <div class="gs-note small">${t('Population changes slowly each month through births, deaths, food supply, living standards, urbanisation and migration between provinces. Migration is gradual and limited to neighbouring provinces of the same realm; people move toward provinces with better living standards and less unemployment.')}</div>
     <div class="gs-sec-title">${t('Provinces by population')}</div>
-    <table class="gs-tbl"><thead><tr><th>${t('Province')}</th><th>${t('Population')}</th><th>${t('Urban')}</th><th>${t('Living standards')}</th><th>${t('Literacy')}</th><th>${t('Unemployment')}</th><th>${t('Stability')}</th></tr></thead><tbody>
+    <div class="gs-table-scroll"><table class="gs-tbl"><thead><tr><th>${t('Province')}</th><th>${t('Population')}</th><th>${t('Urban')}</th><th>${t('Living standards')}</th><th>${t('Literacy')}</th><th>${t('Unemployment')}</th><th>${t('Stability')}</th></tr></thead><tbody>
       ${sorted.map(p => `<tr><td><button class="link" data-gs-act="select-province" data-id="${p.id}">${esc(t(p.name))}</button></td><td>${fmt(p.population)}</td><td>${pct(p.urbanShare || 0)}</td><td>${fmt(p.livingStandard ?? 45, 1)}</td><td>${pct(p.literacy ?? 0.1)}</td><td>${pct(p.unemployment ?? 0.06)}</td><td>${fmt(p.stability)}%</td></tr>`).join('')}
-    </tbody></table>
+    </tbody></table></div>
   </div>`;
 }
 
@@ -836,31 +888,54 @@ export function renderHelp(ctx, query = '') {
 
 export function renderEventModal(ctx, entry) {
   const def = GS_EVENT_BY_ID[entry.eventId]; if (!def) return '';
-  return `<div class="gs-modal-body event-modal"><div class="event-crest">✦</div><h3>${esc(t(def.title))}</h3><p>${esc(t(def.text || def.desc || ''))}</p>
-    <div class="event-choices">${(def.choices || []).map((ch, i) => `<button class="gs-choice" data-gs-act="event-choice" data-id="${entry.id}" data-choice="${i}"><b>${esc(t(ch.text))}</b><div class="small muted">${esc(effectText(ch.effects || {}, true))}</div></button>`).join('')}</div></div>`;
+  const cat = String(def.category || '');
+  const art = /Agricultural/.test(cat) ? 'harvest' : /Economic|Cultural|Technological/.test(cat) ? 'market' : /Military|Disaster/.test(cat) ? 'camp' : 'council';
+  return `<div class="gs-modal-body event-modal">
+    <div class="event-art"><img src="assets/art/events/${art}.jpg" alt=""><div class="event-art-shade"></div><div class="event-category">${gsi('seal')} ${esc(t(cat))}</div></div>
+    <div class="event-body">
+      <div class="event-seal"><img src="assets/heraldry/_crown.svg" alt=""></div>
+      <h3>${esc(t(def.title))}</h3><p>${esc(t(def.text || def.desc || ''))}</p>
+      <div class="event-choices">${(def.choices || []).map((ch, i) => `<button class="gs-choice" data-gs-act="event-choice" data-id="${entry.id}" data-choice="${i}"><span class="choice-mark">${i === 0 ? 'I' : i === 1 ? 'II' : i === 2 ? 'III' : 'IV'}</span><span class="choice-copy"><b>${esc(t(ch.text))}</b><span class="small">${esc(effectText(ch.effects || {}, true))}</span></span><span class="choice-go">${gsi('chevronRight')}</span></button>`).join('')}</div>
+    </div>
+  </div>`;
 }
 
 export function renderStartScreen(state, ui, scenarios = GS_SCENARIOS) {
-  return `<div class="start-wrap">
-    <div class="start-brand"><img src="assets/brand/caldrith-mark.svg" alt="" width="84" height="84"><div><h1>CALDRITH</h1><div class="start-sub">${t('Grand Strategy')} · ${t('One living world')}</div></div></div>
-    <div class="start-cols">
-      <div class="start-box">
-        <h3>${t('Choose a scenario')}</h3>
-        <div class="scenario-list">${scenarios.map(sc => `<button class="scenario-btn ${ui.startScenario === sc.id ? 'on' : ''}" data-gs-act="start-scenario" data-id="${sc.id}"><b>${esc(t(sc.name))}</b><span>${esc(t(sc.startDate))} — ${esc(t(sc.endDate))} · ${esc(t(sc.objective))}</span></button>`).join('')}</div>
-        <div class="small muted" style="margin-top:8px">${esc(t((scenarios.find(x => x.id === ui.startScenario) || scenarios[0]).desc))}</div>
-        <div class="gs-form" style="margin-top:10px">
+  const sel = scenarios.find(x => x.id === ui.startScenario) || scenarios[0];
+  const chosen = GS_COUNTRIES.find(c => c.id === ui.startCountry) || GS_COUNTRIES[0];
+  return `<div class="start-shell">
+    <header class="start-top">
+      <div class="start-brand"><img src="assets/brand/caldrith-mark.svg" alt="" width="64" height="64"><div><div class="start-logo">CALDRITH</div><div class="start-sub">${t('Grand Strategy')} <span>·</span> ${t('One living world')}</div></div></div>
+      <nav class="start-top-actions" aria-label="Chronicle controls">
+        <button class="gs-btn ghost" data-gs-act="load-modal">${gsi('save')} ${t('Load Game')}</button>
+        <button class="gs-btn ghost" data-gs-act="settings-modal">${gsi('settings')} ${t('Settings')}</button>
+        <a class="gs-btn ghost" href="game.html">${gsi('chevronLeft')} ${t('Main Menu')}</a>
+      </nav>
+    </header>
+    <div class="start-layout">
+      <section class="start-box start-scenarios">
+        <div class="start-panel-head"><span class="step">I</span><div><h3>${t('Choose a scenario')}</h3><span>${esc(t(sel.startDate))} — ${esc(t(sel.endDate))}</span></div></div>
+        <div class="scenario-list">${scenarios.map(sc => `<button class="scenario-btn ${ui.startScenario === sc.id ? 'on' : ''}" data-gs-act="start-scenario" data-id="${sc.id}"><b>${esc(t(sc.name))}</b><span>${esc(t(sc.startDate))} — ${esc(t(sc.endDate))}</span></button>`).join('')}</div>
+        <div class="scenario-detail"><div class="sd-label">${gsi('scroll')} ${t('Scenario')}</div><p>${esc(t(sel.desc))}</p><div class="sd-objective"><span>${t('Objectives')}</span>${esc(t(sel.objective))}</div></div>
+      </section>
+      <section class="start-box start-kingdoms">
+        <div class="start-panel-head"><span class="step">II</span><div><h3>${t('Choose a kingdom')}</h3><span>${t('Eight playable realms')} · ${esc(t(chosen.capital))}</span></div></div>
+        <div class="country-cards">${GS_COUNTRIES.map(c => `<button class="country-card ${ui.startCountry === c.id ? 'on' : ''} ${ui.startObserver ? 'dim' : ''}" data-gs-act="start-country" data-id="${c.id}" style="--c:${c.color};--c2:${c.color2}"><span class="cc-portrait">${portrait(c)}</span><span class="cc-body"><span class="cc-head"><b>${esc(t(c.name))}</b><span class="cc-arms">${flag(c, 28)}</span></span><em>${esc(t(GS_GOVERNMENTS[c.government]?.name || c.government))} · ${esc(t(c.personality))}</em><small>${esc(t(c.desc))}</small><small class="cc-meta">★ ${esc(t(c.capital))} · ${esc(t(GS_CULTURES[c.culture]?.name || c.culture))}</small></span></button>`).join('')}</div>
+      </section>
+      <aside class="start-box start-side">
+        <div class="start-panel-head"><span class="step">III</span><div><h3>${t('Begin the chronicle')}</h3><span>${esc(t(chosen.name))} · ${esc(t(GS_GOVERNMENTS[chosen.government]?.name || chosen.government))}</span></div></div>
+        <div class="start-ruler"><div class="start-ruler-portrait">${portrait(chosen)}</div><div><div class="ov-kicker">${gsi('crown')} ${t('Ruler')}</div><b>${esc(chosen.ruler.name)}</b><span>${esc(chosen.dynasty)} · ${t('Age')} ${chosen.ruler.age}</span><div class="court-abilities"><span>${t('Administration')} <b>${chosen.ruler.adm}</b></span><span>${t('Diplomacy')} <b>${chosen.ruler.dip}</b></span><span>${t('Military')} <b>${chosen.ruler.mil}</b></span></div></div></div>
+        <div class="start-controls">
           <label class="gs-field"><span>${t('World seed')}</span><input id="gsStartSeed" class="gs-input" type="number" value="${esc(ui.startSeed ?? 1066)}"></label>
-          <label class="gs-inline"><input type="checkbox" id="gsStartObserver" ${ui.startObserver ? 'checked' : ''}> ${t('Observer Mode')} — ${t('watch the world without controlling a country')}</label>
+          <label class="gs-check"><input type="checkbox" id="gsStartObserver" ${ui.startObserver ? 'checked' : ''}><span><b>${t('Observer Mode')}</b><small>${t('watch the world without controlling a country')}</small></span></label>
         </div>
-      </div>
-      <div class="start-box">
-        <h3>${t('Choose a kingdom')}</h3>
-        <div class="country-cards">${GS_COUNTRIES.map(c => `<button class="country-card ${ui.startCountry === c.id ? 'on' : ''} ${ui.startObserver ? 'dim' : ''}" data-gs-act="start-country" data-id="${c.id}" style="--c:${c.color}"><span class="cc-flag" style="background:${c.color};border-color:${c.color2}"><b>${esc((c.short || c.name)[0])}</b></span><span class="cc-body"><b>${esc(t(c.name))}</b><em>${esc(t(GS_GOVERNMENTS[c.government]?.name || c.government))} · ${esc(t(c.personality))}</em><small>${esc(t(c.desc))}</small><small class="muted">${esc(t(GS_CULTURES[c.culture]?.name || c.culture))} · ${esc(t(GS_RELIGIONS[c.religion]?.name || c.religion))} · ★ ${esc(t(c.capital))}</small></span></button>`).join('')}</div>
-        <div class="gs-actions"><button class="gs-btn primary big" data-gs-act="start-game" ${ui.startObserver ? '' : ''}>${t('Begin the chronicle')}</button><button class="gs-btn big" data-gs-act="load-modal">${t('Load game')}</button></div>
-        <div class="gs-note">${t('Zoom in and tilt the camera to move smoothly from the 2D political map into the 3D world. Both are one map and one simulation.')}</div>
-      </div>
+        <button class="gs-btn primary big start-go" data-gs-act="start-game">${gsi('play')} ${t('Begin the chronicle')}</button>
+        <button class="gs-btn start-load" data-gs-act="load-modal">${gsi('save')} ${t('Load game')}</button>
+        <div class="gs-note start-note">${gsi('compass')} <span>${t('Zoom in and tilt the camera to move smoothly from the 2D political map into the 3D world. Both are one map and one simulation.')}</span></div>
+        <div class="start-alt"><span>${t('Classic RTS remains available in the main menu.')}</span></div>
+      </aside>
     </div>
-    <div class="start-foot"><span>${t('Classic RTS remains available in the main menu.')}</span><span>${t('Every visible text uses the translation system.')}</span></div>
+    <footer class="start-foot"><span>CALDRITH · ${t('The Ages of Civilization')}</span><span>${t('Every visible text uses the translation system.')}</span></footer>
   </div>`;
 }
 

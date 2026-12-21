@@ -27,9 +27,9 @@ export function heightAtNorm(state, nx, ny, detail = 1) {
   const n2 = Math.sin((nx + ny) * 83.0 + seed * 0.021) * 0.5 + Math.cos((nx - ny) * 67.0) * 0.5;
   const ridge = Math.pow(Math.abs(Math.sin(nx * 23.0 + seed * 0.031) * Math.cos(ny * 21.0)), 3);
   const valley = Math.pow(Math.abs(Math.sin(nx * 17.0 - ny * 11.0 + seed * 0.017)), 2);
-  let hgt = 0.014 + e * 0.13 + n1 * (0.002 + e * 0.004) + n2 * (0.001 + e * 0.002) - valley * e * 0.006;
-  if ((ter.elevation || 0) > 0.55) hgt += ridge * 0.03 * (e - 0.4);
-  if (geo?.terrain === 'coast') hgt = 0.012 + e * 0.04 + n1 * 0.002;
+  let hgt = 0.012 + e * 0.17 + n1 * (0.003 + e * 0.006) + n2 * (0.0015 + e * 0.003) - valley * e * 0.012;
+  if ((ter.elevation || 0) > 0.55) hgt += ridge * 0.065 * (e - 0.35);
+  if (geo?.terrain === 'coast') hgt = 0.010 + e * 0.045 + n1 * 0.002;
   return Math.max(0.008, hgt) * detail;
 }
 
@@ -44,7 +44,7 @@ export function buildTerrainMesh(state, styles) {
     heights[gy * GW + gx] = heightAtNorm(state, Math.min(0.99999, gx / w), Math.min(0.99999, gy / h));
   }
   // Smooth the height field with a few weighted 3x3 passes: real slopes instead of single-cell steps.
-  for (let pass = 0; pass < 5; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     const src = heights.slice();
     for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
       let sum = 0, wsum = 0;
@@ -76,7 +76,7 @@ export function buildTerrainMesh(state, styles) {
       const p = state.provinces[geo.id];
       const col = hexRgb(styles[p?.id] || '#8a905a');
       const n = hash2(x, y, seed);
-      const tint = 0.86 + n * 0.2;
+      const tint = 0.93 + n * 0.11;
       const ter = GS_TERRAINS[geo.terrain] || GS_TERRAINS.plains;
       const elev = ter.elevation || 0.2;
       const c = [col[0] * tint * (0.94 - elev * 0.1), col[1] * tint, col[2] * tint * 0.96];

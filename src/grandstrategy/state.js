@@ -11,7 +11,7 @@ import {
 import { getWorld, GRID_W, GRID_H, lonToGrid } from './worldmap.js';
 
 export const GS_SCHEMA = 2;
-export const GS_GAME_VERSION = '1.4.0';
+export const GS_GAME_VERSION = '1.5.0';
 export const FACTIONS = GS_ESTATE_KEYS;
 export const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'];
 

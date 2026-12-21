@@ -2310,5 +2310,20 @@ export default {
  "Wool Staple": "Wollstapel",
  "Yaroslavl": "Jaroslawl",
  "Your realm is not a vassal.": "Dein Reich ist kein Vasall.",
- "Zoom in and tilt the camera to move smoothly from the 2D political map into the 3D world. Both are one map and one simulation.": "Zoome hinein und neige die Kamera, um fließend von der 2D-Politikkarte in die 3D-Welt überzugehen. Beide sind eine Karte und eine Simulation."
+ "Zoom in and tilt the camera to move smoothly from the 2D political map into the 3D world. Both are one map and one simulation.": "Zoome hinein und neige die Kamera, um fließend von der 2D-Politikkarte in die 3D-Welt überzugehen. Beide sind eine Karte und eine Simulation.",
+ "Art and Typefaces": "Kunst und Schriftarten",
+ "Campaigns": "Kampagnen",
+ "Choose a saved campaign": "Wähle einen gespeicherten Feldzug",
+ "Continue": "Fortsetzen",
+ "Credits": "Mitwirkende",
+ "More ways to play": "Weitere Spielweisen",
+ "New Game": "Neues Spiel",
+ "No saved game yet": "Noch kein Spiel gespeichert",
+ "Original interface artwork, heraldry and iconography created for Caldrith.": "Eigene Oberflächenkunst, Heraldik und Ikonografie für Caldrith.",
+ "Play with other rulers": "Spiele mit anderen Herrschern",
+ "Scenario": "Szenario",
+ "Start a new match": "Starte ein neues Gefecht",
+ "The Ages of Civilization": "Die Zeitalter der Zivilisation",
+ "The people behind Caldrith": "Die Menschen hinter Caldrith",
+ "Typefaces: Cormorant Garamond, Cinzel and Barlow Semi Condensed (SIL Open Font License).": "Schriftarten: Cormorant Garamond, Cinzel und Barlow Semi Condensed (SIL Open Font License)."
 };

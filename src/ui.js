@@ -102,33 +102,79 @@ export class UI {
 
   // ============================================================ MAIN MENU
   showMain() {
-    const civ = CIVS[0];
-    void civ;
-    this.overlay(`<div class="screen">
-      <div class="title-block menu-title">
-        <img class="brand-emblem" src="assets/brand/caldrith-mark.svg" alt="" width="128" height="128">
-        <h1>${BRAND_NAME}</h1>
-        <div class="tag">${BRAND_SUBTITLE}</div>
-        <div class="genre">${t('Real-Time Strategy')}</div>
+    const saves = this.app.main.listSaves().filter(s => !s.empty).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    const latest = saves[0];
+    const contSub = latest ? latest.meta : t('No saved game yet');
+    const langSwitch = `<div class="lang-switch">${LANGS.map(l => `<button class="lang-btn ${getLang() === l.id ? 'on' : ''}" data-act="set-lang" data-lang="${l.id}">${l.name}</button>`).join('')}</div>`;
+    this.overlay(`<div class="main-menu">
+      <div class="mm-vignette"></div>
+      <div class="mm-frame">
+        <header class="mm-top">
+          <div class="mm-brand"><img src="assets/brand/caldrith-mark.svg" alt="" width="54" height="54"><div><span class="mm-brand-sub">${BRAND_SUBTITLE}</span><div class="mm-brand-name">${BRAND_NAME}</div></div></div>
+          <div class="mm-top-right">${langSwitch}</div>
+        </header>
+        <div class="mm-body">
+          <div class="mm-column">
+            <nav class="mm-panel" aria-label="${t('Main Menu')}">
+              <div class="mm-panel-head"><span>${t('Main Menu')}</span><em>${t('Classic RTS')}</em></div>
+              <button class="mm-item primary" data-act="menu-single"><span class="mm-ic">${ic('menu_single')}</span><span class="mm-copy"><b>${t('New Game')}</b><small>${t('Start a new match')}</small></span><span class="mm-go">${ic('back')}</span></button>
+              <button class="mm-item" ${latest ? 'data-act="continue-latest"' : 'disabled'}><span class="mm-ic">${ic('play')}</span><span class="mm-copy"><b>${t('Continue')}</b><small>${contSub}</small></span><span class="mm-go">${ic('back')}</span></button>
+              <button class="mm-item" data-act="show-load"><span class="mm-ic">${ic('load')}</span><span class="mm-copy"><b>${t('Load Game')}</b><small>${t('Choose a saved campaign')}</small></span><span class="mm-go">${ic('back')}</span></button>
+              <button class="mm-item" data-act="menu-multi"><span class="mm-ic">${ic('menu_multi')}</span><span class="mm-copy"><b>${t('Multiplayer')}</b><small>${t('Play with other rulers')}</small></span><span class="mm-go">${ic('back')}</span></button>
+              <button class="mm-item" data-act="menu-campaign"><span class="mm-ic">${ic('menu_campaign')}</span><span class="mm-copy"><b>${t('Campaigns')}</b><small>${t('Six chapters in the story of Caldrith')}</small></span><span class="mm-go">${ic('back')}</span></button>
+              <button class="mm-item" data-act="menu-settings"><span class="mm-ic">${ic('menu_settings')}</span><span class="mm-copy"><b>${t('Settings')}</b><small>${t('Audio, controls and hotkeys')}</small></span><span class="mm-go">${ic('back')}</span></button>
+              <button class="mm-item" data-act="menu-credits"><span class="mm-ic">${ic('info')}</span><span class="mm-copy"><b>${t('Credits')}</b><small>${t('The people behind Caldrith')}</small></span><span class="mm-go">${ic('back')}</span></button>
+              <button class="mm-item" data-act="menu-exit"><span class="mm-ic">${ic('menu_exit')}</span><span class="mm-copy"><b>${t('Exit')}</b><small>${t('Leave the game')}</small></span><span class="mm-go">${ic('back')}</span></button>
+            </nav>
+            <div class="mm-secondary">
+              <span class="mm-sec-label">${t('More ways to play')}</span>
+              <div class="mm-sec-row">
+                <button data-act="menu-skirmish">${ic('menu_skirmish')} ${t('Skirmish')}</button>
+                <button data-act="menu-editor">${ic('menu_editor')} ${t('Scenario Editor')}</button>
+                <button data-act="menu-techtree">${ic('menu_techtree')} ${t('Technology Tree')}</button>
+                <button data-act="menu-civs">${ic('menu_civs')} ${t('Civilization Overview')}</button>
+                <button data-act="menu-stats">${ic('menu_stats')} ${t('Statistics')}</button>
+              </div>
+            </div>
+            <div class="mm-modes">
+              <button class="mm-mode active" data-act="classic-rts"><span class="ge-badge">RTS</span><span><b>${t('Classic RTS')}</b><small>${t('The original real-time strategy game')}</small></span></button>
+              <button class="mm-mode" data-act="gs-2d"><span class="ge-badge">GS</span><span><b>${t('Grand Strategy')}</b><small>${t('Govern a realm on one living 2D and 3D world map')}</small></span></button>
+            </div>
+          </div>
+          <div class="mm-stage">
+            <div class="mm-title-lockup"><div class="mm-title-rule"><i></i></div><div class="mm-title">${BRAND_NAME}</div><div class="mm-tagline">${BRAND_SUBTITLE}</div><div class="mm-rule-line"></div></div>
+            <div class="mm-foot">
+              <span>${t('Made by Lennart1156 and Freebuff')}</span>
+              <span>${t('Caldrith is an original strategy game. All civilizations, maps, units and sounds are original creations.')}</span>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="gs-entry-row" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-        <button class="gs-entry-btn active" data-act="classic-rts"><span class="ge-badge">RTS</span><span><b>${t('Classic RTS')}</b><small>${t('The original real-time strategy game')}</small></span></button>
-        <button class="gs-entry-btn" data-act="gs-2d"><span class="ge-badge">GS</span><span><b>${t('Grand Strategy')}</b><small>${t('Govern a realm on one living 2D and 3D world map')}</small></span></button>
+    </div>`);
+  }
+
+  showCredits() {
+    this.overlay(`<div class="screen credits-screen">
+      ${this.head(t('Credits'), t('The people behind Caldrith'), 'back-main')}
+      <div class="credits-hero">
+        <div class="credits-shade"></div>
+        <img class="credits-mark" src="assets/brand/caldrith-mark.svg" alt="" width="76" height="76">
+        <h2>${BRAND_NAME}</h2>
+        <div class="credits-tag">${BRAND_SUBTITLE}</div>
       </div>
-      <div class="menu-grid">
-        <button class="menu-btn primary" data-act="menu-single"><span class="mi">${ic('menu_single')}</span><span>${t('Single Player')}<span class="ms">${t('Play against computer opponents')}</span></span></button>
-        <button class="menu-btn" data-act="menu-multi"><span class="mi">${ic('menu_multi')}</span><span>${t('Multiplayer')}<span class="ms">${t('Host or join a match')}</span></span></button>
-        <button class="menu-btn" data-act="menu-campaign"><span class="mi">${ic('menu_campaign')}</span><span>${t('Campaign')}<span class="ms">${t('Six story scenarios')}</span></span></button>
-        <button class="menu-btn" data-act="menu-skirmish"><span class="mi">${ic('menu_skirmish')}</span><span>${t('Skirmish')}<span class="ms">${t('Custom battle setup')}</span></span></button>
-        <button class="menu-btn" data-act="menu-editor"><span class="mi">${ic('menu_editor')}</span><span>${t('Scenario Editor')}<span class="ms">${t('Create your own maps')}</span></span></button>
-        <button class="menu-btn" data-act="menu-techtree"><span class="mi">${ic('menu_techtree')}</span><span>${t('Technology Tree')}<span class="ms">${t('All research and requirements')}</span></span></button>
-        <button class="menu-btn" data-act="menu-civs"><span class="mi">${ic('menu_civs')}</span><span>${t('Civilization Overview')}<span class="ms">${t('Eight playable realms')}</span></span></button>
-        <button class="menu-btn" data-act="menu-stats"><span class="mi">${ic('menu_stats')}</span><span>${t('Statistics')}<span class="ms">${t('Last match and career totals')}</span></span></button>
-        <button class="menu-btn" data-act="menu-settings"><span class="mi">${ic('menu_settings')}</span><span>${t('Settings')}<span class="ms">${t('Audio, controls and hotkeys')}</span></span></button>
-        <button class="menu-btn" data-act="menu-exit"><span class="mi">${ic('menu_exit')}</span><span>${t('Exit')}<span class="ms">${t('Leave the game')}</span></span></button>
+      <div class="credits-cols">
+        <div class="panel-box credits-box">
+          <h3>${t('Made by Lennart1156 and Freebuff')}</h3>
+          <p>${t('Caldrith is an original strategy game. All civilizations, maps, units and sounds are original creations.')}</p>
+          <p>${t('All icons, art and sounds are original work made for this game.')}</p>
+        </div>
+        <div class="panel-box credits-box">
+          <h3>${t('Art and Typefaces')}</h3>
+          <p>${t('Original interface artwork, heraldry and iconography created for Caldrith.')}</p>
+          <p>${t('Typefaces: Cormorant Garamond, Cinzel and Barlow Semi Condensed (SIL Open Font License).')}</p>
+          <div class="credits-flourish"><i></i><span>${BRAND_NAME}</span><i></i></div>
+        </div>
       </div>
-      <div class="lang-switch">${ic('language')} ${LANGS.map(l => `<button class="lang-btn ${getLang() === l.id ? 'on' : ''}" data-act="set-lang" data-lang="${l.id}">${l.name}</button>`).join('')}</div>
-      <div class="menu-foot"><div class="byline">${t('Made by Lennart1156 and Freebuff')}</div>${t('Caldrith is an original strategy game. All civilizations, maps, units and sounds are original creations.')}<div class="credit">${t('All icons, art and sounds are original work made for this game.')}</div></div>
     </div>`);
   }
 
@@ -337,10 +383,14 @@ export class UI {
   // ============================================================ LOAD / SAVES
   showLoad() {
     const saves = this.app.main.listSaves();
-    const rows = saves.map(s => `<div class="save-item"><div class="si"><b>${s.title}</b><div class="sm">${s.meta}</div></div>
-      <div class="two-btns"><button class="btn small primary" data-act="load-slot" data-slot="${s.slot}">${t('Load')}</button><button class="btn small danger" data-act="delete-slot" data-slot="${s.slot}">${t('Delete')}</button></div></div>`).join('')
-      || `<div class="hint">${t('No saved games yet.')}</div>`;
-    this.modal(`<h3>${t('Load Game')}</h3><div class="save-list">${rows}</div><div class="actions"><button class="btn" data-act="modal-close">${t('Close')}</button></div>`);
+    const rows = saves.map(s => `<div class="save-item ${s.empty ? 'empty' : ''}"><div class="si"><b>${s.title}</b><div class="sm">${s.meta}</div></div>
+      <div class="two-btns">${s.empty ? '' : `<button class="btn small primary" data-act="load-slot" data-slot="${s.slot}">${t('Load')}</button>`}<button class="btn small danger" data-act="delete-slot" data-slot="${s.slot}">${t('Delete')}</button></div></div>`).join('');
+    const body = `<div class="save-list">${rows}</div><div class="hint" style="margin-top:8px">${t('Saves keep the whole world: units, buildings, resources, research, diplomacy, fog of war, AI plans and time.')}</div>`;
+    if (this.app.screen === 'menu' && !this.app.g) {
+      this.overlay(`<div class="screen">${this.head(t('Load Game'), t('Choose a saved campaign'), 'back-main')}<div class="panel-box save-dossier"><h3 style="margin-top:0">${t('Saved Games')}</h3>${body}</div></div>`);
+    } else {
+      this.modal(`<h3>${t('Load Game')}</h3>${body}<div class="actions"><button class="btn" data-act="modal-close">${t('Close')}</button></div>`);
+    }
   }
 
   // ============================================================ TECH TREE
@@ -997,6 +1047,12 @@ export class UI {
     switch (act) {
       // ---- main menu
       case 'classic-rts': this.toast(t('Classic RTS is active.')); break;
+      case 'continue-latest': {
+        const saves = this.app.main.listSaves().filter(s => !s.empty).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+        if (saves[0]) this.app.main.loadSave(saves[0].slot); else this.toast(t('No saved game yet'), 'bad');
+        break;
+      }
+      case 'menu-credits': this.showCredits(); break;
       case 'gs-2d': window.location.href = 'strategy.html'; break;
       // Compatibility only: the 3D view is now a camera preset inside the one world map, not a separate entry.
       case 'gs-3d': window.location.href = 'strategy.html?mode=3d'; break;

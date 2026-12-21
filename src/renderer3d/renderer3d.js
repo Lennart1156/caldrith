@@ -339,9 +339,9 @@ export class Renderer3D {
     this.sunColor = [baseSun[0] * dayLight, baseSun[1] * dayLight, baseSun[2] * dayLight];
     const ambBase = 0.42 + 0.25 * dayLight;
     this.ambientColor = [ambBase * 0.72 * seasonWarm, ambBase * 0.78 * seasonWarm, ambBase * 0.92];
-    const weatherCloud = g.clouds && g.effects ? clamp(0.28 + (season === 'Winter' ? 0.08 : season === 'Autumn' ? 0.05 : 0.02), 0, 0.42) : 0;
+    const weatherCloud = g.clouds && g.effects ? clamp(0.045 + (season === 'Winter' ? 0.025 : season === 'Autumn' ? 0.015 : 0.005), 0, 0.1) : 0;
     this.cloudOpacity = weatherCloud;
-    this.fogDensity = 0.10 + (season === 'Winter' ? 0.06 : 0.02);
+    this.fogDensity = 0.12 + (season === 'Winter' ? 0.055 : season === 'Autumn' ? 0.02 : 0.01);
     const fogMix = clamp(0.25 + warm * 0.35, 0, 1);
     this.fogColor = [
       0.055 + fogMix * 0.10 * dayLight, 0.085 + fogMix * 0.085 * dayLight, 0.13 + fogMix * 0.05 * dayLight,
@@ -447,16 +447,19 @@ export class Renderer3D {
     gl.useProgram(this.progLine);
     gl.uniformMatrix4fv(this.uL.vp, false, mats.viewProj);
     gl.uniform1f(this.uL.relief, relief);
-    gl.uniform1f(this.uL.lift, 0.008);
-    for (const layer of [this.rivers, this.roads, this.borders, this.highlight, this.routes]) {
+    gl.uniform1f(this.uL.lift, 0.006);
+    // Blended line work: rivers, roads, borders, selection and quiet dashed trade routes keep their alpha.
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    for (const layer of [this.routes, this.roads, this.rivers, this.borders, this.highlight]) {
       if (!layer || !layer.count) continue;
       gl.bindVertexArray(layer.vao);
       gl.drawArrays(gl.LINES, 0, layer.count);
       draws++;
     }
+    gl.depthMask(true); gl.disable(gl.BLEND);
     // --- markers: towns, capitals, armies, fleets, battles (unlit coloured solids, flat in 2D map view)
     if (this.markers.count) {
-      gl.uniform1f(this.uL.lift, 0.011);
+      gl.uniform1f(this.uL.lift, 0.008);
       gl.bindVertexArray(this.markers.vao);
       gl.drawArrays(gl.TRIANGLES, 0, this.markers.count);
       draws++;
@@ -496,17 +499,18 @@ export class Renderer3D {
     for (const lb of labels) {
       if (lb.kind === 'country') {
         const size = this.camera.viewBlend < 0.5 ? 15 : 13;
-        ctx.font = `bold ${size}px Georgia, serif`; const tw = ctx.measureText(lb.text).width;
-        ctx.fillStyle = 'rgba(10,14,22,0.76)'; ctx.fillRect(lb.x - tw / 2 - 7, lb.y - 17, tw + 14, 22);
-        ctx.strokeStyle = 'rgba(240,201,106,0.86)'; ctx.lineWidth = 1.2; ctx.strokeRect(lb.x - tw / 2 - 7, lb.y - 17, tw + 14, 22);
-        ctx.fillStyle = '#ffe7a8'; ctx.fillText(lb.text, lb.x, lb.y - 6);
+        ctx.font = `700 ${size}px Cinzel, "Cormorant Garamond", Georgia, serif`; const tw = ctx.measureText(lb.text).width;
+        ctx.fillStyle = 'rgba(12,10,8,0.78)'; ctx.fillRect(lb.x - tw / 2 - 8, lb.y - 18, tw + 16, 23);
+        ctx.strokeStyle = 'rgba(216,184,120,0.82)'; ctx.lineWidth = 1; ctx.strokeRect(lb.x - tw / 2 - 8, lb.y - 18, tw + 16, 23);
+        ctx.fillStyle = 'rgba(226,199,140,0.9)'; ctx.fillRect(lb.x - tw / 2 - 8, lb.y + 4, tw + 16, 1);
+        ctx.fillStyle = '#f6e6c2'; ctx.fillText(lb.text, lb.x, lb.y - 6.5);
       } else if (lb.kind === 'province') {
-        ctx.font = `${lb.selected ? 'bold ' : ''}${lb.selected ? 12.5 : 11}px Georgia, serif`; const tw = ctx.measureText(lb.text).width;
-        ctx.fillStyle = lb.selected ? 'rgba(42,32,14,0.92)' : 'rgba(10,14,22,0.6)'; ctx.fillRect(lb.x - tw / 2 - 4, lb.y - 8, tw + 8, 16);
-        if (lb.selected) { ctx.strokeStyle = 'rgba(240,201,106,0.8)'; ctx.lineWidth = 1; ctx.strokeRect(lb.x - tw / 2 - 4, lb.y - 8, tw + 8, 16); }
-        ctx.fillStyle = lb.selected ? '#ffefc0' : '#f4e6c4'; ctx.fillText(lb.text, lb.x, lb.y);
+        ctx.font = `${lb.selected ? '700' : '600'} ${lb.selected ? 12.5 : 11.5}px "Cormorant Garamond", Georgia, serif`; const tw = ctx.measureText(lb.text).width;
+        ctx.fillStyle = lb.selected ? 'rgba(34,26,14,0.94)' : 'rgba(12,10,8,0.62)'; ctx.fillRect(lb.x - tw / 2 - 4, lb.y - 8, tw + 8, 16);
+        if (lb.selected) { ctx.strokeStyle = 'rgba(216,184,120,0.85)'; ctx.lineWidth = 1; ctx.strokeRect(lb.x - tw / 2 - 4, lb.y - 8, tw + 8, 16); }
+        ctx.fillStyle = lb.selected ? '#ffefc0' : '#f2e4c4'; ctx.fillText(lb.text, lb.x, lb.y);
       } else {
-        ctx.font = 'bold 11px Georgia, serif'; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 3; ctx.strokeText(lb.text, lb.x, lb.y);
+        ctx.font = '700 11px "Barlow Semi Condensed", "Segoe UI", sans-serif'; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 3; ctx.strokeText(lb.text, lb.x, lb.y);
         ctx.fillStyle = lb.color; ctx.fillText(lb.text, lb.x, lb.y);
       }
     }
