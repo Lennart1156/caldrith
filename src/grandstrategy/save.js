@@ -17,7 +17,7 @@ export function saveMeta(state) {
     playerId: state.playerId, observer: !!state.observer, country: player ? player.name : 'Observer',
     date: formatDate(state.date), dateKey: dateKey(state.date), year: state.date.year, dayCount: state.dayCount,
     seed: state.seed, savedAt: new Date().toISOString(), provinces: provs.length, treasury: player ? Math.round(player.treasury) : 0,
-    difficulty: 'Standard',
+    difficulty: 'Standard', camera: state.settings?.camera || null, mapMode: state.settings?.mapMode || 'political',
   };
 }
 
@@ -52,6 +52,17 @@ export function migrateSave(raw) {
     for (const p of Object.values(state.provinces || {})) {
       if (p.port === undefined) p.port = (p.buildings?.port || 0) > 0;
     }
+    schema = 2;
+  }
+  if (schema < 2) {
+    // Schema 2: estates, doctrines, society values, ruler lineage and historical maps are filled in by initializeState.
+    state.diplomacy = state.diplomacy || {};
+    state.diplomacy.rivals = state.diplomacy.rivals || [];
+    state.diplomacy.memories = state.diplomacy.memories || [];
+    state.mapHistory = state.mapHistory || [];
+    state.settings = state.settings || {};
+    if (state.settings.historyYear === undefined) state.settings.historyYear = null;
+    schema = 2;
   }
   state.schema = GS_SCHEMA;
   state.gameVersion = GS_GAME_VERSION;

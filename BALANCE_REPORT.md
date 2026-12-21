@@ -1,7 +1,7 @@
 # Caldrith — Civilization Balance Report
 
 Generated from 57 deterministic AI-vs-AI matches.
-Run date: 2026-12-20.
+Run date: 2026-12-21.
 
 ## Method
 

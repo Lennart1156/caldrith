@@ -10,8 +10,9 @@ import { canPayCost, payCost, buildingCostFor, doMarketTrade, developProvince } 
 import { chooseAIEvent, resolveEventChoice, changeLaw, enactDecision, decisionAvailable, appointAdvisor, applyEffects } from './politics.js';
 import { aiDiplomacy, declareWar, militaryStrength, alliancePartners } from './diplomacy.js';
 import {
-  recruitArmy, orderArmyMove, findArmyPath, findGeneral, assignGeneral, createFrontline, buildFleet, canEnterProvince,
+  recruitArmy, orderArmyMove, findArmyPath, findGeneral, assignGeneral, createFrontline, buildFleet, canEnterProvince, setDoctrine,
 } from './military.js';
+import { GS_DOCTRINES } from './data_politics.js';
 
 const PERSONALITY = {
   expansionist: { build: { fort: 0.8, farm: 0.9, market: 0.9, workshop: 1.0, road: 1.0 }, military: 1.35, research: { military: 1.5, logistics: 1.2, metallurgy: 1.2, administration: 1.0 }, trade: 0.9, diplo: 0.8, war: 1.3, focus: { Military: 1.5, Economy: 1.0, Politics: 0.8 }, recruit: 'balanced' },
@@ -25,11 +26,46 @@ const PERSONALITY = {
   traditionalist: { build: { farm: 1.3, church: 1.7, town_hall: 1.2, fort: 1.2, school: 0.9 }, military: 1.0, research: { government: 1.5, architecture: 1.5, agriculture: 1.3, education: 1.1 }, trade: 0.8, diplo: 0.9, war: 0.6, focus: { Politics: 1.5, Culture: 1.4, Economy: 1.0 }, recruit: 'garrison' },
   ambitious: { build: { town_hall: 1.5, market: 1.3, workshop: 1.2, fort: 1.1, farm: 1.0 }, military: 1.25, research: { government: 1.5, administration: 1.4, military: 1.3, diplomacy: 1.2 }, trade: 1.1, diplo: 1.1, war: 1.15, focus: { Politics: 1.4, Military: 1.2, Economy: 1.1 }, recruit: 'balanced' },
   balanced: { build: { farm: 1.2, market: 1.2, workshop: 1.2, fort: 1.0, road: 1.1, school: 1.1, town_hall: 1.1 }, military: 1.0, research: {}, trade: 1.0, diplo: 1.0, war: 0.8, focus: {}, recruit: 'balanced' },
+  technological: { build: { school: 1.8, university: 1.8, market: 1.1, workshop: 1.2, town_hall: 1.1, road: 1.1, granary: 1.1 }, military: 0.9, research: { education: 1.9, science: 1.8, medicine: 1.4, administration: 1.3, maritime: 1.2, metallurgy: 1.2 }, trade: 1.1, diplo: 1.1, war: 0.5, focus: { Culture: 1.8, Economy: 1.3, Administration: 1.4 }, recruit: 'garrison' },
+  stability: { build: { farm: 1.5, church: 1.2, granary: 1.4, town_hall: 1.4, warehouse: 1.3, road: 1.1, fort: 1.1 }, military: 0.85, research: { government: 1.5, agriculture: 1.5, medicine: 1.4, administration: 1.3 }, trade: 0.9, diplo: 1.2, war: 0.25, focus: { Politics: 1.7, Economy: 1.2, Culture: 1.1 }, recruit: 'garrison' },
 };
+export const AI_PERSONALITIES = Object.keys(PERSONALITY);
+
+// Long-term national goals are chosen from the realm's situation and personality, then kept for two years.
+export function aiUpdateGoals(state, c) {
+  c.ai = c.ai || {};
+  if (c.ai.goals && c.ai.goals.length && state.dayCount - (c.ai.lastGoalDay ?? -999) < 730) return c.ai.goals;
+  const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
+  const goals = [];
+  const add = (id, priority) => goals.push({ id, priority });
+  if (atWar) add('survive', 100);
+  if (c.foodShortage || (c.resources.food || 0) < 80) add('food_security', 95);
+  if (c.treasury < 100) add('treasury', 85);
+  const pers = c.personality || 'balanced';
+  if (pers === 'expansionist' || pers === 'ambitious') add('expand', 70);
+  if (pers === 'defensive' || pers === 'traditionalist') add('fortify_border', 68);
+  if (pers === 'economic' || pers === 'industrial') add('industrialize', 72);
+  if (pers === 'diplomatic') add('diplomatic_network', 72);
+  if (pers === 'naval') add('naval_dominance', 68);
+  if (pers === 'technological') add('research_lead', 75);
+  if (pers === 'isolationist') add('self_sufficiency', 70);
+  if (pers === 'opportunistic') add('exploit_weakness', 66);
+  if (pers === 'stability') add('stability', 78);
+  if (pers === 'balanced') add('develop_homeland', 62);
+  if (atWar) add('war_economy', 80);
+  if (!goals.length) add('develop_homeland', 60);
+  goals.sort((a, b) => b.priority - a.priority);
+  c.ai.goals = goals.slice(0, 3).map(g => ({ ...g, since: state.date.year }));
+  c.ai.lastGoalDay = state.dayCount;
+  return c.ai.goals;
+}
+export function aiGoalIds(c) { return new Set(((c.ai && c.ai.goals) || []).map(g => g.id)); }
 
 export function aiThink(state, c) {
   if (!c || c.defeated) return;
   const p = PERSONALITY[c.personality] || PERSONALITY.balanced;
+  c.ai = c.ai || { personality: c.personality || 'balanced' };
+  aiUpdateGoals(state, c);
   aiResolveEvents(state, c);
   aiFinance(state, c, p);
   aiConstruction(state, c, p);
@@ -97,6 +133,7 @@ function aiConstruction(state, c, p) {
   if (!provs.length) return;
   const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
   const border = borderProvinces(state, c.id);
+  const goalIds = aiGoalIds(c);
   const choices = [];
   for (const pr of provs) {
     const geo = state.world.provinces.find(g => g.id === pr.id);
@@ -126,6 +163,17 @@ function aiConstruction(state, c, p) {
       if (def.id === 'fort' && atWar && border.has(pr.id)) score += 18;
       if (def.id === 'church') score += c.laws.religious_tolerance === 'strict_faith' ? 6 : 0;
       if (def.id === 'port' && (c.personality === 'naval' || pr.terrain === 'coast')) score += 3;
+      // Long-term national goals bias construction toward the chosen strategy.
+      if (goalIds.has('food_security') && e.agriculture) score += 15;
+      if (goalIds.has('treasury') && (e.taxMult || e.tradeMult || e.economy)) score += 10;
+      if (goalIds.has('fortify_border') && (e.fortification || e.defense)) score += border.has(pr.id) ? 12 : 3;
+      if (goalIds.has('industrialize') && ['workshop', 'mine', 'market', 'bridge'].includes(def.id)) score += 10;
+      if (goalIds.has('research_lead') && (e.researchMult || def.id === 'university')) score += 10;
+      if (goalIds.has('naval_dominance') && ['port', 'warehouse'].includes(def.id)) score += 10;
+      if (goalIds.has('self_sufficiency') && ['farm', 'granary', 'warehouse', 'workshop'].includes(def.id)) score += 9;
+      if (goalIds.has('develop_homeland') && ['road', 'farm', 'market', 'granary', 'bridge'].includes(def.id)) score += 5;
+      if (goalIds.has('war_economy') && ['workshop', 'mine', 'road', 'granary', 'fort', 'bridge'].includes(def.id)) score += 8;
+      if (goalIds.has('stability') && ['church', 'granary', 'town_hall', 'farm'].includes(def.id)) score += 7;
       score += (10 - pr.development) * 0.6 + pr.population / 120000;
       // Don't buy what the treasury cannot sustain.
       const reserve = cost.gold + (atWar ? 25 : 70);
@@ -190,14 +238,22 @@ function aiResearch(state, c, p) {
   if (c.research) return;
   const options = GS_TECHS.filter(t => !c.techs[t.id] && (t.prereq || []).every(x => c.techs[x]));
   if (!options.length) return;
+  const goalIds = aiGoalIds(c);
   const scores = options.map(t => {
     let s = 10 + (t.era === 1 ? 4 : 0);
     const br = (t.branch || '').toLowerCase();
     if (p.research[br]) s *= p.research[br];
-    if (c.foodShortage && br === 'agriculture') s += 25;
-    if (c.treasury < 80 && ['trade', 'administration'].includes(br)) s += 8;
+    if (c.foodShortage || goalIds.has('food_security')) { if (br === 'agriculture') s += 22; }
+    if ((c.treasury < 80 || goalIds.has('treasury')) && ['trade', 'administration'].includes(br)) s += 8;
     if (c.stability < 45 && /government|architecture|medicine/.test(br)) s += 8;
     if (areAtWar(state, c.id, Object.keys(state.countries).find(id => areAtWar(state, c.id, id)) || '') && /military|logistics|metallurgy/.test(br)) s += 10;
+    if (goalIds.has('research_lead') && /education|science|medicine|administration/.test(br)) s += 14;
+    if ((goalIds.has('war_economy') || goalIds.has('survive')) && /military|logistics|metallurgy/.test(br)) s += 10;
+    if (goalIds.has('industrialize') && /metallurgy|construction|trade/.test(br)) s += 10;
+    if (goalIds.has('diplomatic_network') && /diplomacy|government/.test(br)) s += 10;
+    if (goalIds.has('self_sufficiency') && /agriculture|construction|medicine/.test(br)) s += 8;
+    if (goalIds.has('naval_dominance') && /maritime|navigation/.test(br)) s += 10;
+    if (goalIds.has('stability') && /government|medicine|architecture/.test(br)) s += 8;
     return { t, s };
   }).sort((a, b) => b.s - a.s);
   const pick = scores[0].t;
@@ -240,6 +296,8 @@ const LAW_PREFERENCES = {
   traditionalist: { religious_tolerance: 'strict_faith', education: 'church_schools', succession_law: 'primogeniture', court_policy: 'modest_court' },
   ambitious: { administration: 'central_chancery', military_obligations: 'professional_army', court_policy: 'splendid_court' },
   balanced: { administration: 'royal_officials', trade_regulation: 'guild_charters' },
+  technological: { education: 'town_schools', trade_regulation: 'free_trade', administration: 'central_chancery' },
+  stability: { taxation: 'low_tax', religious_tolerance: 'strict_faith', regional_autonomy: 'autonomous_duchies', court_policy: 'modest_court' },
 };
 function aiPolitics(state, c, p) {
   // Laws: change at most one law every 300 days when influence allows.
@@ -266,7 +324,7 @@ function aiPolitics(state, c, p) {
   }
   // Government reform: rare and only for personalities with a preference.
   if (state.dayCount > 1500 && state.dayCount - (c.ai.lastGovDay || -999) > 3000 && c.influence >= 40 && c.prestige >= 20 && c.stability > 55) {
-    const target = { economic: 'constitutional_monarchy', diplomatic: 'constitutional_monarchy', traditionalist: 'theocracy', opportunistic: 'military_government', expansionist: 'absolute_monarchy', ambitious: 'absolute_monarchy', defensive: 'feudal_monarchy' }[c.personality];
+    const target = { economic: 'constitutional_monarchy', diplomatic: 'constitutional_monarchy', traditionalist: 'theocracy', opportunistic: 'military_government', expansionist: 'absolute_monarchy', ambitious: 'absolute_monarchy', defensive: 'feudal_monarchy', technological: 'constitutional_monarchy', stability: 'feudal_monarchy' }[c.personality];
     if (target && c.government !== target) {
       c.government = target; c.influence -= 35; c.prestige -= 10; c.stability = clampNum(c.stability - 5, 0, 100); c.ai.lastGovDay = state.dayCount;
       addHistory(state, { type: 'government', countryId: c.id, text: `${c.name} reformed its government.`, importance: 2 });
@@ -297,6 +355,15 @@ function aiMilitary(state, c, p) {
     }
   }
   const enemyIds = [...enemies];
+  const goalIds = aiGoalIds(c);
+  // Choose and maintain a military doctrine that fits the realm's personality and situation.
+  const desiredDoctrine = (c.personality === 'expansionist' || c.personality === 'opportunistic') ? 'cavalry_shock'
+    : c.personality === 'defensive' ? 'defensive_war'
+      : (c.personality === 'stability' || c.personality === 'traditionalist') ? 'defensive_war'
+        : (c.personality === 'naval' || c.personality === 'economic' || c.personality === 'technological' || c.personality === 'ambitious') ? 'standing_army' : 'feudal_host';
+  if (c.doctrine !== desiredDoctrine && GS_DOCTRINES[desiredDoctrine] && c.influence >= 12 && state.dayCount - (c.lastDoctrineChange ?? -999) >= 180 && state.dayCount > 60) {
+    setDoctrine(state, c.id, desiredDoctrine, true);
+  }
   const myArmies = state.armies.filter(a => a.country === c.id && a.strength > 0.2);
   const freeGenerals = c.generals.filter(g => g.alive !== false && !g.assignedArmy);
   // Ensure commanders.
@@ -316,7 +383,8 @@ function aiMilitary(state, c, p) {
   // Recruitment: maintain a field army sized to the realm and threats.
   const provs = countryProvinces(state, c.id);
   const atWar = wars.length > 0;
-  const desired = (6 + provs.length * 0.4 + (atWar ? 4 : 0)) * p.military + Math.min(10, Math.floor(Math.max(0, c.treasury - 500) / 400));
+  const goalArmy = (goalIds.has('survive') ? 3 : 0) + ((goalIds.has('expand') || goalIds.has('exploit_weakness')) ? 2 : 0) + (goalIds.has('stability') ? -1 : 0) + (goalIds.has('fortify_border') ? 0.4 : 0);
+  const desired = Math.max(4, (6 + provs.length * 0.4 + (atWar ? 4 : 0)) * p.military + goalArmy + Math.min(10, Math.floor(Math.max(0, c.treasury - 500) / 400)));
   const current = myArmies.reduce((n, a) => n + a.strength, 0);
   if (current < desired) {
     const pool = provs.filter(pr => pr.controller === c.id && pr.population > 9000).sort((a, b) => b.population - a.population);
@@ -328,28 +396,61 @@ function aiMilitary(state, c, p) {
       }
     }
   }
-  // Frontlines: create one against the main enemy when at war.
+  // Frontlines: create one against the main enemy when at war and keep idle armies attached to it.
   if (atWar && enemyIds.length) {
     state.frontlines = state.frontlines || [];
     const enemy = enemyIds[0];
-    const hasFront = state.frontlines.some(f => f.country === c.id && f.against === enemy);
-    if (!hasFront) {
+    let front = state.frontlines.find(f => f.country === c.id && f.against === enemy);
+    if (!front) {
       const targetStr = enemyIds.reduce((n, id) => n + militaryStrength(state, id), 0);
-      const stance = militaryStrength(state, c.id) > targetStr * 1.15 && ['expansionist', 'opportunistic', 'ambitious'].includes(c.personality) ? 'advance' : 'defend';
-      createFrontline(state, c.id, enemy, myArmies.filter(a => !a.battleId).map(a => a.id), stance);
+      const stance = militaryStrength(state, c.id) > targetStr * 1.15 && (['expansionist', 'opportunistic', 'ambitious'].includes(c.personality) || goalIds.has('expand')) ? 'advance' : 'defend';
+      const res = createFrontline(state, c.id, enemy, myArmies.filter(a => !a.battleId).map(a => a.id), stance);
+      front = res.front || null;
+    } else {
+      for (const a of myArmies) if (!a.battleId && !a.frontlineId) { a.frontlineId = front.id; if (!front.armies.includes(a.id)) front.armies.push(a.id); }
+      // Re-evaluate stance as the war turns.
+      if (front.stance === 'defend' && militaryStrength(state, c.id) > enemyIds.reduce((n, id) => n + militaryStrength(state, id), 0) * 1.2 && goalIds.has('expand')) front.stance = 'advance';
+      if (front.stance === 'advance' && c.warExhaustion > 55) front.stance = 'defend';
     }
   }
-  // Orders: at war, send idle armies against enemy provinces; else keep them at home.
+  const ownOccupied = Object.values(state.provinces).some(pr => pr.owner === c.id && pr.controller !== c.id);
+  // Orders: at war, advance on enemy provinces or hold the front in a defensive stance; in peace, rest at home.
   for (const a of myArmies) {
     if (a.battleId || a.order) continue;
     if (!atWar) {
       if (a.org < 55 && a.province !== c.capital) { orderArmyMove(state, c.id, a.id, c.capital); }
       continue;
     }
+    const front = (state.frontlines || []).find(f => f.id === a.frontlineId && f.country === c.id);
+    if (front && front.stance === 'defend' && !ownOccupied) {
+      const post = frontierPost(state, c, enemyIds);
+      if (a.province !== post) { orderArmyMove(state, c.id, a.id, post); continue; }
+      if (a.org < 74) continue; // recover at the front before any limited attack
+    }
     const target = chooseAIWarTarget(state, c, a, enemyIds);
     if (target) orderArmyMove(state, c.id, a.id, target);
   }
   // Peace feelers are handled by aiDiplomacy; opportunistic war declarations too.
+}
+// A defensive front posts armies in a friendly province that borders an enemy, or at the capital if none exists.
+function frontierPost(state, c, enemyIds) {
+  const own = countryProvinces(state, c.id).filter(pr => pr.controller === c.id);
+  let best = null, bestScore = -1;
+  for (const pr of own) {
+    const geo = state.world.provinces.find(g => g.id === pr.id);
+    if (!geo) continue;
+    let adjacentEnemy = false, enemyStrength = 0;
+    for (const nb of geo.neighbors) {
+      const q = state.world.provinces[nb]?.id ? state.provinces[state.world.provinces[nb].id] : null;
+      if (q && (enemyIds.includes(q.owner) || enemyIds.includes(q.controller))) {
+        adjacentEnemy = true;
+        enemyStrength += state.armies.filter(x => x.province === q.id && enemyIds.includes(x.country)).reduce((n, x) => n + x.strength, 0);
+      }
+    }
+    const score = (adjacentEnemy ? 50 : 0) + (pr.id === c.capital ? 10 : 0) + (pr.fortification || 0) * 4 - enemyStrength * 0.5 + pr.supplyCapacity * 0.2;
+    if (score > bestScore) { bestScore = score; best = pr.id; }
+  }
+  return best || c.capital;
 }
 function chooseAIWarTarget(state, c, army, enemyIds) {
   const from = army.province;

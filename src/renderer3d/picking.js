@@ -1,4 +1,4 @@
-// Province picking for the 3D Beta: unproject a screen ray and march it against the province heightfield.
+// Province picking for the unified map: works for the flat orthographic 2D map and the tilted 3D world.
 import { mat4Mul } from './camera.js';
 import { GRID_W, GRID_H } from '../grandstrategy/worldmap.js';
 
@@ -35,6 +35,7 @@ export function projectPoint(viewProj, x, y, z) {
   return { x: cx / cw, y: cy / cw, w: cw };
 }
 
+// Unproject the depth range with an orthographic or perspective matrix. `isOrtho` avoids dividing by w.
 export function rayFromScreen(cam, sx, sy, width, height) {
   const { viewProj } = cam.matrices();
   const inv = mat4Invert(viewProj); if (!inv) return null;
@@ -44,35 +45,48 @@ export function rayFromScreen(cam, sx, sy, width, height) {
     const y = inv[1] * nx + inv[5] * ny + inv[9] * z + inv[13];
     const zz = inv[2] * nx + inv[6] * ny + inv[10] * z + inv[14];
     const w = inv[3] * nx + inv[7] * ny + inv[11] * z + inv[15];
-    return [x / w, y / w, zz / w];
+    const iw = Math.abs(w) > 1e-7 ? 1 / w : 1;
+    return [x * iw, y * iw, zz * iw];
   };
   const a = un(-1), b = un(1);
   return { origin: a, dir: [b[0] - a[0], b[1] - a[1], b[2] - a[2]] };
 }
 
-export function pickProvince3D(state, cam, sx, sy, width, height, heightAtNorm) {
+// `heightScale` is the camera's current relief scale (0 in flat 2D map view, 1 in full 3D).
+export function pickProvince3D(state, cam, sx, sy, width, height, heightAtNorm, heightScale = null) {
   const ray = rayFromScreen(cam, sx, sy, width, height); if (!ray) return null;
+  const relief = heightScale == null ? (typeof cam.reliefScale === 'function' ? cam.reliefScale() : 1) : heightScale;
   const { origin, dir } = ray;
-  // March the ray and test the terrain heightfield. Start where the ray enters the map slab.
   const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
   const dx = dir[0] / len, dy = dir[1] / len, dz = dir[2] / len;
+  const w = state.world.w, h = state.world.h;
+  const cellAt = (px, pz) => {
+    const nx = px / 1.6 + 0.5, nz = pz / 1.0 + 0.5;
+    if (nx < 0 || nx >= 1 || nz < 0 || nz >= 1) return null;
+    const pi = state.world.cellProv[Math.floor(nz * h) * w + Math.floor(nx * w)];
+    return pi >= 0 ? state.world.provinces[pi].id : null;
+  };
+  // Flat map: direct ray / ground plane intersection is exact and cheap.
+  if (relief <= 0.001) {
+    if (Math.abs(dy) < 1e-6) return null;
+    const t = (0.0 - origin[1]) / dy;
+    if (t < 0) return null;
+    return cellAt(origin[0] + dx * t, origin[2] + dz * t);
+  }
   let t = 0;
   // Find a plausible start when the camera origin is above the slab.
   if (origin[1] > 0.5) t = (origin[1] - 0.5) / Math.max(0.0001, -dy);
   if (!Number.isFinite(t) || t < 0) t = 0;
-  const w = state.world.w, h = state.world.h;
   let prevT = t;
-  const maxT = t + 5.5;
-  for (let i = 0; i < 260; i++) {
+  const maxT = t + 6.0;
+  for (let i = 0; i < 320; i++) {
     const px = origin[0] + dx * t, py = origin[1] + dy * t, pz = origin[2] + dz * t;
     const nx = px / 1.6 + 0.5, nz = pz / 1.0 + 0.5;
     if (nx >= 0 && nx < 1 && nz >= 0 && nz < 1) {
       const gx = Math.min(w - 1, Math.floor(nx * w)), gy = Math.min(h - 1, Math.floor(nz * h));
       const idx = gy * w + gx; const pi = state.world.cellProv[idx];
-      const sea = state.world.cellSea[idx];
-      const ground = pi >= 0 ? heightAtNorm(nx, nz) : 0.004;
+      const ground = pi >= 0 ? heightAtNorm(nx, nz) * relief : -0.004;
       if (py <= ground && pi >= 0) {
-        // Refine between previous and current sample for consistent selection near coasts.
         const midT = (prevT + t) / 2;
         const mx = origin[0] + dx * midT, mz = origin[2] + dz * midT;
         const mnx = Math.max(0, Math.min(0.9999, mx / 1.6 + 0.5)), mnz = Math.max(0, Math.min(0.9999, mz / 1.0 + 0.5));
@@ -80,21 +94,15 @@ export function pickProvince3D(state, cam, sx, sy, width, height, heightAtNorm) 
         const mpi = state.world.cellProv[mi];
         return mpi >= 0 ? state.world.provinces[mpi].id : state.world.provinces[pi].id;
       }
-      void sea;
     }
     prevT = t;
-    t += 0.022;
+    t += 0.02;
     if (t > maxT) break;
   }
-  // Fallback: intersect the y = 0.03 plane for clicks at grazing angles.
+  // Fallback: intersect the ground plane for clicks at grazing angles.
   if (Math.abs(dy) > 0.0001) {
-    const tt = (0.03 - origin[1]) / dy;
-    const px = origin[0] + dx * tt, pz = origin[2] + dz * tt;
-    const nx = px / 1.6 + 0.5, nz = pz / 1.0 + 0.5;
-    if (nx >= 0 && nx < 1 && nz >= 0 && nz < 1) {
-      const pi = state.world.cellProv[Math.floor(nz * h) * w + Math.floor(nx * w)];
-      if (pi >= 0) return state.world.provinces[pi].id;
-    }
+    const tt = (0.0 - origin[1]) / dy;
+    if (tt >= 0) return cellAt(origin[0] + dx * tt, origin[2] + dz * tt);
   }
   return null;
 }

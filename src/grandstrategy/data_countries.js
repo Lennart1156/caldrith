@@ -67,7 +67,7 @@ export const GS_COUNTRIES = [
   },
 ];
 
-// Eight provinces per realm (capital first). Coordinates are longitude / latitude seeds.
+// Twelve provinces per realm (capital first). Coordinates are longitude / latitude seeds.
 export const GS_PROVINCE_SEEDS = [
   // Iberia
   { id: 'iberia_toledo', country: 'iberia', name: 'Toledo', lon: -4.0, lat: 39.9, terrain: 'hills', resource: 'grain', capital: true },
@@ -78,6 +78,10 @@ export const GS_PROVINCE_SEEDS = [
   { id: 'iberia_granada', country: 'iberia', name: 'Granada', lon: -3.6, lat: 37.2, terrain: 'mountains', resource: 'stone' },
   { id: 'iberia_zaragoza', country: 'iberia', name: 'Zaragoza', lon: -0.9, lat: 41.6, terrain: 'hills', resource: 'horses' },
   { id: 'iberia_barcelona', country: 'iberia', name: 'Barcelona', lon: 2.1, lat: 41.4, terrain: 'coast', resource: 'cloth' },
+  { id: 'iberia_valencia', country: 'iberia', name: 'Valencia', lon: -0.4, lat: 39.5, terrain: 'coast', resource: 'grain' },
+  { id: 'iberia_pamplona', country: 'iberia', name: 'Pamplona', lon: -1.6, lat: 42.8, terrain: 'hills', resource: 'horses' },
+  { id: 'iberia_salamanca', country: 'iberia', name: 'Salamanca', lon: -5.7, lat: 40.9, terrain: 'plains', resource: 'grain' },
+  { id: 'iberia_malaga', country: 'iberia', name: 'Malaga', lon: -4.4, lat: 36.7, terrain: 'coast', resource: 'fish' },
   // Francia
   { id: 'francia_paris', country: 'francia', name: 'Paris', lon: 2.3, lat: 48.9, terrain: 'plains', resource: 'grain', capital: true },
   { id: 'francia_rouen', country: 'francia', name: 'Rouen', lon: 1.1, lat: 49.4, terrain: 'coast', resource: 'cloth' },
@@ -87,6 +91,10 @@ export const GS_PROVINCE_SEEDS = [
   { id: 'francia_toulouse', country: 'francia', name: 'Toulouse', lon: 1.4, lat: 43.6, terrain: 'plains', resource: 'grain' },
   { id: 'francia_marseille', country: 'francia', name: 'Marseille', lon: 5.4, lat: 43.3, terrain: 'coast', resource: 'salt' },
   { id: 'francia_tours', country: 'francia', name: 'Tours', lon: 0.7, lat: 47.4, terrain: 'forest', resource: 'timber' },
+  { id: 'francia_reims', country: 'francia', name: 'Reims', lon: 4.03, lat: 49.26, terrain: 'plains', resource: 'grain' },
+  { id: 'francia_dijon', country: 'francia', name: 'Dijon', lon: 5.04, lat: 47.32, terrain: 'hills', resource: 'tools' },
+  { id: 'francia_nantes', country: 'francia', name: 'Nantes', lon: -1.55, lat: 47.22, terrain: 'coast', resource: 'salt' },
+  { id: 'francia_orleans', country: 'francia', name: 'Orleans', lon: 1.91, lat: 47.9, terrain: 'plains', resource: 'grain' },
   // Britannia
   { id: 'britannia_london', country: 'britannia', name: 'London', lon: -0.1, lat: 51.5, terrain: 'plains', resource: 'cloth', capital: true },
   { id: 'britannia_canterbury', country: 'britannia', name: 'Canterbury', lon: 1.1, lat: 51.3, terrain: 'coast', resource: 'grain' },
@@ -96,6 +104,10 @@ export const GS_PROVINCE_SEEDS = [
   { id: 'britannia_edinburgh', country: 'britannia', name: 'Edinburgh', lon: -3.2, lat: 55.95, terrain: 'hills', resource: 'horses' },
   { id: 'britannia_dublin', country: 'britannia', name: 'Dublin', lon: -6.26, lat: 53.35, terrain: 'coast', resource: 'fish' },
   { id: 'britannia_galway', country: 'britannia', name: 'Galway', lon: -9.05, lat: 53.27, terrain: 'plains', resource: 'grain' },
+  { id: 'britannia_glasgow', country: 'britannia', name: 'Glasgow', lon: -4.25, lat: 55.86, terrain: 'hills', resource: 'iron' },
+  { id: 'britannia_bristol', country: 'britannia', name: 'Bristol', lon: -2.59, lat: 51.45, terrain: 'coast', resource: 'cloth' },
+  { id: 'britannia_cork', country: 'britannia', name: 'Cork', lon: -8.47, lat: 51.9, terrain: 'coast', resource: 'fish' },
+  { id: 'britannia_belfast', country: 'britannia', name: 'Belfast', lon: -6.65, lat: 54.35, terrain: 'coast', resource: 'cloth' },
   // Germania
   { id: 'germania_mainz', country: 'germania', name: 'Mainz', lon: 8.27, lat: 50.0, terrain: 'plains', resource: 'grain', capital: true },
   { id: 'germania_koln', country: 'germania', name: 'Koln', lon: 6.95, lat: 50.94, terrain: 'hills', resource: 'iron' },
@@ -105,6 +117,10 @@ export const GS_PROVINCE_SEEDS = [
   { id: 'germania_berlin', country: 'germania', name: 'Berlin', lon: 13.4, lat: 52.52, terrain: 'forest', resource: 'timber' },
   { id: 'germania_munich', country: 'germania', name: 'Munich', lon: 11.58, lat: 48.14, terrain: 'hills', resource: 'grain' },
   { id: 'germania_prague', country: 'germania', name: 'Prague', lon: 14.42, lat: 50.08, terrain: 'mountains', resource: 'stone' },
+  { id: 'germania_frankfurt', country: 'germania', name: 'Frankfurt', lon: 8.68, lat: 50.11, terrain: 'hills', resource: 'luxury' },
+  { id: 'germania_nuremberg', country: 'germania', name: 'Nuremberg', lon: 11.08, lat: 49.45, terrain: 'forest', resource: 'tools' },
+  { id: 'germania_vienna', country: 'germania', name: 'Vienna', lon: 16.37, lat: 48.21, terrain: 'hills', resource: 'grain' },
+  { id: 'germania_leipzig', country: 'germania', name: 'Leipzig', lon: 12.37, lat: 51.34, terrain: 'plains', resource: 'grain' },
   // Italia
   { id: 'italia_rome', country: 'italia', name: 'Rome', lon: 12.5, lat: 41.9, terrain: 'hills', resource: 'grain', capital: true },
   { id: 'italia_milan', country: 'italia', name: 'Milan', lon: 9.19, lat: 45.46, terrain: 'plains', resource: 'cloth' },
@@ -114,6 +130,10 @@ export const GS_PROVINCE_SEEDS = [
   { id: 'italia_palermo', country: 'italia', name: 'Palermo', lon: 13.36, lat: 38.12, terrain: 'coast', resource: 'grain' },
   { id: 'italia_genoa', country: 'italia', name: 'Genoa', lon: 8.93, lat: 44.41, terrain: 'coast', resource: 'fish' },
   { id: 'italia_bologna', country: 'italia', name: 'Bologna', lon: 11.34, lat: 44.49, terrain: 'plains', resource: 'tools' },
+  { id: 'italia_turin', country: 'italia', name: 'Turin', lon: 7.69, lat: 45.07, terrain: 'hills', resource: 'cloth' },
+  { id: 'italia_verona', country: 'italia', name: 'Verona', lon: 10.99, lat: 45.44, terrain: 'plains', resource: 'grain' },
+  { id: 'italia_bari', country: 'italia', name: 'Bari', lon: 16.87, lat: 41.12, terrain: 'coast', resource: 'salt' },
+  { id: 'italia_cagliari', country: 'italia', name: 'Cagliari', lon: 9.11, lat: 39.22, terrain: 'coast', resource: 'iron' },
   // Byzantium
   { id: 'byzantium_constantinople', country: 'byzantium', name: 'Constantinople', lon: 28.98, lat: 41.01, terrain: 'coast', resource: 'luxury', capital: true },
   { id: 'byzantium_adrianople', country: 'byzantium', name: 'Adrianople', lon: 26.56, lat: 41.68, terrain: 'plains', resource: 'grain' },
@@ -123,6 +143,10 @@ export const GS_PROVINCE_SEEDS = [
   { id: 'byzantium_smyrna', country: 'byzantium', name: 'Smyrna', lon: 27.14, lat: 38.42, terrain: 'coast', resource: 'grain' },
   { id: 'byzantium_trebizond', country: 'byzantium', name: 'Trebizond', lon: 39.72, lat: 41.0, terrain: 'mountains', resource: 'luxury' },
   { id: 'byzantium_antioch', country: 'byzantium', name: 'Antioch', lon: 36.16, lat: 36.2, terrain: 'coast', resource: 'grain' },
+  { id: 'byzantium_belgrade', country: 'byzantium', name: 'Belgrade', lon: 20.46, lat: 44.82, terrain: 'hills', resource: 'grain' },
+  { id: 'byzantium_sofia', country: 'byzantium', name: 'Sofia', lon: 23.32, lat: 42.7, terrain: 'plains', resource: 'timber' },
+  { id: 'byzantium_angora', country: 'byzantium', name: 'Angora', lon: 32.86, lat: 39.93, terrain: 'plains', resource: 'horses' },
+  { id: 'byzantium_tarsus', country: 'byzantium', name: 'Tarsus', lon: 35.0, lat: 36.9, terrain: 'coast', resource: 'grain' },
   // Scandinavia
   { id: 'scandinavia_oslo', country: 'scandinavia', name: 'Oslo', lon: 10.75, lat: 59.91, terrain: 'forest', resource: 'timber', capital: true },
   { id: 'scandinavia_bergen', country: 'scandinavia', name: 'Bergen', lon: 5.32, lat: 60.39, terrain: 'coast', resource: 'fish' },
@@ -132,6 +156,10 @@ export const GS_PROVINCE_SEEDS = [
   { id: 'scandinavia_aarhus', country: 'scandinavia', name: 'Aarhus', lon: 10.2, lat: 56.15, terrain: 'plains', resource: 'grain' },
   { id: 'scandinavia_trondheim', country: 'scandinavia', name: 'Trondheim', lon: 10.4, lat: 63.43, terrain: 'mountains', resource: 'stone' },
   { id: 'scandinavia_gothenburg', country: 'scandinavia', name: 'Gothenburg', lon: 11.97, lat: 57.71, terrain: 'hills', resource: 'horses' },
+  { id: 'scandinavia_umea', country: 'scandinavia', name: 'Umea', lon: 20.27, lat: 63.83, terrain: 'coast', resource: 'timber' },
+  { id: 'scandinavia_stavanger', country: 'scandinavia', name: 'Stavanger', lon: 5.73, lat: 58.97, terrain: 'coast', resource: 'fish' },
+  { id: 'scandinavia_linkoping', country: 'scandinavia', name: 'Linkoping', lon: 15.62, lat: 58.41, terrain: 'forest', resource: 'grain' },
+  { id: 'scandinavia_jonkoping', country: 'scandinavia', name: 'Jonkoping', lon: 14.16, lat: 57.78, terrain: 'forest', resource: 'grain' },
   // Rus
   { id: 'rus_kiev', country: 'rus', name: 'Kiev', lon: 30.52, lat: 50.45, terrain: 'plains', resource: 'grain', capital: true },
   { id: 'rus_novgorod', country: 'rus', name: 'Novgorod', lon: 31.27, lat: 58.52, terrain: 'forest', resource: 'timber' },
@@ -141,6 +169,10 @@ export const GS_PROVINCE_SEEDS = [
   { id: 'rus_tver', country: 'rus', name: 'Tver', lon: 35.9, lat: 56.86, terrain: 'forest', resource: 'horses' },
   { id: 'rus_vladimir', country: 'rus', name: 'Vladimir', lon: 40.4, lat: 56.13, terrain: 'plains', resource: 'iron' },
   { id: 'rus_ryazan', country: 'rus', name: 'Ryazan', lon: 39.74, lat: 54.63, terrain: 'forest', resource: 'luxury' },
+  { id: 'rus_yaroslavl', country: 'rus', name: 'Yaroslavl', lon: 39.87, lat: 57.63, terrain: 'forest', resource: 'timber' },
+  { id: 'rus_minsk', country: 'rus', name: 'Minsk', lon: 27.56, lat: 53.9, terrain: 'plains', resource: 'grain' },
+  { id: 'rus_kursk', country: 'rus', name: 'Kursk', lon: 36.19, lat: 51.73, terrain: 'plains', resource: 'horses' },
+  { id: 'rus_kharkov', country: 'rus', name: 'Kharkov', lon: 36.23, lat: 49.99, terrain: 'plains', resource: 'grain' },
 ];
 export const GS_COUNTRY_BY_ID = Object.fromEntries(GS_COUNTRIES.map(c => [c.id, c]));
 export const GS_PROVINCE_BY_ID = Object.fromEntries(GS_PROVINCE_SEEDS.map(p => [p.id, p]));

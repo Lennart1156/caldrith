@@ -37,6 +37,9 @@ export function addResource(state, country, res, amount) {
     country.resources[res] = Math.max(0, (country.resources[res] || 0) + amount);
   } else if (res === 'stability') country.stability = clampNum(country.stability + amount, 0, 100);
   else if (res === 'legitimacy') country.legitimacy = clampNum(country.legitimacy + amount, 0, 100);
+  else if (res === 'warExhaustion') country.warExhaustion = clampNum((country.warExhaustion || 0) + amount, 0, 100);
+  else if (res === 'unrest') country.unrest = clampNum((country.unrest || 0) + amount, 0, 100);
+  else if (res === 'approval') country.approval = clampNum((country.approval || 0) + amount, 0, 100);
   else if (res === 'prestige') country.prestige = Math.max(0, country.prestige + amount);
   else if (res === 'influence') country.influence = Math.max(0, country.influence + amount);
   else if (res === 'population') {
@@ -204,33 +207,43 @@ export function processMonth(state) {
 }
 
 export function processPopulationMonth(state) {
+  const season = seasonIndex(state.date);
   for (const p of Object.values(state.provinces)) {
     const owner = state.countries[p.owner];
     const mods = owner ? effectiveModifiers(state, p.owner) : {};
     const out = provinceOutput(state, p);
-    const season = seasonIndex(state.date);
-    const weather = out.weather;
+    // Society values drift toward what the local economy and institutions can support.
+    const lsTarget = clampNum(30 + out.economy * 8 + p.urbanShare * 18 + (p.buildings.market || 0) * 4 + (p.buildings.school || 0) * 3 + (p.buildings.granary || 0) * 3 + ((owner?.stability || 55) - 50) * 0.25 - (p.devastation || 0) * 0.15 + (p.climate === 'Mediterranean' ? 3 : p.climate === 'Subarctic' ? -4 : 0), 10, 95);
+    p.livingStandard = clampNum((p.livingStandard ?? 45) + (lsTarget - (p.livingStandard ?? 45)) * 0.04, 10, 95);
+    const unTarget = clampNum(0.05 + p.urbanShare * 0.12 - out.economy * 0.028 - (p.buildings.workshop || 0) * 0.025 - (p.buildings.market || 0) * 0.012 + (owner?.warExhaustion || 0) * 0.0006, 0.01, 0.4);
+    p.unemployment = clampNum((p.unemployment ?? 0.06) + (unTarget - (p.unemployment ?? 0.06)) * 0.05, 0.01, 0.4);
+    const litTarget = clampNum(0.06 + (p.buildings.school || 0) * 0.11 + (p.buildings.university || 0) * 0.22 + p.urbanShare * 0.22 + (p.livingStandard - 40) * 0.002 + (p.buildings.church || 0) * 0.02, 0.02, 0.85);
+    p.literacy = clampNum((p.literacy ?? 0.12) + (litTarget - (p.literacy ?? 0.12)) * 0.02, 0.02, 0.85);
     const foodGood = (owner && owner.foodShortage) ? -0.0015 : (season === 0 ? 0.00004 : 0.00012);
-    let rate = (p.controller !== p.owner ? -0.0012 : 0) + foodGood + (mods.popGrowth || 0) / 10 + (p.stability - 55) / 300000 + (out.weather === 'Drought' ? -0.0002 : 0);
+    const climateBirth = p.climate === 'Subarctic' ? -0.00002 : p.climate === 'Mediterranean' ? 0.00003 : 0;
+    let rate = (p.controller !== p.owner ? -0.0012 : 0) + foodGood + climateBirth + (mods.popGrowth || 0) / 10 + (p.stability - 55) / 300000 + (p.livingStandard - 50) / 400000 + (out.weather === 'Drought' ? -0.0002 : 0) - Math.max(0, (p.unemployment || 0) - 0.12) * 0.002;
     rate = clampNum(rate, -0.003, 0.0018);
     p.population = Math.max(800, Math.round(p.population * (1 + rate)));
     // Urbanisation grows with trade, markets and schools.
-    const urbanTarget = clampNum(0.12 + (p.buildings.market || 0) * 0.035 + (p.buildings.school || 0) * 0.015 + (p.buildings.port || 0) * 0.02 + (p.terrain === 'coast' ? 0.04 : 0), 0.08, 0.48);
+    const urbanTarget = clampNum(0.12 + (p.buildings.market || 0) * 0.035 + (p.buildings.school || 0) * 0.015 + (p.buildings.port || 0) * 0.02 + (p.buildings.workshop || 0) * 0.012 + (p.terrain === 'coast' ? 0.04 : 0), 0.08, 0.48);
     p.urbanShare += (urbanTarget - p.urbanShare) * 0.02;
     p.ruralShare = 1 - p.urbanShare;
-    // Migration: a small share of people moves to a more attractive province of the same realm.
+    // Migration: people move to neighbouring provinces of the same realm with a better living standard and work.
     if (state.dayCount % 30 === 0 && p.controller === p.owner) {
       const geo = state.world.provinces[p.index];
       if (!geo) continue;
+      let dest = null;
       for (const nb of geo.neighbors) {
         const q = state.world.provinces[nb];
-        const dest = state.provinces[q.id];
-        if (!dest || dest.owner !== p.owner || dest.controller !== p.owner) continue;
-        if (dest.stability > p.stability + 12 && dest.economy > p.economy + 0.35 && dest.population < p.population * 2) {
-          const move = Math.round(p.population * 0.0008 + 12);
-          p.population -= move; dest.population += move;
-          break;
-        }
+        const cand = state.provinces[q.id];
+        if (!cand || cand.owner !== p.owner || cand.controller !== p.owner) continue;
+        const betterLife = cand.livingStandard > p.livingStandard + 6 && cand.unemployment < p.unemployment;
+        const olderMigration = cand.stability > p.stability + 12 && cand.economy > p.economy + 0.35 && cand.population < p.population * 2;
+        if ((betterLife || olderMigration) && cand.population < p.population * 2.2) { dest = cand; break; }
+      }
+      if (dest) {
+        const move = Math.round(p.population * 0.0008 + 12);
+        p.population -= move; dest.population += move;
       }
     }
   }
@@ -275,6 +288,9 @@ export function applyBuildingEffects(state, p, def) {
   if (e.infrastructure) p.infrastructure = Math.min(6, p.infrastructure + e.infrastructure);
   if (e.fortification) p.fortification += e.fortification;
   if (e.education) p.education = (p.education || 0) + e.education;
+  if (def.id === 'workshop') p.industry = Math.min(4, (p.industry || 0) + 0.25);
+  else if (def.id === 'mine') p.industry = Math.min(4, (p.industry || 0) + 0.15);
+  else if (def.id === 'market' || def.id === 'port') p.industry = Math.min(4, (p.industry || 0) + 0.08);
   if (e.supplyCapacity) p.supplyCapacity += e.supplyCapacity;
   if (e.stability) p.stability = clampNum(p.stability + e.stability, 0, 100);
   if (e.defense) p.defenseBonus = (p.defenseBonus || 0) + e.defense;

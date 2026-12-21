@@ -1,9 +1,9 @@
 {
   "name": "caldrith",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
-  "description": "Caldrith: The Ages of Civilization — a browser real-time strategy game with a Grand Strategy mode (2D and 3D Beta)",
+  "description": "Caldrith: The Ages of Civilization — a browser real-time strategy game with a Grand Strategy mode on one living 2D/3D world map",
   "license": "MIT",
   "homepage": "https://lennart1156.github.io/caldrith/",
   "repository": {

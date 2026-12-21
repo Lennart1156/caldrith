@@ -1,79 +1,85 @@
 # Caldrith — Grand Strategy Design
 
-Version 1.3.0 · menu label **Grand Strategy – 2D** / **Grand Strategy – 3D BETA**
+Version 1.4.0 · menu entry **Grand Strategy** · one dynamic 2D/3D world map
 
 ## 1. Vision
 
 Caldrith now holds two games in one world:
 
 - **Classic RTS** — the original real-time strategy game on `game.html`, unchanged in rules, maps, campaigns, editor, multiplayer, controls, art, saves and settings.
-- **Grand Strategy** — a separate, slower-burning realm simulation on `strategy.html`: govern one of eight medieval realms (or watch all eight in Observer Mode), manage provinces, taxes, estates, laws, research, courts, diplomacy, armies and navies across decades of a living map of Europe.
+- **Grand Strategy** — a slower-burning realm simulation on `strategy.html`: govern one of eight medieval realms (or watch all eight in Observer Mode), manage provinces, taxes, estates, laws, research, courts, diplomacy, armies and navies across decades of a living map of Europe.
 
 The design goal is **readable depth**: every number on screen has a cause the player can trace, every action goes through one validated command path, and the world keeps running believably when the player is not clicking.
 
 ## 2. Pillars
 
-1. **One shared world, two presentations.** The 2D political map and the WebGL2 3D Beta view read the same `GrandStrategyGame.state` and the same saves. Neither presentation owns a private copy of the simulation.
+1. **One shared world, one camera.** The 2D political map and the 3D landscape are two framings of one presentation. Far out and top-down it is a clear 2D political map; tilting and zooming blends orthographic projection, perspective projection and relief height into a 3D world. Both read the same `GrandStrategyGame.state`, the same provinces, armies, countries, resources and saves. There is no separate 3D mode and no test label.
 2. **Simulation first, presentation second.** All rules live in DOM-free modules (`src/grandstrategy/*`) that run in Node. The UI only renders state and dispatches commands.
-3. **Classic RTS is untouched.** Grand Strategy has its own shell, styles, save keys (`gs_save_*`, `gs_settings`) and tests. Classic RTS only gained the three-entry mode row in its main menu.
-4. **No dependencies, no build step.** Vanilla ES modules, Canvas 2D, WebGL2 and Web Audio. 3D is a progressive enhancement with a safe 2D fallback.
+3. **Classic RTS is untouched.** Grand Strategy has its own shell, styles, save keys (`gs_save_*`, `gs_settings`) and tests. Classic RTS only gained a two-entry mode row in its main menu (Classic RTS and Grand Strategy).
+4. **No dependencies, no build step.** Vanilla ES modules, Canvas 2D, WebGL2 and Web Audio. 3D is the primary renderer where WebGL2 is available; the 2D canvas map remains the safe fallback.
 5. **Everything translated, everything accessible.** Every visible Grand Strategy string uses `t()` and is covered in English, German and Polish; keyboard shortcuts, colourblind-friendly map colours, UI/text scaling and responsive layout are included.
 
 ## 3. World
 
 - **8 realms**: Iberia, Francia, Britannia, Germania, Italia, Byzantium, Scandinavia, Rus. Each has a ruler, heir, dynasty, culture, religion, government, personality, two national ideas (traits), colour and capital.
-- **64 provinces** (8 per realm, capital first), grown deterministically over a 160×100 raster of the hand-drawn Europe coastline used by Classic RTS. Each province has terrain (plains, coast, hills, forest, mountains), a main resource, climate-driven seasonal weather, population, development, infrastructure, stability, devastation, buildings, supply capacity and strategic value.
-- **Target scale**: the design target remains **80–120 provinces**. The current build ships 64 polished provinces with validated adjacency, islands and sea crossings; expanding the roster is the main world-growth roadmap item (see §12).
+- **96 provinces** (12 per realm; all 64 earlier provinces and capitals preserved), grown deterministically over a 160×100 raster of the hand-drawn Europe coastline used by Classic RTS. Each province has terrain (plains, coast, hills, forest, mountains), a main resource, a climate zone with season- and weather-dependent temperature, population, living standard, unemployment, literacy, industry, development, infrastructure, stability, devastation, buildings, supply capacity and strategic value.
+- **Ownership is separate from control.** Military occupation changes the controller, never the owner; ownership changes only through a peace treaty or collapse.
 - **Land and sea**: borders follow raster growth; coastal provinces, islands (British Isles, Mediterranean islands, Scandinavia) and sea crossings connect the map for armies and fleets. Weather varies by latitude, longitude, season and year.
 
 ## 4. Core systems
 
 ### 4.1 Time and calendar
 
-- Daily calendar from scenario start to end date. Speeds 1–5 map to 260/140/80/45/22 ms per day; Space pauses; the topbar shows date, pause state and speed.
+- Daily calendar from scenario start to end date. Speeds 1–5 map to 260/140/80/45/22 ms per day; Space pauses; the topbar shows date, pause state and speed. AI behaviour does not depend on speed because it is scheduled by simulated days.
 - **Daily**: construction progress, research/focus progress, army/fleet movement, battles, occupation, collapse timers, AI thinking (staggered across realms) and event checks.
-- **Monthly (day 1)**: province production, national budget (tax, trade, army/fleet/admin/court/building/research/interest costs), food and manpower, estate and stability drift, ruler lifecycle, war score.
-- **Yearly (1 January)**: yearly statistics, cleanup of defeated realms and victory evaluation.
+- **Monthly (day 1)**: province production, national budget (tax, trade, army/fleet/admin/court/building/research/interest costs), food and manpower, population and society drift, estate and stability drift, ruler lifecycle, diplomacy (memories, rivalry, liberty desire, tension), war score.
+- **Yearly (1 January)**: yearly statistics including living standard, literacy rate, influence, legitimacy and world tension, historical map snapshot (owner and controller of every province, up to 240 years), cleanup of defeated realms and victory evaluation.
 
 ### 4.2 Economy
 
-- **Nine resources**: food, timber, stone, iron, horses, tools, cloth, salt, luxury goods. Provinces produce goods by population, economy, development, stability, terrain, season, weather and local buildings; surplus goods can be sold and shortages bought on a dynamic market with price drift.
+- **Nine resources**: food, timber, stone, iron, horses, tools, cloth, salt, luxury goods. Provinces produce goods by population, economy, industry, development, stability, terrain, season, weather and local buildings; surplus goods can be sold and shortages bought on a dynamic market with price drift.
 - **Treasury**: taxes and trade income flow in monthly; expenses cover army and fleet upkeep, administration, court, building upkeep, research and debt interest. Treasury below −800 triggers sovereign default: debt is written off with a stability and prestige penalty.
-- **12 province buildings**: farmsteads, dirt roads, market town, workshops, mines, harbour (coastal only), fortifications, grammar school, church and monastery, town hall, warehouses, university (requires a grammar school). Each has a cost, build time, level cap and local effects; construction is queued per realm (province queue cap 5), can be prioritised or cancelled for a 50% refund.
+- **14 province buildings**: farmsteads, dirt roads, market town, workshops, mines, harbour (coastal only), fortifications, grammar school, church and monastery, town hall, warehouses, university (requires a grammar school), **bridges and culverts** (require a road level), **public granaries**. Each has a cost, build time, level cap and local effects; construction is queued per realm (province queue cap 5), can be prioritised or cancelled for a 50% refund.
 - **Development**: provinces can be developed directly with gold and stone for long-term output growth; rich AI realms do this automatically.
 - **Trade**: trade agreements generate income; trade routes feed the trade map mode and 3D routes.
 - **Food and manpower**: food shortages hurt stability and population; manpower feeds army recruitment. Market trading, seasonal modifiers and weather make the economy vary year to year.
 
-### 4.3 Politics and realm management
+### 4.3 Politics, society and realm management
 
 - **Stability, legitimacy, prestige, national unity, war exhaustion, corruption and administrative efficiency** shape income, unrest and victory conditions.
-- **6 estates** (nobility, clergy, merchants, guilds, peasantry, military leadership) with influence, loyalty and wealth; laws, decisions and events shift their mood.
+- **8 estates** (nobility, clergy, merchants, guilds, peasantry, military leadership, **burghers**, **officials/administration**) with influence, loyalty and wealth; laws, decisions and events shift their mood.
 - **8 governments** (absolute monarchy, feudal monarchy, constitutional monarchy, republic, oligarchy, tribal confederation, theocracy, military government), each with distinct modifiers; changing government costs influence and prestige and suits certain play styles.
 - **12 law categories** with three options each (taxation, military obligations, land ownership, trade regulation, religious tolerance, education, administration, regional autonomy, succession law, court policy, infrastructure investment and more), each with trade-offs for the treasury, stability and estates.
 - **Cultural and religious policies** with three options per category.
-- **24 technologies** in two eras, with prerequisites, gold cost and research time (320 days era 1, 540 days era 2); bonuses span agriculture, construction, administration, trade, navigation, military organisation, logistics, education, science, metallurgy, diplomacy, medicine, architecture and government.
-- **25 national focuses** (17 shared + 8 realm-specific), some mutually exclusive, costing influence and sometimes gold and taking 120–180 days.
-- **10 national decisions** with costs, requirements, cooldowns and effects (councils, tax reform, privileges, royal weddings, guild protection, education, frontier settlement, debased coin, amnesty, chroniclers).
+- **30 technologies** in two eras, with prerequisites, gold cost and research time (320 days era 1, 540 days era 2); bonuses span agriculture, construction, administration, trade, navigation, military organisation, logistics, education, science, metallurgy, diplomacy, medicine, architecture and government. Six new era-2 technologies: Land Reclamation, Chartered Companies, Military Academy, Road Engineering, State Archive and Shipbuilding Yards. Realms behind the technology leader gain a bounded catch-up research bonus (`techLag`, at most +15%).
+- **37 national focuses**: shared focuses plus realm-specific trees (two tiers per realm), some mutually exclusive, costing influence and sometimes gold and taking 120–180 days.
+- **13 national decisions** with costs, requirements, cooldowns and effects: councils, tax reform, privileges, royal weddings, guild protection, education, frontier settlement, debased coin, amnesty, chroniclers, **Convene the Estates**, **Levy War Taxes** (only available at war) and **Raise Customs Duties**.
 - **Royal court**: eight advisor roles with generated candidates, skill, traits, loyalty, appointment and dismissal.
-- **Rulers, heirs and succession**: age, abilities, traits and dynasty; rulers age, die and are succeeded by heirs, which affects legitimacy and may trigger succession events.
-- **12 event families** with two choices each, triggered by food surplus/shortage, stability, trade, prestige, war exhaustion, succession or random chance, with cooldown and AI auto-resolution.
+- **Rulers, dynasties and succession**: each ruler has a name, age, dynasty, abilities, traits, legitimacy, heir, reign start and **political alignment** (Militarist, Diplomat, Reformer, Traditionalist, Trader), which shapes government modifiers. Rulers age and die; succession laws select the successor. Child rulers start a **regency** until coming of age (weaker royal authority); disputed or weak successions can create a two-year **succession dispute** that lowers stability and legitimacy. A ruler chronicle records past rulers with reign end and alignment.
+- **17 event families** with two choices each, triggered from real state (food surplus/shortage, stability, trade and trade agreements, prestige, war exhaustion, succession age, urban crowding and disease risk, migration pressure, military discontent, dynasty, legitimacy, corruption, unrest, approval, treasury crisis, famine and war), with cooldown and AI auto-resolution.
 
 ### 4.4 Diplomacy
 
 - Bilateral **relations** and **trust** for every realm pair, improved by envoys and gifts; drift and events change them.
-- **Treaties**: non-aggression pacts, trade agreements, alliances, military access, royal marriages, guarantees and vassalage, with acceptance evaluated from relations, trust, relative strength and existing pacts.
-- **War declarations** require a reason (for example border claims, territorial claims, broken treaty, trade conflict) and notify the target. Alliances can pull partners into wars. Truces block immediate re-declaration.
+- **Treaties**: non-aggression pacts, trade agreements, alliances, **defensive pacts**, **federations** (alliance-level ties that add trade and military access, with easy call to arms), military access, royal marriages, guarantees and vassalage, with acceptance evaluated from relations, trust, relative strength, existing pacts, rivalries and remembered broken treaties.
+- **Rivalries**: a realm can name up to three rivals; rivalry lowers relations, raises tension and blocks alliances/pacts with that realm until ended.
+- **Memory of broken treaties**: cancelling an alliance, defensive pact, federation or guarantee, declaring war on a treaty partner or breaking vassalage creates a persistent memory with a weight and expiry. Memories reduce willingness to sign new pacts even after relations recover.
+- **International tension**: a public 0–100 measure built from active wars, battles, rivalries, broken-treaty memories and war exhaustion. High tension makes AI realms more cautious about new wars.
+- **Vassals and independence**: vassals build **liberty desire** from cultural difference, overlord instability, war exhaustion, low legitimacy and their own prestige. A vassal with high liberty desire can **declare independence**, which ends vassalage and starts an independence war; the overlord may also grant independence.
+- **War declarations** require a reason and carry a **war goal** (default: the target's capital, with bonus war score when held). Defensive pacts, alliances, federations and guarantees can pull partners into wars. Truces block immediate re-declaration.
 - **War score and war exhaustion** update monthly from occupation, battles and duration. Peace is negotiated in a conference: occupied enemy provinces can be transferred (owner changes only through the treaty, never directly by combat alone), reparations can be demanded, and white peace is available. Invalid terms (such as demanding a province you do not control) are rejected.
 - **AI peace feelers**: winning sides demand one occupied province, losing sides offer one, tired sides accept white peace, and long fully occupied realms can collapse under occupation.
 - **Intelligence**: network and counter-intelligence values; investing intelligence improves information and diplomatic options.
 
 ### 4.5 Military and navy
 
-- **7 army templates** (garrison, balanced host, cavalry host, infantry legion, siege train, royal guard requiring Standing Companies, mercenary company with higher upkeep) built from infantry, cavalry and artillery regiments. Armies cost gold/timber/manpower, have upkeep, strength, organisation, morale, supply, generals (skill, traits, loyalty) and experience.
+- **7 army templates** (garrison, balanced host, cavalry host, infantry legion, siege train, royal guard requiring Standing Companies, mercenary company with higher upkeep) built from infantry, cavalry and artillery regiments. Armies cost gold/timber/manpower, have upkeep, strength, organisation, morale, supply, equipment, experience, generals (skill, traits, loyalty, experience) and can be assigned to frontlines.
+- **Military doctrines**: each realm maintains one of four doctrines — Feudal Host (cheaper recruitment, defence, organisation), Standing Army (organisation and attack, higher upkeep), Cavalry Shock (strong attack and march speed, weaker defence) or Defensive Warfare (strong defence and forts, slightly weaker attack). Changing doctrine costs influence and has a 180-day switching cooldown.
+- **Generals** gain experience in battle; enough experience raises skill and can add a specialisation trait. Battles are decided by strength, equipment, morale, organisation, terrain, fortification, general skill, supply, technology, doctrine and weather.
 - **Movement**: armies march province by province along adjacency or sea crossings. Peaceful foreign borders and closed borders require war or military access. Armies enter enemy provinces only at war.
-- **Battles and occupation**: opposing armies fight daily with terrain defence, fortification, general skill, organisation, morale and supply; defeated armies retreat; surviving armies besiege and occupy provinces. Occupation is tracked separately from ownership and causes devastation and war exhaustion.
-- **Frontlines**: create/delete fronts against a rival; AI uses fronts with advance/defend stances.
-- **Supply and attrition**: supply capacity depends on province infrastructure, roads, warehouses and ports; overstacking or hostile terrain causes attrition.
+- **Battles and occupation**: opposing armies fight daily; losers retreat; surviving armies besiege and occupy provinces. Occupation is tracked separately from ownership and causes devastation and war exhaustion.
+- **Frontlines**: create/delete fronts against a rival, assign or unassign armies from the Military panel, and set advance/defend stances. The AI creates and defends its own frontlines.
+- **Supply and attrition**: supply capacity depends on province infrastructure, roads, bridges, warehouses, granaries and ports; overstacking or hostile terrain causes attrition.
 - **Navy**: build fleets at coastal provinces with ports; fleets have warships, transports and admirals; armies can cross sea crossings when a fleet with enough transports waits in the province. Trade routes and naval-capacity modifiers tie the navy to the economy.
 
 ### 4.6 Victory and defeat
@@ -86,53 +92,62 @@ The design goal is **readable depth**: every number on screen has a cause the pl
 
 - **11 scenarios** with different start/end dates and bonuses: The Fractured Kingdoms (1066–1200; default), The Rise of Caldrith, The Age of Rival Crowns, The Great Continental Crisis, The Last Imperial Alliance, The Northern Ascendancy, The Fall of the Old Empire, The Century of Prosperity, The War of Broken Crowns, The New Imperial Age and Sandbox Chronicle.
 - Start screen: scenario cards, world-seed input, Observer Mode toggle, eight country cards (with government, personality, culture, religion and capital), **Begin the chronicle** and **Load game**.
-- URL parameters used by tests and shortcuts: `?auto=1&scenario=<id>&country=<id>&seed=<n>&mode=3d`; `strategy.html?mode=3d` opens the start screen in 3D mode with a Beta notice.
+- URL parameters used by tests and shortcuts: `?auto=1&scenario=<id>&country=<id>&seed=<n>`; the old `?mode=3d` parameter is accepted only for compatibility and no longer starts a separate mode.
 
-## 6. Interface (2D)
+## 6. Interface (unified world map, HUD and panels)
 
-- **Topbar**: realm, ruler, date and scenario, treasury, manpower/resource summaries, stability, national focus, speed/pause controls, 2D/3D toggle, notifications, saves, help, settings and exit.
+- **Topbar**: realm, ruler, date and scenario, treasury, manpower/resource summaries, stability, national focus, speed/pause controls, 2D/3D view buttons, notifications, saves, help, settings and exit.
 - **Left navigation**: 20 realm panels — country overview, politics, government, royal court, national focus, economy, construction, trade, research, diplomacy, military, navy, logistics, population, culture, religion, intelligence, statistics, world history, decisions.
-- **Map**: 2D political canvas with province fills, borders, occupation stripes, capital/army/fleet/battle markers, labels, search, zoom, drag/arrow/WASD pan, minimap and 21 map modes with legends.
-- **Province inspector** and **tooltip**: terrain, owner/controller, weather, population, culture, religion, resource, development, infrastructure, fortification, port, stability, supply, tax/trade income, food output, strategic value, devastation, garrison defence, neighbouring provinces, present forces, buildings with build buttons and a direct **Develop province** action. A **Inspect realm** button switches the panels to inspect a foreign country.
-- **Modals**: event choices (pausing simulation until answered), saves, settings, help, notifications, confirmations.
+- **World map**: the same map serves as 2D political canvas and 3D landscape. Controls: map mode selector, search, zoom, borders/labels toggles, 2D and 3D preset buttons, continuous tilt slider, collapsible/resizable HUD and view settings. 23 map modes with legends: political, terrain, elevation, population, economic output, infrastructure, resources, culture, religion, diplomatic, military, supply, trade, political stability, war exhaustion, strategic importance, ownership, occupation, development, naval access, weather, **research**, **spheres of influence**.
+- **Historical map view**: in World history, choose a recorded year and press **Show on map** to display that year's borders and control on the political map; both 2D and 3D follow the selected year while the simulation keeps running from live data. **Return to live map** clears it.
+- **Province inspector** and **tooltip**: terrain, owner/controller, climate zone, weather and temperature, season, population, living standard, literacy, unemployment, industry, culture, religion, resource, development, infrastructure, fortification, port, stability, supply, tax/trade income, food output, strategic value, devastation, garrison defence, neighbouring provinces, present forces, buildings with build buttons and a direct **Develop province** action. An **Inspect realm** button switches the panels to inspect a foreign country.
+- **Modals**: event choices (pausing simulation until answered), saves, settings (including language and the mod pack loader), help, notifications, confirmations.
 - **Accessibility and layout**: desktop, medium and mobile breakpoints; touch-scroll navigation; UI scale and text size sliders; colourblind-friendly palette toggle; labels/borders toggles; keyboard shortcuts and focus outlines.
 
-## 7. 3D Beta
+## 7. Unified 2D/3D world map
 
-- Real **WebGL2** presentation layered over the same state: triangulated terrain mesh with smoothed relief and province colours, animated water shader with edge fade, borders, selection highlight, routes, capital/army/fleet/battle markers, projected label overlay, orbit/pan/zoom camera and GPU province picking. Graphics presets Low/Medium/High adjust water quality, waves, effects, render distance, label density and resolution scale.
-- Clearly labelled **GRAND STRATEGY – 3D BETA** in the Classic RTS menu, the 2D topbar toggle, the start screen notice, the in-stage banner and the fallback panel.
-- Strictly read-only towards simulation state; clicks select provinces through the normal UI path.
-- When WebGL2 is unavailable or initialisation fails the game shows the reason, keeps simulating in 2D and offers **Return to 2D**; saves are unaffected.
-- Full status and verified evidence: [3D_BETA_STATUS.md](3D_BETA_STATUS.md).
+- **One camera, continuous blend.** `OrbitCamera` blends orthographic (2D) and perspective (3D) projections with `smoothstep01`, and relief height scale follows the same blend. Zoomed out and top-down the map is a clear 2D political map; tilting down and zooming in moves it smoothly into a 3D landscape. There is no abrupt scene switch.
+- **Stable transitions.** Hysteresis prevents rapid toggling: 3D entry requires close zoom and tilt (`dist ≤ 2.05`, `pitch ≤ 1.24`); leaving needs a clearly far or top-down view (`dist ≥ 2.75` or `pitch ≥ 1.40`). Limits are configurable (`CAMERA_LIMITS`, `setLimits`), preset changes use smooth interpolated goals, and fast gestures remain stable.
+- **Scene.** WebGL2 renderer with terrain relief (mountains, hills, valleys, plains), water and coastlines, deterministic rivers and lakes, built roads, province borders and political colours, capitals, towns, armies, fleet and battle markers, animated army movement, trade/order routes, clouds, atmosphere and day/season lighting, sun shadow maps with PCF, level of detail and colliding labels.
+- **Picking.** Flat rays intersect the ground plane exactly in 2D; tilted rays march the relief height field in 3D; both return the same province ids used by the simulation.
+- **Safe fallback.** Without WebGL2, on init failure or on context loss, the game shows **Continue with 2D map** and **Retry 3D view**, keeps simulating and leaves saves untouched.
+- **Persistence.** Camera state, map mode, labels/borders, colourblind setting and selected historical year are saved in `settings` and in save metadata; loading a save restores the camera without changing game state.
+- Full behaviour, controls, verified evidence and limits: [WORLD_MAP_STATUS.md](WORLD_MAP_STATUS.md).
 
 ## 8. AI
 
-Every non-player realm is governed independently by a utility AI (`ai.js`) with ten personality profiles, covering finance, construction, development, research, focus, laws, decisions, court, military, diplomacy, war, peace feelers and event choices. See [AI_DESIGN.md](AI_DESIGN.md) and [GRAND_STRATEGY_BALANCE.md](GRAND_STRATEGY_BALANCE.md).
+Every non-player realm is governed independently by a utility AI (`ai.js`) with **12 personality profiles** (including new `technological` and `stability`), covering finance, construction, development, research, focus, laws, decisions, court, military, diplomacy, war, peace feelers and event choices. Realms keep long-term goals for two years (up to three at once, such as develop the homeland, fortify borders, industrialize, lead in research, build a diplomatic network, secure food or exploit weakness), pick doctrines, create and defend frontlines, and use only information the realm can legitimately have. See [AI_DESIGN.md](AI_DESIGN.md) and [GRAND_STRATEGY_BALANCE.md](GRAND_STRATEGY_BALANCE.md).
 
 ## 9. Saves and data safety
 
-- Grand Strategy keys: `gs_save_1`…`gs_save_6`, `gs_save_auto`, `gs_save_quick`; settings `gs_settings`. Classic RTS `ec_save_*` and `ec_settings` are never touched.
-- Saves store a metadata header and the full state, with schema migration, field normalisation, derived-cache rebuild and corrupt-save reporting.
-- Autosave runs every 365 simulated days; manual save/load/delete is available from the start screen and in-game modal. Saves are shared by 2D and 3D.
-- A 64-province save at 17 May 1067 measured about 199.5 KB as JSON text in a browser test.
+- Grand Strategy keys: `gs_save_1`…`gs_save_6`, `gs_save_auto`, `gs_save_quick`; settings `gs_settings`; mod packs `gs_mods`. Classic RTS `ec_save_*` and `ec_settings` are never touched.
+- Saves store a metadata header (format, schema, game version, scenario, country/observer, date, seed, province count, camera, map mode) and the full state. Schema 2 (version 1.4.0) migrates schema 0 and 1 saves; old saves without map history receive a baseline snapshot on load. Loading rebuilds the world cache and derived values instead of trusting stored derived data.
+- Autosave runs every 365 simulated days; manual save/load/delete is available from the start screen and in-game modal. 2D and 3D share one state and one set of slots; moving the camera never changes the save.
+- A 96-province state is larger than the old 64-province save; no byte-size claim is made for 1.4.0 beyond the test suite's save/load checks.
 
-## 10. Languages
+## 10. Modding
 
-English is the source language; German and Polish dictionaries cover **2,100 keys** each with matching `{placeholders}` and no empty entries (`node tools/langcheck.mjs`). Language can be switched live in Settings; `<html lang>` updates. Classic RTS translations and its 939-key baseline remain intact inside the larger dictionary.
+- Content is data-driven: technologies, focuses, events, decisions, buildings, army templates and map modes can be added or replaced by validated JSON mod packs at runtime; terrains, governments, estates, laws and victory types can be supplied at boot.
+- Packs use schema `caldrith-gs-mod/1` with strict id patterns and section validation. Validation is transactional: an invalid pack is rejected as a whole and leaves registries untouched; applying a valid pack is rolled back if any write fails.
+- Players load or remove packs in Settings. Loaded packs persist in `localStorage.gs_mods`; `loadBootMods()` validates and applies them before the first campaign state exists. Packs can also be supplied through `window.CALDRITH_MODS`.
+- See [MODDING.md](MODDING.md) for format, examples and commands.
 
-## 11. What is intentionally not in this version
+## 11. Languages
 
-- Classic RTS mechanics, maps, AI, multiplayer, campaigns, editor, art and balance were not redesigned; only the mode menu row was added.
+English is the source language; German and Polish dictionaries cover **2,311 keys** each with matching `{placeholders}`, no missing keys, no empty entries and no unused keys (`node tools/langcheck.mjs`). Language can be switched live in Settings; `<html lang>` updates. Classic RTS translations remain intact inside the larger dictionary.
+
+## 12. What is intentionally not in this version
+
+- Classic RTS mechanics, maps, AI, multiplayer, campaigns, editor, art and balance were not redesigned; only the mode menu row changed to Classic RTS / Grand Strategy.
 - No multiplayer or cloud saves for Grand Strategy; saves are local browser storage.
-- No mod loading, no map editor for Grand Strategy, no user-created scenarios.
-- 3D Beta has no shadow maps, model animation, or province micro-models; terrain is a stylised mesh, not photorealistic terrain.
-- The world has 64 provinces, below the 80–120 design target; no additional map of another continent.
+- No full scenario/scripting modding for balance numbers of Classic RTS, and no in-game map editor for Grand Strategy.
+- 3D terrain is a stylised heightfield, not photorealistic terrain; there are no individual unit models (markers and animated positions represent armies).
 - Localisation is complete by key coverage, not professionally proofread.
 
-## 12. Roadmap
+## 13. Roadmap
 
-1. Expand the province roster from 64 toward 80–120 while preserving adjacency, sea crossings and 3D mesh parity.
-2. Align every victory tooltip with its exact `checkVictory` threshold and add dedicated victory-condition tests.
-3. Optional 3D Beta upgrades: shadow maps, richer coast shading, collapsible HUD, better label decluttering, mobile gesture verification on real devices.
-4. More Grand Strategy balance seeds and a dedicated long-run matrix report.
-5. Player-facing polish: tutorial hints during the first year, deeper notification filters, save export/import UI, and proofreading passes for DE/PL.
+1. Re-verify the 1.4.0 interface and unified map on wide desktop viewports and real touch devices, including graphics presets and sustained 3D performance.
+2. Grow the world further from 96 toward the upper end of the 80–120 target if province density stays readable and AI performance holds.
+3. Align every victory tooltip with its exact `checkVictory` threshold and add dedicated victory-condition tests.
+4. More Grand Strategy balance seeds and a dedicated multi-country long-run balance report for the 96-province world.
+5. Player-facing polish: first-year tutorial hints, deeper notification filters, save export/import UI, and proofreading passes for DE/PL.

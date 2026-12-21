@@ -34,6 +34,8 @@ export const GS_BUILDINGS = [
   { id: 'town_hall', name: 'Town Hall', desc: 'Stewards, courts and records improve administration and tax.', cost: { gold: 110, timber: 25, stone: 25 }, days: 95, maxLevel: 2, effects: { economy: 0.1, taxMult: 0.015, adminMult: 0.02 }, icon: 'town_hall' },
   { id: 'warehouse', name: 'Warehouses', desc: 'Storehouses hold grain and goods, raising supply capacity.', cost: { gold: 75, timber: 40 }, days: 65, maxLevel: 3, effects: { supplyCapacity: 3.2, tradeMult: 0.008 }, icon: 'warehouse' },
   { id: 'university', name: 'University', desc: 'Masters and students advance science and administration.', cost: { gold: 170, timber: 30, stone: 40 }, days: 160, maxLevel: 1, requires: { school: 1 }, effects: { education: 0.7, researchMult: 0.025, adminMult: 0.015 }, icon: 'university' },
+  { id: 'bridge', name: 'Bridges and Culverts', desc: 'Stone bridges and drained crossings speed trade, supply and marches.', cost: { gold: 70, timber: 15, stone: 45 }, days: 65, maxLevel: 2, requires: { road: 1 }, effects: { infrastructure: 0.5, supplyCapacity: 1.8, tradeMult: 0.012 }, icon: 'road' },
+  { id: 'granary', name: 'Public Granaries', desc: 'Crown granaries store grain against famine and feed passing armies.', cost: { gold: 80, timber: 40, stone: 15 }, days: 75, maxLevel: 3, effects: { supplyCapacity: 2.2, foodMult: 0.025, agriculture: 0.06 }, icon: 'warehouse' },
 ];
 export const GS_BUILDING_BY_ID = Object.fromEntries(GS_BUILDINGS.map(b => [b.id, b]));
 
@@ -99,7 +101,7 @@ export const GS_MAP_MODES = [
   { id: 'resource', name: 'Resources', desc: 'Main natural resource of each province.' },
   { id: 'culture', name: 'Culture', desc: 'Dominant culture of each province.' },
   { id: 'religion', name: 'Religion', desc: 'Dominant religion of each province.' },
-  { id: 'diplomatic', name: 'Diplomatic', desc: 'Relations with the selected realm: allies, friends, neutrals and enemies.' },
+  { id: 'diplomatic', name: 'Diplomatic', desc: 'Relations with the selected realm: federations, allies, friends, neutrals and enemies.' },
   { id: 'military', name: 'Military', desc: 'Army strength in each province.' },
   { id: 'supply', name: 'Supply', desc: 'Supply capacity and provinces with supply problems.' },
   { id: 'trade', name: 'Trade', desc: 'Trade income and active trade routes.' },
@@ -111,6 +113,8 @@ export const GS_MAP_MODES = [
   { id: 'development', name: 'Development', desc: 'Overall development of each province.' },
   { id: 'naval', name: 'Naval Access', desc: 'Coastal provinces, ports and fleets.' },
   { id: 'weather', name: 'Weather', desc: 'Current season and weather in each region.' },
+  { id: 'research', name: 'Research and Learning', desc: 'Literacy, schools and the owner’s research standing.' },
+  { id: 'influence', name: 'Spheres of Influence', desc: 'Diplomatic blocs: federation, alliance, vassalage, guarantees and trade ties with the selected realm.' },
 ];
 
 export const GS_VICTORIES = [
@@ -125,16 +129,18 @@ export const GS_VICTORIES = [
 ];
 
 export const GS_HELP_TOPICS = [
-  { id: 'map', title: 'Political Map', text: 'The map shows provinces grouped into realms. Click a province to inspect it, click a country to see its realm. Use the map modes on the right to change what the colours mean. Pan with drag or W A S D, zoom with the wheel or + and −.' },
+  { id: 'map', title: 'One Living World Map', text: 'The map is one shared world. Far out and looking down it is a clear 2D political map; tilt and zoom in and it smoothly becomes a 3D landscape of hills, rivers, towns and marching armies. Use the 2D and 3D buttons to glide between views, or drag with the right mouse button, Shift or the tilt slider. Pan with left-drag or W A S D, rotate with Q and E, zoom with the wheel or + and −, reset with R and focus your capital with F. Provinces and provinces IDs are identical in both views, and picks work in each.' },
   { id: 'time', title: 'Time Controls', text: 'The simulation runs on a daily calendar. Use Space to pause, and 1 to 5 for speed. Monthly updates collect taxes and pay upkeep. Yearly updates handle demographics and history. In Observer Mode you can watch all AI realms without controlling one.' },
   { id: 'economy', title: 'National Economy', text: 'Each province produces food, timber, stone and other goods every month. Your treasury receives taxes and trade income and pays for armies, fleets, courts and research. Build farms and markets to grow the economy. Keep enough food to feed your population.' },
   { id: 'province', title: 'Provinces', text: 'Open the Construction panel to build farms, roads, markets, ports, forts, schools and more in the selected province. You can also develop a province directly for gold. Occupation is separate from ownership: a province changes owner only through a peace treaty.' },
-  { id: 'politics', title: 'Politics and Laws', text: 'Stability, legitimacy and the loyalty of the estates shape your realm. Change laws in the Government panel; each law helps some groups and hurts others. National decisions and events change the realm for good or ill.' },
+  { id: 'politics', title: 'Politics and Estates', text: 'Stability, legitimacy and the loyalty of the eight estates shape your realm: nobility, clergy, merchants, guilds, peasantry, military, burghers and administration. Change laws in the Government panel; each law helps some groups and hurts others. Pick a military doctrine in the Military panel. National decisions and events change the realm for good or ill.' },
   { id: 'focus', title: 'National Focus', text: 'Choose one national focus at a time. Focuses take time and give permanent bonuses. Some paths exclude each other, so each campaign can follow a different route.' },
   { id: 'research', title: 'Research', text: 'Pick a technology in the Research panel. Research takes daily progress and gives permanent effects to your economy, army, navy, diplomacy or administration. Later technologies need earlier ones.' },
-  { id: 'diplomacy', title: 'Diplomacy', text: 'Use the Diplomacy panel to improve relations, sign trade agreements, non-aggression pacts, alliances, military access and royal marriages. Declare war when you have a reason; negotiate peace with a peace conference when the war has a winner.' },
-  { id: 'military', title: 'Armies and War', text: 'Recruit armies in the Military panel and choose a template. Select an army and click a neighbouring province to march. Armies that enter an enemy province fight its defenders; if they win, they occupy the province. Supply shortages reduce organisation and morale.' },
+  { id: 'diplomacy', title: 'Diplomacy', text: 'Use the Diplomacy panel to improve relations, sign trade agreements, non-aggression pacts, defensive pacts, alliances, military access, royal marriages, guarantees and federations. Realms remember broken treaties and rivalries; vassals build liberty desire and may declare independence. Declare war with a war goal and negotiate peace when the war has a winner.' },
+  { id: 'military', title: 'Armies and War', text: 'Recruit armies in the Military panel and choose a template, then pick a doctrine such as Feudal Host, Standing Army, Cavalry Shock or Defensive Warfare. Armies gain experience, equipment and supply; generals grow in skill after battles. Create frontlines against a rival and assign armies to them. An army that enters an enemy province fights its defenders and, if it wins, occupies it.' },
   { id: 'navy', title: 'Navy and Sea Crossings', text: 'Build fleets at coastal provinces with a port. Fleets can move between connected coastal provinces. An army can cross a sea crossing when a fleet with enough transports waits in its province.' },
   { id: 'peace', title: 'Peace Negotiations', text: 'Open the Diplomacy panel during a war and choose Negotiate Peace. You may demand occupied provinces, reparations or independence for vassals. AI realms accept only fair offers that match the war score.' },
-  { id: 'save', title: 'Saves and 3D Beta', text: 'The Grand Strategy saves use their own slots and never touch Classic RTS saves. The 2D and 3D Beta views load the same save data. The 3D view has a separate WebGL2 renderer and reads the same world state.' },
+  { id: 'save', title: 'Saves and World View', text: 'Grand Strategy saves use their own slots and never touch Classic RTS saves. The 2D top-down and 3D tilted views show the same save, the same provinces, armies and simulation; changing the camera never changes the game state. Camera position, map mode and settings are saved with each campaign. If WebGL2 is unavailable or lost, the game continues on a 2D canvas map without data loss.' },
+  { id: 'history', title: 'Chronicle and Historical Maps', text: 'The World Chronicle lists successions, wars, treaties, discoveries and disasters. The Statistics panel compares realms over time. In the Chronicle you can pick a past year and show that year’s borders on the map; switch back to the live map when you want to give orders.' },
+  { id: 'mods', title: 'Mods and Data Validation', text: 'Most content is data-driven: technologies, focuses, events, decisions, buildings, army templates and map modes can be added by validated JSON mod packs. A bad pack is rejected as a whole and cannot damage a campaign. See MODDING.md in the repository for the bundle format.' },
 ];

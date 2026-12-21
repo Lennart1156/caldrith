@@ -1,6 +1,6 @@
 // Authoritative Grand Strategy command interface. Every player action is validated here before it can change state.
 import { GS_COUNTRIES } from './data_countries.js';
-import { GS_TECH_BY_ID, GS_FOCUS_BY_ID, GS_GOVERNMENTS, GS_ESTATE_KEYS } from './data_politics.js';
+import { GS_TECH_BY_ID, GS_FOCUS_BY_ID, GS_GOVERNMENTS, GS_ESTATE_KEYS, GS_DOCTRINES } from './data_politics.js';
 import { GS_BUILDINGS, GS_BUILDING_BY_ID, GS_RESOURCE_IDS, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID as BLD, GS_MAP_MODES } from './data_world.js';
 import {
   getCountry, getProvince, countryProvinces, addHistory, notify, clampNum, dateKey, addEstateLoyalty, haveMilitaryAccess,
@@ -9,12 +9,12 @@ import { canPayCost, payCost, buildingCostFor, doMarketTrade, addResource, devel
 import { changeLaw, changePolicy, enactDecision, decisionAvailable, appointAdvisor, dismissAdvisor, resolveEventChoice } from './politics.js';
 import {
   signTreaty, cancelTreaty, improveRelations, sendGift, declareWar as diploDeclareWar, proposePeace, respondPeaceOffer, respondTreatyOffer,
-  evaluateTreaty, validatePeaceTerms, haveWar, TREATY_TYPES, TREATY_NAMES,
+  evaluateTreaty, validatePeaceTerms, haveWar, TREATY_TYPES, TREATY_NAMES, setRival as diploSetRival, declareIndependence as diploDeclareIndependence,
 } from './diplomacy.js';
 import {
   recruitArmy as milRecruitArmy, disbandArmy as milDisbandArmy, assignGeneral as milAssignGeneral, orderArmyMove, stopArmy,
   buildFleet as milBuildFleet, moveFleet as milMoveFleet, assignAdmiral as milAssignAdmiral, canNavalInvade, createFrontline as milCreateFrontline,
-  deleteFrontline as milDeleteFrontline,
+  deleteFrontline as milDeleteFrontline, assignArmyToFrontline, setDoctrine as milSetDoctrine,
 } from './military.js';
 
 export const GS_SPEEDS = [0, 1, 2, 3, 4, 5];
@@ -131,6 +131,7 @@ export function dispatchCommand(state, playerId, command) {
       if (command.government === 'theocracy') c.estates.clergy.loyalty += 12;
       if (command.government === 'military_government') c.estates.military.loyalty += 12;
       if (command.government === 'absolute_monarchy') { c.estates.nobility.loyalty -= 4; c.estates.peasantry.loyalty -= 4; }
+      if (['republic', 'constitutional_monarchy'].includes(command.government)) { if (c.estates.burghers) c.estates.burghers.loyalty += 8; if (c.estates.officials) c.estates.officials.loyalty += 4; }
       addHistory(state, { type: 'government', countryId: c.id, text: `${c.name} reformed its government into a ${gov.name}.`, importance: 3 });
       return { ok: true };
     }
@@ -204,6 +205,14 @@ export function dispatchCommand(state, playerId, command) {
       if (!['defend', 'advance'].includes(command.stance)) return fail('Unknown frontline stance.');
       front.stance = command.stance; return { ok: true };
     }
+    case 'assignFrontlineArmy': {
+      const res = assignArmyToFrontline(state, c.id, command.armyId, command.frontlineId);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'setDoctrine': {
+      const res = milSetDoctrine(state, c.id, command.doctrineId);
+      return res.ok ? res : fail(res.reason);
+    }
     case 'buildFleet': {
       const res = milBuildFleet(state, c.id, command.provinceId, command.ships, command.transports); return res.ok ? res : fail(res.reason);
     }
@@ -231,7 +240,18 @@ export function dispatchCommand(state, playerId, command) {
       const res = cancelTreaty(state, c.id, command.target, command.treaty); return res.ok ? res : fail(res.reason);
     }
     case 'declareWar': {
-      const res = diploDeclareWar(state, c.id, command.target, { reason: command.reason || command.warReason || 'Territorial claims', objective: command.objective || '' });
+      const targetCountry = getCountry(state, command.target);
+      if (!targetCountry || command.target === c.id) return fail('Choose another realm.');
+      const res = diploDeclareWar(state, c.id, command.target, { reason: command.reason || command.warReason || 'Territorial claims', objective: command.objective || targetCountry.capital || '' });
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'setRival': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      const res = diploSetRival(state, c.id, command.target, command.value !== false);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'declareIndependence': {
+      const res = diploDeclareIndependence(state, c.id);
       return res.ok ? res : fail(res.reason);
     }
     case 'proposePeace': {

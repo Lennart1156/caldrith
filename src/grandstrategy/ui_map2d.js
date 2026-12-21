@@ -1,7 +1,9 @@
 // Grand Strategy 2D political map: cached raster base, 21 map modes, borders, markers, labels, pan/zoom, picking and minimap.
 import { t } from '../i18n.js';
 import { GS_TERRAINS, GS_RESOURCE_BY_ID, GS_CULTURES, GS_RELIGIONS, GS_MAP_MODES } from './data_world.js';
-import { provinceOutput, provinceWeather, seasonOf, getRelation, areAtWar, hasTreaty, getCountry, pairKey, seasonIndex } from './state.js';
+import { provinceOutput, provinceWeather, seasonOf, getRelation, areAtWar, hasTreaty, getCountry, pairKey, seasonIndex, effectiveMapOwner } from './state.js';
+import { areRivals } from './diplomacy.js';
+import { getRiverNetwork } from '../renderer3d/province3d.js';
 import { provinceAtCell, gridToLon } from './worldmap.js';
 
 const CACHE_W = 640, CACHE_H = 400;
@@ -39,6 +41,9 @@ export function buildProvinceStyles(state, mode, playerId, colorblind = false) {
   const provs = Object.values(state.provinces);
   let maxPop = 1, maxEco = 1, maxInf = 1, maxStrat = 1, maxDev = 1, maxTrade = 1;
   const outputs = {};
+  const maxTech = Math.max(1, ...Object.values(state.countries).map(c => Object.keys(c.techs || {}).length));
+  const mapView = {};
+  for (const p of provs) mapView[p.id] = effectiveMapOwner(state, p);
   for (const p of provs) {
     maxPop = Math.max(maxPop, p.population);
     maxEco = Math.max(maxEco, p.development * p.population / 1000);
@@ -59,16 +64,18 @@ export function buildProvinceStyles(state, mode, playerId, colorblind = false) {
     const geo = state.world.provinces[p.index];
     const ter = GS_TERRAINS[geo?.terrain || p.terrain] || GS_TERRAINS.plains;
     const out = outputs[p.id];
-    let col = ownerColor(p.owner);
+    const mv = mapView[p.id];
+    const mOwner = mv.owner, mController = mv.controller;
+    let col = ownerColor(mOwner);
     switch (mode) {
       case 'political': {
-        col = ownerColor(p.controller);
-        if (p.controller !== p.owner) col = mix(col, '#2a1a12', 0.28 + ((p.index + state.dayCount) % 2 ? 0.18 : 0));
+        col = ownerColor(mController);
+        if (mController !== mOwner) col = mix(col, '#2a1a12', 0.28 + ((p.index + state.dayCount) % 2 ? 0.18 : 0));
         else col = shade(col, 0.96 + (p.index % 3) * 0.035);
         break;
       }
-      case 'ownership': col = shade(ownerColor(p.owner), 0.92 + (p.index % 3) * 0.04); break;
-      case 'occupation': col = p.controller === p.owner ? '#6e7a6a' : (p.controller === playerId ? '#3d7fd6' : '#c4513f'); break;
+      case 'ownership': col = shade(ownerColor(mOwner), 0.92 + (p.index % 3) * 0.04); break;
+      case 'occupation': col = mController === mOwner ? '#6e7a6a' : (mController === playerId ? '#3d7fd6' : '#c4513f'); break;
       case 'terrain': col = TERRAIN_COLORS[p.terrain] || '#8aa05a'; if (ter.elevation > 0.6) col = shade(col, 0.82); break;
       case 'elevation': col = ramp((ter.elevation || 0.2) + (geo?.elevation || 0) * 0.25, ['#2b5c45', '#7c9a55', '#c2ae6a', '#9a7d62', '#e8e2d5']); break;
       case 'population': col = ramp(p.population / maxPop, ['#efe4bf', '#d8b25d', '#c66c3a', '#8c2d2a']); break;
@@ -78,20 +85,45 @@ export function buildProvinceStyles(state, mode, playerId, colorblind = false) {
       case 'culture': col = GS_CULTURES[p.culture]?.color || '#999'; break;
       case 'religion': col = GS_RELIGIONS[p.religion]?.color || '#999'; break;
       case 'diplomatic': {
-        if (p.owner === playerId) { col = shade(ownerColor(p.owner), 1.06); break; }
-        if (areAtWar(state, playerId, p.owner)) col = '#b33a2e';
-        else if (hasTreaty(state, 'alliance', playerId, p.owner)) col = '#3a9a63';
-        else if (hasTreaty(state, 'non_aggression', playerId, p.owner)) col = '#d7b54a';
-        else if (hasTreaty(state, 'trade_agreement', playerId, p.owner)) col = '#3d86b8';
-        else if (hasTreaty(state, 'royal_marriage', playerId, p.owner)) col = '#a76bb5';
-        else if (hasTreaty(state, 'military_access', playerId, p.owner)) col = '#57a6a0';
-        else col = getRelation(state, playerId, p.owner) > 20 ? '#8a9f6a' : getRelation(state, playerId, p.owner) < -25 ? '#9c6a55' : '#7c7f86';
+        if (mOwner === playerId) { col = shade(ownerColor(mOwner), 1.06); break; }
+        if (areAtWar(state, playerId, mOwner)) col = '#b33a2e';
+        else if (hasTreaty(state, 'federation', playerId, mOwner)) col = '#2f7f7a';
+        else if (hasTreaty(state, 'alliance', playerId, mOwner)) col = '#3a9a63';
+        else if (hasTreaty(state, 'defensive_pact', playerId, mOwner)) col = '#6fae7a';
+        else if (hasTreaty(state, 'non_aggression', playerId, mOwner)) col = '#d7b54a';
+        else if (hasTreaty(state, 'trade_agreement', playerId, mOwner)) col = '#3d86b8';
+        else if (hasTreaty(state, 'royal_marriage', playerId, mOwner)) col = '#a76bb5';
+        else if (hasTreaty(state, 'military_access', playerId, mOwner)) col = '#57a6a0';
+        else if (areRivals(state, playerId, mOwner)) col = '#a85a34';
+        else col = getRelation(state, playerId, mOwner) > 20 ? '#8a9f6a' : getRelation(state, playerId, mOwner) < -25 ? '#9c6a55' : '#7c7f86';
+        break;
+      }
+      case 'influence': {
+        if (mOwner === playerId) { col = shade(ownerColor(mOwner), 1.06); break; }
+        if (areAtWar(state, playerId, mOwner)) col = '#b33a2e';
+        else if (state.diplomacy.vassals?.[mOwner] === playerId) col = '#8a5fb0';
+        else if (state.diplomacy.vassals?.[playerId] === mOwner) col = '#c9a35a';
+        else if (hasTreaty(state, 'federation', playerId, mOwner)) col = '#2f7f7a';
+        else if (hasTreaty(state, 'alliance', playerId, mOwner)) col = '#3a9a63';
+        else if (hasTreaty(state, 'defensive_pact', playerId, mOwner)) col = '#6fae7a';
+        else if (hasTreaty(state, 'guarantee', playerId, mOwner)) col = '#4d8cba';
+        else if (hasTreaty(state, 'military_access', playerId, mOwner)) col = '#57a6a0';
+        else if (hasTreaty(state, 'trade_agreement', playerId, mOwner)) col = '#3d86b8';
+        else if (areRivals(state, playerId, mOwner)) col = '#a85a34';
+        else col = '#7c7f86';
+        break;
+      }
+      case 'research': {
+        const ownerC = state.countries[mOwner];
+        const techShare = ownerC ? Math.min(1, Object.keys(ownerC.techs || {}).length / maxTech) : 0;
+        const litShare = Math.min(1, (p.literacy || 0.1) + (p.education || 0) * 0.25);
+        col = ramp(techShare * 0.55 + litShare * 0.45, ['#2a2f4a', '#4a5c8a', '#6f9a86', '#e6d48a']);
         break;
       }
       case 'military': {
         const ownArmies = state.armies.filter(a => a.province === p.id).reduce((n, a) => n + a.strength, 0);
-        const foreign = state.armies.filter(a => a.province === p.id && a.country !== p.owner).length;
-        col = p.owner === playerId ? '#3f6fa8' : ownerColor(p.owner);
+        const foreign = state.armies.filter(a => a.province === p.id && a.country !== mOwner).length;
+        col = mOwner === playerId ? '#3f6fa8' : ownerColor(mOwner);
         if (ownArmies > 0) col = mix(col, '#f5e7b0', 0.55);
         if (foreign > 0) col = mix(col, '#d64a3a', 0.5);
         if (p.fortification > 0) col = shade(col, 0.82 + Math.min(0.25, p.fortification * 0.04));
@@ -139,7 +171,9 @@ export function mapLegend(mode, state) {
       if (mode === 'occupation') { push('#3d7fd6', t('Occupied by you')); push('#c4513f', t('Occupied by others')); push('#6e7a6a', t('Not occupied')); }
       break;
     }
-    case 'diplomatic': push('#b33a2e', t('At war')); push('#3a9a63', t('Alliance')); push('#3d86b8', t('Trade agreement')); push('#d7b54a', t('Non-aggression pact')); push('#a76bb5', t('Royal marriage')); push('#57a6a0', t('Military access')); push('#7c7f86', t('Neutral')); break;
+    case 'diplomatic': push('#b33a2e', t('At war')); push('#2f7f7a', t('Federation')); push('#3a9a63', t('Alliance')); push('#6fae7a', t('Defensive pact')); push('#3d86b8', t('Trade agreement')); push('#d7b54a', t('Non-aggression pact')); push('#a76bb5', t('Royal marriage')); push('#57a6a0', t('Military access')); push('#a85a34', t('Rival')); push('#7c7f86', t('Neutral')); break;
+    case 'influence': push('#b33a2e', t('At war')); push('#2f7f7a', t('Federation')); push('#3a9a63', t('Alliance')); push('#6fae7a', t('Defensive pact')); push('#8a5fb0', t('Vassal')); push('#4d8cba', t('Guarantee')); push('#3d86b8', t('Trade agreement')); push('#a85a34', t('Rival')); push('#7c7f86', t('Neutral')); break;
+    case 'research': push('#2a2f4a', t('Low')); push('#6f9a86', t('Medium')); push('#e6d48a', t('High')); break;
     case 'population': case 'economy': case 'trade': case 'stability': case 'war_exhaustion': case 'strategic': case 'development': case 'infrastructure': case 'supply':
       push('#27364a', t('Low')); push('#d5bd5c', t('Medium')); push('#9c2f2b', t('High'));
       break;
@@ -292,7 +326,7 @@ export class Map2D {
     this.cam.x = this.clampCam(geo.centerNorm.x, zoom); this.cam.y = this.clampCam(geo.centerNorm.y, zoom); this.cam.zoom = zoom;
   }
   getDispatchSignature() {
-    return [this.mode, this.selectedCountry || '', this.selectedProvince || '', this.showBorders ? 1 : 0, this.state?.settings?.colorblind ? 1 : 0].join('|');
+    return [this.mode, this.selectedCountry || '', this.selectedProvince || '', this.showBorders ? 1 : 0, this.state?.settings?.colorblind ? 1 : 0, this.state?.settings?.historyYear ?? 'live'].join('|');
   }
   rebuildBase() {
     const s = this.state; if (!s) return;
@@ -319,6 +353,23 @@ export class Map2D {
       if (el > 0.45) { ctx.fillStyle = `rgba(25,18,10,${Math.min(0.28, (el - 0.45) * 0.35)})`; ctx.fillRect(Math.floor(x * cs), Math.floor(y * cs), Math.ceil(cs), Math.ceil(cs)); }
       else if ((x + y) % 2 === 0) { ctx.fillStyle = 'rgba(255,245,220,0.025)'; ctx.fillRect(Math.floor(x * cs), Math.floor(y * cs), Math.ceil(cs), Math.ceil(cs)); }
     }
+    // Rivers and lakes use the same deterministic network as the 3D view, so both views show one world.
+    {
+      const net = getRiverNetwork(s);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(72,146,196,0.78)'; ctx.lineWidth = Math.max(1.4, cs * 0.55); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (const river of net.rivers) {
+        if (!river.points.length) continue;
+        ctx.beginPath(); ctx.moveTo(river.points[0].x * CACHE_W, river.points[0].y * CACHE_H);
+        for (let i = 1; i < river.points.length; i++) ctx.lineTo(river.points[i].x * CACHE_W, river.points[i].y * CACHE_H);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(84,160,206,0.82)';
+      for (const lake of net.lakes) {
+        ctx.beginPath(); ctx.ellipse(lake.x * CACHE_W, lake.y * CACHE_H, lake.r * CACHE_W * 1.3, lake.r * CACHE_H * 0.9, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
     if (this.showBorders) {
       // Province borders (thin) and country borders (thick gold / dark), edge scan once per rebuild.
       const lw = 1.2, cw = 2.2;
@@ -332,8 +383,9 @@ export class Map2D {
           const px = Math.floor(x * cs), py = Math.floor(y * cs);
           if (b < 0) { ctx.strokeStyle = 'rgba(18,24,32,0.85)'; ctx.lineWidth = 2.2; ctx.beginPath(); if (side === 'E') { ctx.moveTo(px + cs, py); ctx.lineTo(px + cs, py + cs + 1); } else { ctx.moveTo(px, py + cs); ctx.lineTo(px + cs + 1, py + cs); } ctx.stroke(); return; }
           const pb = s.provinces[s.world.provinces[b].id];
-          const diffCountry = pa && pb && (pa.owner !== pb.owner || pa.controller !== pb.controller);
-          const selectedBorder = this.selectedCountry && pa && pb && ((pa.owner === this.selectedCountry) !== (pb.owner === this.selectedCountry) || (pa.controller === this.selectedCountry) !== (pb.controller === this.selectedCountry));
+          const va = pa ? effectiveMapOwner(s, pa) : null, vb = pb ? effectiveMapOwner(s, pb) : null;
+          const diffCountry = va && vb && (va.owner !== vb.owner || va.controller !== vb.controller);
+          const selectedBorder = this.selectedCountry && va && vb && ((va.owner === this.selectedCountry) !== (vb.owner === this.selectedCountry) || (va.controller === this.selectedCountry) !== (vb.controller === this.selectedCountry));
           ctx.strokeStyle = selectedBorder ? 'rgba(255,224,130,0.95)' : diffCountry ? 'rgba(30,20,12,0.88)' : 'rgba(40,30,20,0.36)';
           ctx.lineWidth = selectedBorder ? 2.8 : diffCountry ? cw : lw;
           ctx.beginPath();

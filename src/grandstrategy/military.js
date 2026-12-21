@@ -1,6 +1,6 @@
 // Grand Strategy military: recruitment, province-graph movement, fleets, supply, battles, occupation and frontlines.
-import { GS_TERRAINS, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID } from './data_world.js';
-import { GS_TECH_BY_ID } from './data_politics.js';
+import { GS_TERRAINS, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID, GS_GENERAL_TRAITS } from './data_world.js';
+import { GS_TECH_BY_ID, GS_DOCTRINES } from './data_politics.js';
 import {
   getCountry, getProvince, countryProvinces, areAtWar, warBetween, haveMilitaryAccess, addHistory, notify, effectiveModifiers,
   clampNum, dateKey, formatDate, provinceWeather, seasonIndex, nextRandom, hashStr, countryScore,
@@ -15,6 +15,47 @@ export function templateCost(templateId, mods = {}) {
   return { gold, food: regs * 6, manpower: regs * 420, regiments: regs };
 }
 export function findGeneral(state, cid, id) { return (state.countries[cid]?.generals || []).find(g => g.id === id) || null; }
+export function setDoctrine(state, cid, doctrineId, silent = false) {
+  const c = getCountry(state, cid);
+  if (!c) return { ok: false, reason: 'Unknown realm.' };
+  const def = GS_DOCTRINES[doctrineId];
+  if (!def) return { ok: false, reason: 'Unknown military doctrine.' };
+  if (c.doctrine === doctrineId) return { ok: false, reason: 'That doctrine is already in force.' };
+  if (c.lastDoctrineChange != null && state.dayCount - c.lastDoctrineChange < 180) return { ok: false, reason: 'A new doctrine needs 180 days to take hold.' };
+  const cost = def.cost || { influence: 10 };
+  if (!canPayCost(c, cost)) return { ok: false, reason: 'Not enough influence.' };
+  payCost(state, c, cost);
+  const old = c.doctrine;
+  c.doctrine = doctrineId; c.lastDoctrineChange = state.dayCount;
+  c.stability = clampNum(c.stability - 1, 0, 100);
+  addHistory(state, { type: 'military', countryId: cid, text: `${c.name} adopted the ${def.name} doctrine${old ? ' in place of ' + (GS_DOCTRINES[old]?.name || old) : ''}.`, importance: 2 });
+  if (!silent) notify(state, cid, 'info', `Military doctrine: ${def.name}.`);
+  return { ok: true, doctrine: doctrineId, cost };
+}
+export function gainGeneralExperience(state, cid, gen, amount, won = false) {
+  if (!gen) return null;
+  gen.experience = Math.min(100, (gen.experience || 0) + amount);
+  if (gen.skillUps == null) gen.skillUps = Math.floor(Math.max(0, (gen.experience || 0) - amount) / 25);
+  const ups = Math.floor(gen.experience / 25);
+  if (ups > gen.skillUps) {
+    gen.skill = Math.min(9, (gen.skill || 3) + (ups - gen.skillUps));
+    gen.skillUps = ups;
+    gen.battles = (gen.battles || 0) + 1;
+    if (gen.battles === 2 && gen.traits && gen.traits.length < 2) {
+      const extra = pickGeneralTrait(gen);
+      if (extra) gen.traits.push(extra);
+    }
+    addHistory(state, { type: 'military', countryId: cid, text: `General ${gen.name} grew in skill (${gen.skill}) after ${won ? 'victory' : 'hard fighting'}.`, importance: 1 });
+    notify(state, cid, 'good', `${gen.name} gained a skill level in command.`);
+  } else {
+    gen.battles = (gen.battles || 0) + 1;
+  }
+  return gen;
+}
+function pickGeneralTrait(gen) {
+  const pool = GS_GENERAL_TRAITS.filter(t => !(gen.traits || []).includes(t));
+  return pool.length ? pool[Math.abs(Math.round((gen.experience || 0) + (gen.skill || 0) * 7)) % pool.length] : null;
+}
 
 export function recruitArmy(state, cid, provinceId, templateId = 'balanced', generalId = null, silent = false) {
   const c = getCountry(state, cid); if (!c) return { ok: false, reason: 'Unknown realm.' };
@@ -38,6 +79,7 @@ export function recruitArmy(state, cid, provinceId, templateId = 'balanced', gen
     id, name: `${num}. Army`, country: cid, province: provinceId, template: tpl.id, units, strength: total, maxStrength: total,
     org: 62, morale: 68, experience: 0, readiness: 62, supply: 70, general: null, order: null, moveProgress: 0, field: false,
     stance: 'balanced', supplyNeed: total * 0.8, created: dateKey(state.date), battleId: null, frontlineId: null,
+    equipment: 68,
   };
   state.armies.push(army);
   if (generalId) assignGeneral(state, cid, army.id, generalId);
@@ -134,7 +176,10 @@ function stepDays(state, cid, army, toId, viaSea) {
   const tpl = GS_TEMPLATE_BY_ID[army.template] || GS_TEMPLATES[1];
   const mods = effectiveModifiers(state, cid);
   const base = toId && ter.elevation > 0.6 ? 7 : ter.elevation > 0.35 ? 5 : 4;
-  return base / (tpl.speed * (1 + (mods.marchSpeed || 0)));
+  const geo = state.world.provinces.find(p => p.id === toId);
+  const weather = provinceWeather(state, geo?.lat || 50, geo?.lon || 10, seasonIndex(state.date));
+  const weatherSlow = weather === 'Snow' ? 0.3 : (weather === 'Cold' || weather === 'Storms' || weather === 'Rain') ? 0.12 : weather === 'Fog' ? 0.06 : 0;
+  return base * (1 + weatherSlow) / (tpl.speed * (1 + (mods.marchSpeed || 0)));
 }
 export function orderArmyMove(state, cid, armyId, toId) {
   const army = state.armies.find(a => a.id === armyId && a.country === cid);
@@ -229,6 +274,7 @@ function armyPower(state, army, isDefender, terrain, fort, p) {
   pow *= 0.55 + clampNum(army.readiness, 0, 100) / 100 * 0.6;
   pow *= 0.55 + clampNum(army.supply, 0, 100) / 100 * 0.6;
   pow *= 1 + (army.experience || 0) / 300 + (gen ? gen.skill * 0.055 : 0);
+  pow *= 0.7 + clampNum(army.equipment ?? 70, 0, 100) / 100 * 0.45;
   if (gen && gen.traits) {
     if (gen.traits.includes('Aggressive') && !isDefender) pow *= 1.07;
     if (gen.traits.includes('Defensive') && isDefender) pow *= 1.08;
@@ -302,6 +348,7 @@ function applyBattleLosses(state, battle, armies, lossPerArmy, winner) {
     a.morale = clampNum(a.morale - (winner ? 1.3 : 3.6), 0, 100);
     a.readiness = clampNum(a.readiness - 1.1, 0, 100);
     a.experience = Math.min(100, (a.experience || 0) + 0.06);
+    a.equipment = clampNum((a.equipment ?? 70) - 0.18, 10, 100);
     // Replacements keep a damaged regiment in the line while supply holds.
     a.units = a.units || {};
   }
@@ -333,7 +380,11 @@ function finishBattle(state, battle, winnerSide) {
   const p = getProvince(state, battle.province);
   const winners = state.armies.filter(a => battle.sideOf[a.id] === winnerSide);
   const losers = state.armies.filter(a => battle.sideOf[a.id] !== winnerSide && battle.sideOf[a.id] && a.strength > 0.1);
-  for (const g of new Set(winners.map(a => a.general).filter(Boolean))) { const gen = findGeneral(state, winners[0].country, g) || Object.values(state.countries).flatMap(c => c.generals).find(x => x.id === g); if (gen) gen.experience = Math.min(100, gen.experience + 6); }
+  for (const a of [...winners, ...losers]) {
+    if (!a.general) continue;
+    const gen = findGeneral(state, a.country, a.general);
+    if (gen) gainGeneralExperience(state, a.country, gen, winners.includes(a) ? 9 : 5, winners.includes(a));
+  }
   for (const a of [...winners, ...losers]) { a.battleId = null; a.stance = 'balanced'; a.org = Math.max(25, a.org); if (a.morale < 25) a.morale = 25; }
   for (const a of losers) retreatArmy(state, battle, a);
   const lead = winnerSide === 'A' ? battle.leadA : battle.leadB;
@@ -416,6 +467,7 @@ export function processArmyUpkeepAndSupply(state) {
     const geo = state.world.provinces.find(g => g.id === p.id);
     const ter = GS_TERRAINS[geo?.terrain || p.terrain] || GS_TERRAINS.plains;
     const owner = getCountry(state, p.owner);
+    const ownerTechs = owner?.techs || {};
     const mods = owner ? effectiveModifiers(state, p.owner) : {};
     const weather = provinceWeather(state, geo?.lat || 50, geo?.lon || 10, seasonIndex(state.date));
     const wf = weather === 'Snow' || weather === 'Cold' ? 0.88 : weather === 'Storms' || weather === 'Rain' ? 0.92 : 1;
@@ -430,8 +482,12 @@ export function processArmyUpkeepAndSupply(state) {
       const friendly = p.controller === a.country || haveMilitaryAccess(state, a.country, p.controller);
       if (a.supply < 45) {
         a.org = clampNum(a.org - 0.35, 5, 100); a.morale = clampNum(a.morale - 0.25, 5, 100); a.readiness = clampNum(a.readiness - 0.3, 10, 100);
+        a.equipment = clampNum((a.equipment ?? 70) - 0.12, 10, 100);
       } else if (friendly && !a.order) {
         a.org = clampNum(a.org + 0.45, 0, 100); a.morale = clampNum(a.morale + 0.25, 0, 100); a.readiness = clampNum(a.readiness + 0.45, 0, 100);
+        // Friendly depots and workshops replace worn weapons, harness and siege gear.
+        const eqTarget = clampNum(55 + (mods.supplyMult || 0) * 40 + (ownerTechs.standing_companies ? 10 : 0) + (ownerTechs.blast_forges ? 8 : 0), 40, 100);
+        if ((a.equipment ?? 70) < eqTarget) a.equipment = clampNum((a.equipment ?? 70) + 0.1, 0, 100);
       } else if (a.order) {
         a.readiness = clampNum(a.readiness + 0.08, 0, 100);
       }
@@ -540,6 +596,19 @@ export function deleteFrontline(state, cid, frontId) {
   state.frontlines = arr.filter(f => f !== front);
   for (const a of state.armies) if (a.frontlineId === frontId) a.frontlineId = null;
   return { ok: true };
+}
+export function assignArmyToFrontline(state, cid, armyId, frontId) {
+  const arr = state.frontlines || [];
+  const army = state.armies.find(a => a.id === armyId && a.country === cid);
+  if (!army) return { ok: false, reason: 'Army not found.' };
+  for (const f of arr) if (f.country === cid) f.armies = (f.armies || []).filter(id => id !== armyId);
+  if (!frontId || frontId === 'none') { army.frontlineId = null; return { ok: true, frontlineId: null }; }
+  const front = arr.find(f => f.id === frontId && f.country === cid);
+  if (!front) return { ok: false, reason: 'Frontline not found.' };
+  front.armies = front.armies || [];
+  if (!front.armies.includes(armyId)) front.armies.push(armyId);
+  army.frontlineId = front.id;
+  return { ok: true, frontlineId: front.id };
 }
 export function armySummary(army) {
   if (!army) return '';

@@ -5,7 +5,7 @@
 # Caldrith: The Ages of Civilization
 
 **A free strategy game that runs in your browser.**
-Play the classic real-time strategy game, or govern a living medieval world in **Grand Strategy** (2D political map and 3D Beta view).
+Play the classic real-time strategy game, or govern a living medieval world in **Grand Strategy** on one dynamic 2D/3D map.
 
 Made by **Lennart1156** and **Freebuff** 🤞
 
@@ -81,19 +81,21 @@ Continental, Islands, Archipelago, Desert, Forest, Plains, Mountains, Rivers, La
 - **Scenario editor**: place terrain, units, buildings, resources, start positions and objectives; save, load and play custom scenarios.
 - **Multiplayer**: local tabs via BroadcastChannel or online rooms through the bundled WebSocket relay (`tools/server.mjs`). Host-authoritative snapshots, lobby with teams and ready states.
 
-### Grand Strategy (2D and 3D Beta)
-The main menu offers three entries: **Classic RTS** (the original game, unchanged), **Grand Strategy – 2D** and **Grand Strategy – 3D BETA**. The last two open `strategy.html`; Classic RTS stays on `game.html`.
+### Grand Strategy (version 1.4.0, dynamic 2D/3D world map)
+The main menu offers two entries: **Classic RTS** (the original game, unchanged) and **Grand Strategy**, which opens `strategy.html`. The old `?mode=3d` query is kept only for link compatibility; 2D and 3D are now one map.
 
-- **One world, 64 provinces, 8 realms.** Iberia, Francia, Britannia, Germania, Italia, Byzantium, Scandinavia and Rus each start with 8 provinces on a province raster built over the hand-drawn Europe coastlines. The world map supports 21 map modes (political, terrain, elevation, population, economy, infrastructure, resources, culture, religion, diplomatic, military, supply, trade, stability, war exhaustion, strategic, ownership, occupation, development, naval access, weather).
-- **Living simulation.** Daily ticks process construction, research, focus, military movement and AI; monthly ticks collect taxes and trade, pay army, fleet, administration, court and building upkeep, and process politics, ruler life and demographics; yearly ticks record statistics and history and evaluate victory progress. Nine resources, 12 province buildings, 7 army templates, 6 estates, 8 governments, 12 law categories, 24 technologies, 25 national focuses, 10 decisions, 12 events, rulers, heirs, advisors, generals and admirals.
-- **Diplomacy and war.** Relations, trust, non-aggression pacts, trade agreements, alliances, military access, royal marriages, guarantees, vassalage, war declarations with reasons, peace conferences with occupied-province transfers and reparations, truces and war exhaustion. Armies march province by province, fight battles, besiege and occupy; fleets and sea crossings cover islands and straits. Occupation is separate from ownership; provinces change owner through peace treaties.
-- **8 AI realms.** Every AI ruler runs its own economy, construction, research, focus, laws, court, military, diplomacy and peace feelers using a utility-based personality profile. Independent AI simulation runs for decades in the test suite.
-- **20 realm panels** (overview, politics, government, court, focus, economy, construction, trade, research, diplomacy, military, navy, logistics, population, culture, religion, intelligence, statistics, world history, decisions) plus a province inspector, event modals, notifications, help and a start screen with 11 scenarios, seed and Observer Mode.
-- **3D Beta with real WebGL2.** `src/renderer3d/` draws the shared state as a real terrain mesh, animated water, borders, markers, trade routes, a 2D label overlay, orbit/pan/zoom camera and GPU picking. The 3D view reads the same save and state as the 2D political map and never changes country state. Without WebGL2 it shows a clear message and returns to 2D without data loss. See [3D_BETA_STATUS.md](3D_BETA_STATUS.md).
-- **Separate saves.** Grand Strategy uses `gs_save_*` keys and `gs_settings`; Classic RTS saves (`ec_save_*`), settings and mode stay untouched. Saves are versioned (schema 1) with migration and corruption handling, and 2D and 3D share them.
-- **English, Deutsch, Polski.** Every new visible string uses `t()`; the dictionaries cover 2,100 keys each with matching placeholders.
+- **One living world, 96 provinces, 8 realms.** Iberia, Francia, Britannia, Germania, Italia, Byzantium, Scandinavia and Rus each start with 12 provinces on a province raster built over the hand-drawn Europe coastlines. All 64 earlier provinces and capitals are preserved. The world map supports 23 map modes (including the new Research and Influence modes).
+- **One camera, automatic 2D ↔ 3D transition.** Zoomed out and top-down the map is a clear 2D political map; tilt and zoom in and it blends smoothly into a WebGL2 3D world with relief, hills, rivers, lakes, towns, roads, borders, marching armies, day/season lighting, clouds and sun shadows. Projection blends continuously between orthographic and perspective with hysteresis, configurable limits, smooth interpolation and level of detail. There is no separate 3D mode and no test label. Without WebGL2 or after context loss the game continues on the 2D canvas map with no data loss and offers retry/continue controls.
+- **Living simulation.** Daily ticks process construction, research, focus, military movement and AI; monthly ticks collect taxes and trade, pay upkeep, process politics, ruler life, diplomacy, population and demographics; yearly ticks record statistics, historical map snapshots and evaluate victory. Nine resources, 14 province buildings (new Bridges and Public Granaries), 7 army templates, 8 estates, 8 governments, 12 law categories, 30 technologies, 37 national focuses, 13 decisions, 17 events, rulers with alignments, dynasties, regencies and succession disputes, advisors, generals and admirals.
+- **Diplomacy and war.** Relations, trust, non-aggression pacts, trade agreements, alliances, military access, royal marriages, guarantees, vassalage, **defensive pacts**, **federations**, **rivalries**, broken-treaty memories, **world tension**, vassal liberty desire and **declaration of independence**, war declarations with war goals, peace conferences with occupied-province transfers and reparations, truces and war exhaustion. Armies march province by province, fight battles, besiege and occupy; generals gain experience, armies track equipment and experience, and four military doctrines change how a realm fights. Occupation is separate from ownership; provinces change owner only through peace treaties.
+- **Society, research and history.** Provinces live with real living standards, literacy, unemployment, industry, climate zones and temperature; people migrate toward provinces with better living standards and less unemployment. Realms behind the technology leader gain a bounded research catch-up bonus. Yearly map snapshots let you show any recorded year's borders on the map while the simulation stays live.
+- **8 AI realms, 12 personalities.** Every AI ruler runs its own economy, construction, research, focus, laws, court, military, diplomacy and peace feelers. New **technological** and **stability** personalities join the roster, AI realms keep long-term goals for two years (for example develop the homeland, fortify borders, industrialize, lead in research), choose doctrines and create/defend frontlines.
+- **20 realm panels** (overview, politics, government, court, focus, economy, construction, trade, research, diplomacy, military, navy, logistics, population, culture, religion, intelligence, statistics, world history, decisions) plus a province inspector, event modals, notifications, help, mod loader and a start screen with 11 scenarios, seed and Observer Mode.
+- **Modding.** Validated JSON mod packs can add or replace technologies, focuses, events, decisions, buildings, army templates and map modes at runtime, plus terrains, governments, estates, laws and victory types at boot. A bad pack is rejected as a whole. Load or remove packs in Settings; they persist in `localStorage.gs_mods`. See [MODDING.md](MODDING.md).
+- **Separate saves.** Grand Strategy uses `gs_save_*` keys and `gs_settings`; Classic RTS saves (`ec_save_*`), settings and mode stay untouched. Saves are versioned (schema 2, version 1.4.0) with migration from older schemas, camera/map-mode persistence and corruption handling; 2D and 3D share them.
+- **English, Deutsch, Polski.** Every new visible string uses `t()`; the dictionaries cover 2,311 keys each with matching placeholders.
 
-More: [GRAND_STRATEGY_DESIGN.md](GRAND_STRATEGY_DESIGN.md) · [GRAND_STRATEGY_ARCHITECTURE.md](GRAND_STRATEGY_ARCHITECTURE.md) · [GRAND_STRATEGY_BALANCE.md](GRAND_STRATEGY_BALANCE.md) · [AI_DESIGN.md](AI_DESIGN.md) · [3D_BETA_STATUS.md](3D_BETA_STATUS.md)
+More: [GRAND_STRATEGY_DESIGN.md](GRAND_STRATEGY_DESIGN.md) · [GRAND_STRATEGY_ARCHITECTURE.md](GRAND_STRATEGY_ARCHITECTURE.md) · [GRAND_STRATEGY_BALANCE.md](GRAND_STRATEGY_BALANCE.md) · [AI_DESIGN.md](AI_DESIGN.md) · [WORLD_MAP_STATUS.md](WORLD_MAP_STATUS.md) · [MODDING.md](MODDING.md)
 
 ### Interface, languages and access
 - Dark stone, aged navy, parchment and antique gold interface with system serif fonts, an original Caldrith emblem and 155 original SVG icons drawn for the game (no font or icon files from other projects).
@@ -161,14 +163,15 @@ The local server also hosts **online multiplayer rooms** over WebSocket at `/ws`
 
 ```bash
 node tools/simtest.mjs        # Classic RTS headless simulation checks (takes a few minutes, 245 checks)
-node tools/gstest.mjs         # Grand Strategy headless checks: economy, politics, diplomacy, military, AI, saves, 3D modules (152 checks)
+node tools/gstest.mjs         # Grand Strategy headless checks: world, economy, politics, diplomacy, military, AI, saves, unified 2D/3D map (223 checks)
+node tools/modtest.mjs        # Modding layer validation, apply/rollback and boot tests (244 checks)
 node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # full Classic RTS civilization balance study and report
 node tools/langcheck.mjs      # German and Polish dictionary coverage and placeholders (Classic RTS + Grand Strategy)
 node tools/langcheck.mjs --emit  # rebuild tools/langkeys.json after new UI text was added
 node --check src/*.js src/grandstrategy/*.js src/renderer3d/*.js tools/*.mjs  # syntax check
 ```
 
-`tools/simtest.mjs` covers economy, building, population, training, save and load, market, ages, research, map generation (land, water and Europe maps), Europe — Nations borders, roads, naval warfare (docks, transports, loading and unloading, escorts, landings, fog-limited planning, ship loss, save/load with units aboard), six full AI-vs-AI matches (plains, islands and archipelago) that must end with a winner and zero AI errors, and Test 13 (civilization balance statistics, bonuses at match start, trade income, 57-match matrix, deterministic repeats and report checks). `tools/balance.mjs` runs the full Classic RTS deterministic balance study and writes `BALANCE_REPORT.md`. `tools/gstest.mjs` covers the Grand Strategy world map, economy, politics, diplomacy, military, 25-year / 12-year / 15-year AI simulations, save/load/migration, shared 2D/3D state and 3D geometry and picking; see [GRAND_STRATEGY_BALANCE.md](GRAND_STRATEGY_BALANCE.md).
+`tools/simtest.mjs` covers economy, building, population, training, save and load, market, ages, research, map generation (land, water and Europe maps), Europe — Nations borders, roads, naval warfare (docks, transports, loading and unloading, escorts, landings, fog-limited planning, ship loss, save/load with units aboard), six full AI-vs-AI matches (plains, islands and archipelago) that must end with a winner and zero AI errors, and Test 13 (civilization balance statistics, bonuses at match start, trade income, 57-match matrix, deterministic repeats and report checks). `tools/balance.mjs` runs the full Classic RTS deterministic balance study and writes `BALANCE_REPORT.md`. `tools/gstest.mjs` covers the 96-province world map, economy, politics, rulers and regencies, society values, research catch-up, diplomacy (pacts, federations, rivalries, memories, independence), military doctrines/generals/frontlines, events, AI goals and personalities, historical maps, the unified camera (projection blend, hysteresis, smooth presets, limits), picking in 2D and 3D, rivers/roads, mod loading, 25-year / 12-year / 15-year AI simulations, save/load and schema migration; see [GRAND_STRATEGY_BALANCE.md](GRAND_STRATEGY_BALANCE.md). `tools/modtest.mjs` checks the modding layer's validation, transactional apply, rollback and boot loading.
 
 ## Project structure
 
@@ -176,12 +179,12 @@ node --check src/*.js src/grandstrategy/*.js src/renderer3d/*.js tools/*.mjs  # 
 index.html            project landing page (GitHub Pages home)
 landing.css           landing page styles
 game.html             the Classic RTS game shell
-strategy.html         the Grand Strategy shell (2D map and 3D Beta)
+strategy.html         the Grand Strategy shell (unified 2D/3D world map)
 style.css             Classic RTS in-game interface styles
 strategy.css          Grand Strategy interface styles
 src/
   grandstrategy/      Grand Strategy simulation, data, AI, saves and 2D interface
-  renderer3d/         WebGL2 3D Beta renderer (terrain, water, borders, picking, camera)
+  renderer3d/         unified WebGL2 world renderer (camera blend, terrain, water, rivers, shadows, picking)
   gs_main.js          Grand Strategy boot module
   config.js           all balance numbers, units, buildings, techs, civs, maps
   game.js             rules, actions, diplomacy, borders, roads, save/load
@@ -204,7 +207,8 @@ tools/
   simtest.mjs         headless test suite
   balance.mjs         deterministic civilization balance study and report
   langcheck.mjs       translation check
-  gstest.mjs          Grand Strategy headless test suite (152 checks)
+  gstest.mjs          Grand Strategy headless test suite (223 checks)
+  modtest.mjs         modding layer test suite (244 checks)
   makeicons.mjs       draws all 155 interface icons (assets/icons/*.svg)
 assets/
   brand/              Caldrith emblem and favicon (SVG)
@@ -213,17 +217,20 @@ assets/
 BALANCE_REPORT.md     latest civilization balance study and findings
 ARCHITECTURE.md       how the code is organised
 DEVELOPMENT_CHECKLIST.md  feature list, test status and open items
+MODDING.md            JSON mod pack format, validation and examples
+WORLD_MAP_STATUS.md   unified 2D/3D map behaviour, controls and verified checks
 CREDITS.md            credits and license notes
 ```
 
 ## Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — layers, simulation model, terrain painting, borders, roads, territory overlay and banners, and the Grand Strategy layer.
-- [GRAND_STRATEGY_DESIGN.md](GRAND_STRATEGY_DESIGN.md) — vision, world, systems, scenarios, interface, 3D Beta and roadmap.
+- [GRAND_STRATEGY_DESIGN.md](GRAND_STRATEGY_DESIGN.md) — vision, world, systems, scenarios, interface, unified 2D/3D world map and roadmap.
 - [GRAND_STRATEGY_ARCHITECTURE.md](GRAND_STRATEGY_ARCHITECTURE.md) — modules, command validation, state, saves, 2D UI and WebGL2 renderer.
 - [GRAND_STRATEGY_BALANCE.md](GRAND_STRATEGY_BALANCE.md) — economy, building, AI, war and peace balance notes and observed simulations.
 - [AI_DESIGN.md](AI_DESIGN.md) — AI personalities, economy, politics, diplomacy, war and peace logic.
-- [3D_BETA_STATUS.md](3D_BETA_STATUS.md) — what the 3D Beta does, what was verified in a browser and what is still missing.
+- [WORLD_MAP_STATUS.md](WORLD_MAP_STATUS.md) — how the unified 2D/3D map works, what was verified and what remains open.
+- [MODDING.md](MODDING.md) — JSON mod packs, schema, safe sections and test instructions.
 - [DEVELOPMENT_CHECKLIST.md](DEVELOPMENT_CHECKLIST.md) — what is built, what is tested, the phase log and the open items.
 - [HANDOFF.md](HANDOFF.md) — short developer handoff: how to run, current state, next steps.
 - [CREDITS.md](CREDITS.md) — credits and license notes.

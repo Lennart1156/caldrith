@@ -1,4 +1,6 @@
-// 3D terrain mesh generated from the shared Grand Strategy province grid. The mesh is real geometry, not a flat image.
+// 3D terrain mesh generated from the shared Grand Strategy province grid.
+// The mesh stores full relief; the shaders scale terrain height with the camera's relief value,
+// so the same geometry becomes a flat 2D political map when zoomed out and top-down.
 import { GS_TERRAINS } from '../grandstrategy/data_world.js';
 
 function hash2(x, y, seed) {
@@ -8,8 +10,9 @@ function hash2(x, y, seed) {
 }
 export const MAP_HALF_W = 0.8, MAP_HALF_H = 0.5;
 
-export function heightAtNorm(state, nx, ny) {
-  if (!state) return 0.02;
+// Height in world units. `detail` scales the complete relief: 1 = 3D terrain, 0 = flat 2D map.
+export function heightAtNorm(state, nx, ny, detail = 1) {
+  if (!state) return 0.02 * detail;
   const w = state.world.w, h = state.world.h;
   const gx = Math.max(0, Math.min(w - 1, Math.floor(nx * w)));
   const gy = Math.max(0, Math.min(h - 1, Math.floor(ny * h)));
@@ -19,15 +22,15 @@ export function heightAtNorm(state, nx, ny) {
   const ter = GS_TERRAINS[geo?.terrain] || GS_TERRAINS.plains;
   let e = ter.elevation || 0.2;
   const seed = state.seed || 1;
-  // Smooth hills and ridges from deterministic waves, stronger in high terrain.
+  // Smooth hills, ridges and shallow valleys from deterministic waves, stronger in high terrain.
   const n1 = Math.sin(nx * 47.0 + seed * 0.013) * Math.cos(ny * 39.0 - seed * 0.007);
   const n2 = Math.sin((nx + ny) * 83.0 + seed * 0.021) * 0.5 + Math.cos((nx - ny) * 67.0) * 0.5;
   const ridge = Math.pow(Math.abs(Math.sin(nx * 23.0 + seed * 0.031) * Math.cos(ny * 21.0)), 3);
-  // Heights are gentle over a 160x100 grid: the grid is smoothed again in buildTerrainMesh so slopes read as rolling hills, not cliffs.
-  let hgt = 0.014 + e * 0.13 + n1 * (0.002 + e * 0.004) + n2 * (0.001 + e * 0.002);
+  const valley = Math.pow(Math.abs(Math.sin(nx * 17.0 - ny * 11.0 + seed * 0.017)), 2);
+  let hgt = 0.014 + e * 0.13 + n1 * (0.002 + e * 0.004) + n2 * (0.001 + e * 0.002) - valley * e * 0.006;
   if ((ter.elevation || 0) > 0.55) hgt += ridge * 0.03 * (e - 0.4);
   if (geo?.terrain === 'coast') hgt = 0.012 + e * 0.04 + n1 * 0.002;
-  return Math.max(0.008, hgt);
+  return Math.max(0.008, hgt) * detail;
 }
 
 export function buildTerrainMesh(state, styles) {
@@ -91,13 +94,21 @@ export function buildTerrainMesh(state, styles) {
   return { positions: new Float32Array(positions), colors: new Float32Array(colors), normals: new Float32Array(normals), indices: new Uint32Array(indices), vertexCount: v, triangleCount: indices.length / 3 };
 }
 
+// Water sits slightly below the flat land plane so the 2D political map never gets covered by the sea plane.
+// The plane is much larger than the map so the 3D view always has open sea to the horizon.
 export function buildWaterPlane() {
-  const x = MAP_HALF_W + 0.04, z = MAP_HALF_H + 0.04, y = 0.006;
+  const x = 3.6, z = 2.5, y = -0.004;
   const pos = new Float32Array([
     -x, y, -z, x, y, -z, x, y, z,
     -x, y, -z, x, y, z, -x, y, z,
   ]);
   return { positions: pos };
+}
+
+// Plane geometry for the procedural cloud and atmosphere layer (six vertices, world x/z).
+export function buildCloudPlane() {
+  const x = 3.6, z = 2.5;
+  return { positions: new Float32Array([-x, 0, -z, x, 0, -z, x, 0, z, -x, 0, -z, x, 0, z, -x, 0, z]) };
 }
 
 export function hexRgb(h) {

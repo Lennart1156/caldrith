@@ -120,9 +120,10 @@ async function registryKeys() {
     list(gsC.GS_COUNTRIES, ['name', 'short', 'desc'], 'gs-countries');
     for (const p of Object.values(gsW.GS_POLICIES || {})) list(p, ['name', 'desc'], 'gs-world');
     list(gsC.GS_PROVINCE_SEEDS, ['name'], 'gs-countries');
-    for (const k of ['expansionist', 'diplomatic', 'defensive', 'economic', 'industrial', 'naval', 'isolationist', 'opportunistic', 'traditionalist', 'ambitious', 'balanced']) add(k, 'gs-ai');
+    for (const k of ['expansionist', 'diplomatic', 'defensive', 'economic', 'industrial', 'naval', 'isolationist', 'opportunistic', 'traditionalist', 'ambitious', 'balanced', 'technological', 'stability']) add(k, 'gs-ai');
     list(gsP.GS_TECHS, ['name', 'branch', 'desc'], 'gs-politics');
     dict(gsP.GS_GOVERNMENTS, ['name', 'desc'], 'gs-politics');
+    dict(gsP.GS_DOCTRINES, ['name', 'desc'], 'gs-politics');
     dict(gsP.GS_ESTATES, ['name', 'desc'], 'gs-politics');
     for (const law of gsP.GS_LAWS || []) { fields(law, ['name', 'desc'], 'gs-politics'); list(law.options, ['name', 'desc'], 'gs-politics'); }
     dict(gsP.GS_TRAITS, ['name', 'desc'], 'gs-politics');
@@ -143,6 +144,8 @@ async function registryKeys() {
     list(gsW.GS_HELP_TOPICS, ['title', 'text', 'body'], 'gs-world');
     for (const s of [...(gsW.GS_GENERAL_TRAITS || []), ...(gsW.GS_ADMIRAL_TRAITS || [])]) add(s, 'gs-world');
     for (const s of ['Snow', 'Cold', 'Fog', 'Rain', 'Clear', 'Drought', 'Heat', 'Storms', 'Winter', 'Spring', 'Summer', 'Autumn']) add(s, 'gs-weather');
+    for (const s of ['Subarctic', 'Cool Temperate', 'Temperate', 'Continental', 'Mediterranean']) add(s, 'gs-weather');
+    for (const s of ['Militarist', 'Diplomat', 'Reformer', 'Traditionalist', 'Trader']) add(s, 'gs-ui');
     list(gsUI.PANELS, ['name'], 'gs-ui');
     for (const v of Object.values(gsUI.UI_KEYS?.statusLabels || {})) add(v, 'gs-ui');
     for (const v of Object.values(gsUI.UI_KEYS?.effectLabels || {})) add(v, 'gs-ui');

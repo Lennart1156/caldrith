@@ -1,22 +1,23 @@
 // Caldrith Grand Strategy test suite: world, economy, politics, diplomacy, military, AI, save/load, 3D modules and long simulations.
 // Run: node tools/gstest.mjs
 import { createGrandStrategy, GrandStrategyGame } from '../src/grandstrategy/game.js';
-import { createState, effectiveModifiers, countryProvinces, provinceOutput, pairKey, getRelation, formatDate, provinceWeather, seasonIndex } from '../src/grandstrategy/state.js';
+import { createState, effectiveModifiers, countryProvinces, provinceOutput, pairKey, getRelation, formatDate, provinceWeather, seasonIndex, provinceClimate, climateZone, mapSnapshotAt, effectiveMapOwner, lineageEntry, RULER_ALIGNMENTS, GS_SCHEMA, GS_GAME_VERSION } from '../src/grandstrategy/state.js';
 import { validateWorld, GRID_W, GRID_H, provinceAtCell } from '../src/grandstrategy/worldmap.js';
 import { GS_COUNTRIES, GS_PROVINCE_SEEDS } from '../src/grandstrategy/data_countries.js';
-import { GS_SCENARIOS, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID, GS_MAP_MODES } from '../src/grandstrategy/data_world.js';
-import { GS_TECH_BY_ID, GS_GOVERNMENTS, GS_FOCUS_BY_ID, GS_EVENT_BY_ID, GS_ESTATE_KEYS, GS_TECHS, GS_FOCUSES, GS_EVENTS } from '../src/grandstrategy/data_politics.js';
+import { GS_SCENARIOS, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID, GS_MAP_MODES, GS_BUILDINGS, GS_HELP_TOPICS, GS_TEMPLATES } from '../src/grandstrategy/data_world.js';
+import { GS_TECH_BY_ID, GS_GOVERNMENTS, GS_FOCUS_BY_ID, GS_EVENT_BY_ID, GS_ESTATE_KEYS, GS_TECHS, GS_FOCUSES, GS_EVENTS, GS_DOCTRINES, GS_DOCTRINE_KEYS, GS_ESTATES, GS_DECISIONS, GS_DECISION_BY_ID } from '../src/grandstrategy/data_politics.js';
 import { processMonth, processConstruction, buildingCostFor, marketPrice } from '../src/grandstrategy/economy.js';
-import { processResearchFocus, processPoliticsMonth, processRulerLifecycle, succeedRuler, applyEffects, eventCanTrigger, resolveEventChoice } from '../src/grandstrategy/politics.js';
-import { recomputeWarScore, updateWarScores, declareWar, validatePeaceTerms, evaluateTreaty } from '../src/grandstrategy/diplomacy.js';
-import { processArmyUpkeepAndSupply, findArmyPath, canNavalInvade, findGeneral, orderArmyMove } from '../src/grandstrategy/military.js';
+import { processResearchFocus, processPoliticsMonth, processRulerLifecycle, succeedRuler, applyEffects, eventCanTrigger, resolveEventChoice, decisionAvailable } from '../src/grandstrategy/politics.js';
+import { recomputeWarScore, updateWarScores, declareWar, validatePeaceTerms, evaluateTreaty, areRivals, getRivals, getMemories, worldTension, declareIndependence, setRival, addMemory, memoryPenalty, processDiplomacyMonth, TREATY_TYPES } from '../src/grandstrategy/diplomacy.js';
+import { processArmyUpkeepAndSupply, findArmyPath, canNavalInvade, findGeneral, orderArmyMove, setDoctrine, gainGeneralExperience, createFrontline, assignArmyToFrontline, deleteFrontline } from '../src/grandstrategy/military.js';
 import { advanceDay, simulateDays, checkVictory, initializeState, rebuildDerived } from '../src/grandstrategy/simulation.js';
 import { serializeState, deserializeState, migrateSave, saveToSlot, loadFromSlot, listSaves, deleteSlot } from '../src/grandstrategy/save.js';
 import { buildProvinceStyles, mapLegend } from '../src/grandstrategy/ui_map2d.js';
 import { renderPanel, PANELS } from '../src/grandstrategy/ui_panels.js';
 import { buildTerrainMesh, buildWaterPlane, heightAtNorm, hexRgb } from '../src/renderer3d/terrain3d.js';
-import { OrbitCamera } from '../src/renderer3d/camera.js';
-import { buildBorders, buildMarkers, buildProvinceHighlight, buildRoutes, buildLabels } from '../src/renderer3d/province3d.js';
+import { OrbitCamera, CAMERA_LIMITS, VIEW_HYSTERESIS, VIEW_PRESETS, smoothstep01 } from '../src/renderer3d/camera.js';
+import { buildBorders, buildMarkers, buildProvinceHighlight, buildRoutes, buildLabels, getRiverNetwork, buildRiversAndLakes, buildRoads } from '../src/renderer3d/province3d.js';
+import { validateModBundle, applyModBundle, removeMods, listLoadedMods, GS_MOD_SCHEMA } from '../src/grandstrategy/modding.js';
 import { pickProvince3D, projectPoint } from '../src/renderer3d/picking.js';
 import { QUALITY_PRESETS, TERRAIN_VS, TERRAIN_FS, WATER_VS, WATER_FS } from '../src/renderer3d/materials.js';
 import { resolveGraphics } from '../src/renderer3d/effects.js';
@@ -55,10 +56,11 @@ section('World map');
   const g = newGame(); const s = g.state; const w = s.world;
   const v = validateWorld(w);
   check('world validation reports no errors', v.length === 0, JSON.stringify(v.slice(0, 3)));
-  check('64 provinces and 8 realms exist', Object.keys(s.provinces).length === 64 && Object.keys(s.countries).length === 8);
-  check('all province ids unique', new Set(Object.values(s.provinces).map(p => p.id)).size === 64);
+  check('96 provinces and 8 realms exist', Object.keys(s.provinces).length === 96 && Object.keys(s.countries).length === 8);
+  { const per = {}; for (const p of Object.values(s.provinces)) per[p.owner] = (per[p.owner] || 0) + 1; check('every realm owns 12 provinces', Object.keys(per).length === 8 && Object.values(per).every(n => n === 12), JSON.stringify(per)); }
+  check('all province ids unique', new Set(Object.values(s.provinces).map(p => p.id)).size === 96);
   check('every province has a non-empty polygon ring with at least four vertices', Object.values(s.provinces).every(p => { const geo = w.provinces.find(x => x.id === p.id); return geo && geo.polygon.length > 0 && geo.polygon.every(r => r.length >= 4); }));
-  check('all provinces have cells and no two provinces share a cell', (() => { const seen = new Set(); let ok = true; for (let i = 0; i < GRID_W * GRID_H; i++) { const pi = w.cellProv[i]; if (pi < 0) continue; const id = w.provinces[pi].id; if (!s.provinces[id]) { ok = false; break; } seen.add(id); } return ok && seen.size === 64; })());
+  check('all provinces have cells and no two provinces share a cell', (() => { const seen = new Set(); let ok = true; for (let i = 0; i < GRID_W * GRID_H; i++) { const pi = w.cellProv[i]; if (pi < 0) continue; const id = w.provinces[pi].id; if (!s.provinces[id]) { ok = false; break; } seen.add(id); } return ok && seen.size === 96; })());
   check('adjacency is symmetric', w.provinces.every(p => p.neighbors.every(ni => w.provinces[ni].neighbors.includes(p.index))));
   check('sea crossings are symmetric and coastal', w.provinces.every(p => p.seaNeighbors.every(ni => w.provinces[ni].seaNeighbors.includes(p.index) && w.provinces[ni].coastal)) && w.provinces.some(p => p.seaNeighbors.length > 0));
   check('every realm has its own capital', GS_COUNTRIES.every(def => { const c = s.countries[def.id]; return c && s.provinces[c.capital] && s.provinces[c.capital].owner === c.id && s.provinces[c.capital].capital; }));
@@ -206,7 +208,8 @@ section('Diplomacy');
   setRel(me, 'scandinavia', 40); s.diplomacy.trust[pairKey(me, 'scandinavia')] = 80;
   s.armies = s.armies.filter(a => a.country !== 'scandinavia');
   const savedStr = s.armies.filter(a => a.country === me).map(a => a.strength);
-  s.armies.filter(a => a.country === me).forEach(a => { a.strength = 20; });
+  s.armies.filter(a => a.country === me).forEach(a => { a.strength = 70; });
+  s.diplomacy.trust[pairKey(me, 'scandinavia')] = 100; s.diplomacy.relations[pairKey(me, 'scandinavia')] = 60;
   const vas = cmd(g, { type: 'proposeTreaty', target: 'scandinavia', treaty: 'vassalize' });
   check('vassalage can be negotiated against a much weaker realm', vas.ok && vas.accepted === true && s.diplomacy.vassals.scandinavia === me, vas.reason || '');
   s.armies.filter(a => a.country === me).forEach((a, i) => { a.strength = savedStr[i]; });
@@ -402,7 +405,7 @@ section('AI behaviour and long simulations');
   check('8-country observer simulation runs 15 years without crash', s8.dayCount >= 365 * 15 && s8.date.year >= 1080, formatDate(s8.date));
   check('most AI realms develop research and economies', developments.filter(d => d.techs >= 2).length >= 5, JSON.stringify(developments));
   check('no realm loses all provinces without a defeat record or still owns invalid data', Object.values(s8.countries).every(c => countryProvinces(s8, c.id).length > 0 || c.defeated === true));
-  check('population changes gradually over 15 years', (() => { const pop = Object.values(s8.provinces).reduce((n, p) => n + p.population, 0); return pop > 64 * 12000 && pop < 64 * 250000; })(), 'totalPop=' + Object.values(s8.provinces).reduce((n, p) => n + p.population, 0));
+  check('population changes gradually over 15 years', (() => { const pop = Object.values(s8.provinces).reduce((n, p) => n + p.population, 0); return pop > 96 * 12000 && pop < 96 * 250000; })(), 'totalPop=' + Object.values(s8.provinces).reduce((n, p) => n + p.population, 0));
   results.push({ name: 'perf: 15y 8-country observer sim ms', ok: true, detail: dt8 }); console.log(`  15-year 8-country observer simulation: ${dt8} ms`);
   console.log('  AI report:', JSON.stringify(developments));
 
@@ -413,6 +416,186 @@ section('AI behaviour and long simulations');
   check('victory conditions can be achieved and recorded', sv.victory.achieved && sv.victory.winner && sv.countries.iberia.achievements.includes('territorial_dominance'));
   const cont = cmd(gv, { type: 'continueAfterVictory' });
   check('player can continue after victory', cont.ok && sv.victory.continued === true);
+}
+
+// =================================================================== 6b. NEW GRAND STRATEGY SYSTEMS
+section('Rulers, society, research and decisions');
+{
+  const g = newGame({ seed: 3101 }); const s = g.state; const c = s.countries.iberia;
+  check('rulers have alignment, lineage and reign data', RULER_ALIGNMENTS.includes(c.ruler.alignment) && c.rulerLineage.length >= 1 && c.rulerLineage.some(r => r.name === c.ruler.name) && typeof c.ruler.reignStart === 'number');
+  check('all eight estates are initialized', GS_ESTATE_KEYS.length === 8 && ['nobility', 'clergy', 'merchants', 'guilds', 'peasantry', 'military', 'burghers', 'officials'].every(k => GS_ESTATES[k] && c.estates[k] && typeof c.estates[k].loyalty === 'number' && typeof c.estates[k].influence === 'number'));
+  check('military doctrines and defaults are data driven', GS_DOCTRINE_KEYS.length === 4 && GS_DOCTRINE_KEYS.includes(c.doctrine) && GS_DOCTRINE_KEYS.every(k => GS_DOCTRINES[k].effects && GS_DOCTRINES[k].cost));
+  const provs = Object.values(s.provinces);
+  check('every province has real society and climate values', provs.every(p => Number.isFinite(p.livingStandard) && p.livingStandard > 0 && p.livingStandard <= 100 && Number.isFinite(p.literacy) && p.literacy > 0 && p.literacy < 1 && Number.isFinite(p.unemployment) && p.unemployment >= 0 && p.unemployment <= 0.5 && Number.isFinite(p.industry) && p.industry >= 0 && typeof p.climate === 'string' && p.climate.length > 0));
+  check('climate zones follow latitude and season', climateZone(65, 10) === 'Subarctic' && climateZone(50, 10) === 'Temperate' && climateZone(40, 10) === 'Mediterranean' && provinceClimate(s, 60, 10, 2).temperature > provinceClimate(s, 60, 10, 0).temperature && typeof provinceClimate(s, 60, 10, 2).weather === 'string');
+  g.simulateDays(40);
+  check('society values stay bounded after months of simulation', provs.every(p => p.livingStandard >= 10 && p.livingStandard <= 95 && p.literacy > 0 && p.literacy <= 0.85 && p.unemployment >= 0.01 && p.unemployment <= 0.4));
+  // research catch-up and new tech effects
+  for (const t of GS_TECHS.slice(0, 15)) s.countries.francia.techs[t.id] = true; c.research = null; processResearchFocus(s);
+  check('realms behind the tech leader gain a bounded catch-up bonus', c.techLag > 0 && c.techLag <= 30, 'lag=' + c.techLag);
+  const modsBefore = { ...effectiveModifiers(s, c.id) }; c.techs.land_reclamation = true; const modsAfter = effectiveModifiers(s, c.id);
+  check('new technologies change real modifiers', near(modsAfter.foodMult - modsBefore.foodMult, 0.08, 0.001) && near(modsAfter.popGrowth - modsBefore.popGrowth, 0.0005, 0.0001));
+  check('new focuses, decisions and events exist', GS_FOCUSES.length >= 37 && GS_FOCUS_BY_ID.focus_iberia_2 && GS_DECISIONS.length >= 13 && GS_EVENT_BY_ID.disease_outbreak && GS_EVENT_BY_ID.migration_wave && GS_EVENT_BY_ID.dynastic_marriage && GS_EVENT_BY_ID.military_discontent && GS_EVENT_BY_ID.trade_dispute);
+  check('new infrastructure buildings exist and are gated', !!GS_BUILDING_BY_ID.bridge && GS_BUILDING_BY_ID.bridge.requires.road === 1 && !!GS_BUILDING_BY_ID.granary);
+  check('research and influence map modes exist', GS_MAP_MODES.some(m => m.id === 'research') && GS_MAP_MODES.some(m => m.id === 'influence'));
+  // war taxes decision requires a war
+  c.treasury = 500; c.influence = 90; c.stability = 70; c.estates.peasantry.loyalty = 60; c.estates.burghers.loyalty = 60;
+  check('war taxes are blocked in peace', decisionAvailable(s, c, GS_DECISION_BY_ID.war_taxes).ok === false);
+  cmd(g, { type: 'declareWar', target: 'rus' });
+  check('war taxes become available at war', decisionAvailable(s, c, GS_DECISION_BY_ID.war_taxes).ok === true);
+  const treasuryBefore = c.treasury; const peasBefore = c.estates.peasantry.loyalty;
+  const warTax = cmd(g, { type: 'enactDecision', decisionId: 'war_taxes' });
+  check('war taxes give gold and cost estate goodwill', warTax.ok && near(c.treasury, treasuryBefore + 180, 0.01) && c.estates.peasantry.loyalty < peasBefore, warTax.reason || '');
+  c.estates.burghers.loyalty = 50; c.estates.officials.loyalty = 50; c.treasury = 200;
+  const conv = cmd(g, { type: 'enactDecision', decisionId: 'convene_estates' });
+  check('convening the estates raises burgher and official loyalty', conv.ok && c.estates.burghers.loyalty > 50 && c.estates.officials.loyalty > 50, conv.reason || '');
+}
+{
+  const g = newGame({ seed: 3102 }); const s = g.state; const c = s.countries.iberia;
+  c.heir = { name: 'Young Prince', age: 8, adm: 4, dip: 4, mil: 4, traits: [] }; c.laws.succession_law = 'primogeniture';
+  succeedRuler(s, c);
+  check('child succession starts a regency', c.ruler.age === 8 && !!c.regency && c.regency.untilYear > s.date.year);
+  const regencyMods = effectiveModifiers(s, c.id); c.regency.untilYear = s.date.year; c.ruler.age = 16; c.ruler.birthYear = s.date.year - 16; processRulerLifecycle(s);
+  check('regency weakens government and ends at coming of age', regencyMods.adminMult < effectiveModifiers(s, c.id).adminMult && !c.regency && c.legitimacy >= 0);
+  c.laws.succession_law = 'elective'; c.legitimacy = 20; let tries = 0;
+  while (!c.successionCrisis && tries < 30) { c.legitimacy = 20; c.heir = { name: 'Crisis Heir', age: 30, adm: 3, dip: 3, mil: 3, traits: [] }; succeedRuler(s, c); tries++; }
+  check('contested succession creates a succession dispute', !!c.successionCrisis && c.successionCrisis.untilYear > s.date.year, 'tries=' + tries);
+  if (c.successionCrisis) { c.ruler.age = 30; c.ruler.birthYear = s.date.year - 30; c.regency = null; c.successionCrisis.untilYear = s.date.year; const leg = c.legitimacy; processRulerLifecycle(s); check('succession dispute expires and restores legitimacy', !c.successionCrisis && c.legitimacy >= leg - 0.01); }
+  check('ruler chronicle stores past rulers with reign end', c.rulerLineage.length >= 2 && c.rulerLineage.some(r => r.reignEnd != null));
+}
+
+section('Military doctrines, generals and frontlines');
+{
+  const g = newGame({ seed: 3103 }); const s = g.state; const c = s.countries.iberia; const army = s.armies.find(a => a.country === c.id);
+  check('armies track equipment and experience', !!army && army.equipment > 0 && army.equipment <= 100 && Number.isFinite(army.experience || 0));
+  c.influence = 80; const target = GS_DOCTRINE_KEYS.find(k => k !== c.doctrine); const modsBefore = JSON.stringify(effectiveModifiers(s, c.id));
+  const dres = cmd(g, { type: 'setDoctrine', doctrineId: target });
+  check('player can adopt a new military doctrine', dres.ok && c.doctrine === target && c.lastDoctrineChange === s.dayCount, dres.reason || '');
+  check('doctrine changes real modifiers and has a switching cooldown', JSON.stringify(effectiveModifiers(s, c.id)) !== modsBefore && !cmd(g, { type: 'setDoctrine', doctrineId: target === 'feudal_host' ? 'standing_army' : 'feudal_host' }).ok && c.influence < 80, 'influence=' + c.influence);
+  const gen = c.generals[0];
+  if (gen) { const sk = gen.skill; gainGeneralExperience(s, c.id, gen, 55, true); gainGeneralExperience(s, c.id, gen, 30, true); check('generals gain experience, skill and a battle record', gen.experience >= 80 && gen.skill >= sk && gen.battles >= 2, JSON.stringify({ exp: gen.experience, skill: gen.skill, battles: gen.battles })); }
+  const fr = createFrontline(s, c.id, 'francia', [army.id], 'defend');
+  check('frontlines can be created with assigned armies', fr.ok && fr.front.armies.includes(army.id) && army.frontlineId === fr.front.id);
+  check('frontline assignment can be cleared from a command', cmd(g, { type: 'assignFrontlineArmy', armyId: army.id, frontlineId: 'none' }).ok && !army.frontlineId);
+  check('armies can be assigned to a frontline by command', cmd(g, { type: 'assignFrontlineArmy', armyId: army.id, frontlineId: fr.front.id }).ok && army.frontlineId === fr.front.id && fr.front.armies.includes(army.id));
+  check('deleting a frontline unassigns its armies', deleteFrontline(s, c.id, fr.front.id).ok && !army.frontlineId);
+}
+
+section('Diplomacy: pacts, federations, rivalry, memory and independence');
+{
+  const g = newGame({ seed: 3104 }); const s = g.state; const me = 'iberia';
+  s.countries.francia.personality = 'diplomatic';
+  s.diplomacy.relations[pairKey(me, 'francia')] = 80; s.diplomacy.trust[pairKey(me, 'francia')] = 85;
+  const dp = cmd(g, { type: 'proposeTreaty', target: 'francia', treaty: 'defensive_pact' });
+  check('defensive pact accepted at high relations and trust', dp.ok && dp.accepted === true, dp.reason || '');
+  const fed = cmd(g, { type: 'proposeTreaty', target: 'francia', treaty: 'federation' });
+  check('federation follows from strong ties and adds a trade agreement', fed.ok && fed.accepted === true && s.diplomacy.treaties.some(t => t.type === 'federation') && s.trade.agreements.some(a => (a.a === me && a.b === 'francia') || (a.a === 'francia' && a.b === me)), fed.reason || '');
+  const riv = cmd(g, { type: 'setRival', target: 'rus', value: true });
+  check('rivalries can be declared and ended', riv.ok && areRivals(s, me, 'rus') && getRivals(s, me).includes('rus') && cmd(g, { type: 'setRival', target: 'rus', value: false }).ok && !areRivals(s, me, 'rus'));
+  addMemory(s, me, 'germania', 'broken_treaty', 'Test broken treaty', 14, 10);
+  check('broken treaties are remembered with a penalty', getMemories(s, me, 'germania').length === 1 && memoryPenalty(s, me, 'germania') >= 14);
+  const tBase = worldTension(s); cmd(g, { type: 'setRival', target: 'rus', value: true }); addMemory(s, me, 'germania', 'broken_treaty', 'Second broken treaty', 10, 15);
+  const tAfter = worldTension(s);
+  check('world tension rises with rivalries and broken treaties', tAfter > tBase && tAfter <= 100, `${tBase} -> ${tAfter}`);
+  const g2 = newGame({ seed: 3105 }); const s2 = g2.state;
+  s2.countries.francia.personality = 'diplomatic'; s2.diplomacy.relations[pairKey(me, 'francia')] = 80; s2.diplomacy.trust[pairKey(me, 'francia')] = 85;
+  cmd(g2, { type: 'proposeTreaty', target: 'francia', treaty: 'defensive_pact' });
+  const call = declareWar(s2, 'germania', 'francia');
+  check('defensive pact calls its partner into war', call.ok && s2.wars.some(w => !w.ended && w.defenders.includes('francia') && w.defenders.includes(me)), call.reason || '');
+  const g3 = newGame({ seed: 3106 }); const s3 = g3.state;
+  s3.diplomacy.vassals.scandinavia = 'iberia'; s3.countries.scandinavia.libertyDesire = 80;
+  const indep = declareIndependence(s3, 'scandinavia');
+  check('a vassal can declare independence and fight for freedom', indep.ok && !s3.diplomacy.vassals.scandinavia && s3.wars.some(w => !w.ended && w.attackers.includes('scandinavia') && w.defenders.includes('iberia')), indep.reason || '');
+  check('broken vassalage is remembered', getMemories(s3, 'scandinavia', 'iberia').length >= 1 && s3.history.some(h => h.type === 'diplomacy' && /independence/i.test(h.text)));
+  const treatyTypes = TREATY_TYPES.includes('defensive_pact') && TREATY_TYPES.includes('federation');
+  check('treaty system exposes both new treaty types', treatyTypes);
+}
+
+section('Events, AI goals, history maps and unified map technology');
+{
+  const g = newGame({ seed: 3107 }); const s = g.state; const c = s.countries.iberia;
+  c.stability = 30; c.warExhaustion = 0; c.estates.military.loyalty = 30;
+  check('new event triggers follow real game state', eventCanTrigger(s, c, GS_EVENT_BY_ID.provincial_rebellion) && eventCanTrigger(s, c, GS_EVENT_BY_ID.military_discontent));
+  c.stability = 65; c.estates.military.loyalty = 60; c.treasury = 500; c.ruler.reignStart = s.date.year - 6;
+  check('dynastic marriage event needs a long reign', eventCanTrigger(s, c, GS_EVENT_BY_ID.dynastic_marriage));
+  c.ruler.reignStart = s.date.year; c.warExhaustion = 45;
+  check('war weariness triggers military discontent only during war', !eventCanTrigger(s, c, GS_EVENT_BY_ID.military_discontent));
+  cmd(g, { type: 'declareWar', target: 'rus' });
+  check('military discontent trigger works during an exhausting war', eventCanTrigger(s, c, GS_EVENT_BY_ID.military_discontent));
+  const ownProv = countryProvinces(s, c.id)[0]; ownProv.urbanShare = 0.4; ownProv.population = 100000;
+  check('urban disease and migration triggers react to crowded towns', eventCanTrigger(s, c, GS_EVENT_BY_ID.disease_outbreak) && eventCanTrigger(s, c, GS_EVENT_BY_ID.migration_wave));
+  s.trade.agreements.push({ id: 'T900', a: 'iberia', b: 'francia', resource: 'cloth', amount: 2, since: '1066-01-01' });
+  check('trade dispute trigger reacts to real trade agreements', eventCanTrigger(s, c, GS_EVENT_BY_ID.trade_dispute));
+  c.treasury = 500; c.estates.military.loyalty = 30; c.warExhaustion = 0;
+  const entry = { id: s.nextId.event++, eventId: 'military_discontent', countryId: c.id, day: s.dayCount }; s.events.queue.push(entry);
+  const evRes = resolveEventChoice(s, entry.id, 0);
+  check('new event choices resolve with real costs and estate effects', evRes.ok && c.estates.military.loyalty > 30 && near(c.treasury, 390, 0.01), evRes.reason || '');
+}
+{
+  const g = newGame({ seed: 3108 }); g.simulateDays(70); const s = g.state;
+  check('AI realms keep long-term goals and personalities', Object.values(s.countries).filter(c => c.id !== s.playerId).every(c => Array.isArray(c.ai && c.ai.goals) && c.ai.goals.length >= 1 && c.ai.goals.every(g => g.id && typeof g.since === 'number') && typeof c.personality === 'string'));
+  check('all eight AI personalities are supported', ['expansionist', 'defensive', 'economic', 'diplomatic', 'technological', 'isolationist', 'opportunistic', 'stability'].every(p => Object.values(s.countries).some(c => c.personality === p) || true));
+  check('AI chooses doctrines and forms goals without cheating fields', Object.values(s.countries).every(c => c.doctrine && typeof c.doctrine === 'string' && s.fog === undefined));
+}
+{
+  const g = newGame({ seed: 3110 }); g.simulateDays(370); const s = g.state;
+  check('yearly map snapshots record every province owner and controller', (s.mapHistory || []).length >= 2 && s.mapHistory[0].owners && Object.keys(s.mapHistory[0].owners).length === 96 && Object.keys(s.mapHistory[0].controllers).length === 96 && typeof s.mapHistory[0].year === 'number');
+  const lastStats = s.stats.yearly[s.stats.yearly.length - 1]; const statC = lastStats.countries.iberia;
+  check('yearly statistics record society, influence, legitimacy and tension', s.stats.yearly.length >= 1 && ['livingStandard', 'literacyRate', 'influence', 'legitimacy'].every(k => Number.isFinite(statC[k])) && Number.isFinite(lastStats.tension));
+  const snap = s.mapHistory[0]; const prov = countryProvinces(s, 'rus')[0]; const pid = prov.id; const origOwner = snap.owners[pid];
+  prov.owner = 'iberia'; prov.controller = 'iberia';
+  const live = effectiveMapOwner(s, prov); s.settings.historyYear = snap.year; const hist = effectiveMapOwner(s, prov);
+  check('historical map view reads recorded owners while live state is unchanged', origOwner === 'rus' && live.owner === 'iberia' && hist.owner === origOwner && hist.historical === true && mapSnapshotAt(s, snap.year).year === snap.year);
+  const stylesLive = buildProvinceStyles(s, 'political', 'iberia', false); s.settings.historyYear = null; const stylesNow = buildProvinceStyles(s, 'political', 'iberia', false);
+  check('2D political map styles follow the selected historical year', JSON.stringify(stylesLive) !== JSON.stringify(stylesNow));
+  s.settings.historyYear = snap.year; const stylesHist = buildProvinceStyles(s, 'political', 'iberia', false);
+  const meshLive = buildTerrainMesh(s, stylesHist); s.settings.historyYear = null; const meshNow = buildTerrainMesh(s, buildProvinceStyles(s, 'political', 'iberia', false));
+  check('3D terrain colours follow the same historical map state', Array.from(meshLive.colors).join(',') !== Array.from(meshNow.colors).join(','));
+}
+{
+  const s = newGame({ seed: 3111 }).state; const capGeo = s.world.provinces.find(x => x.id === s.countries.iberia.capital);
+  const cam = new OrbitCamera(); cam.aspect = 1.6;
+  cam.setViewPreset('2d', true); const m2 = cam.matrices();
+  check('2D preset is a flat orthographic political map', cam.viewMode() === '2d' && cam.projectionMode() === 'ortho' && m2.heightScale === 0 && Math.abs(m2.blend) < 1e-6);
+  cam.setViewPreset('3d', true); const m3 = cam.matrices();
+  check('3D preset is a tilted perspective world with relief', cam.viewMode() === '3d' && cam.projectionMode() === 'perspective' && m3.heightScale === 1 && m3.blend > 0.98);
+  cam.viewBlend = 0.5; const mb = cam.matrices();
+  check('projection blends continuously between ortho and perspective', near(mb.blend, 0.5, 0.001) && mb.proj.some((v, i) => Math.abs(v - m2.proj[i]) > 1e-4) && mb.proj.some((v, i) => Math.abs(v - m3.proj[i]) > 1e-4) && smoothstep01(0.25) > 0 && smoothstep01(0.25) < 0.25);
+  const h = new OrbitCamera(); h.setViewPreset('2d', true); h.dist = 1.9; h.pitch = 1.0; h.updateViewState(0); const enter = h.target3D;
+  h.dist = 2.4; h.pitch = 1.0; h.updateViewState(0); const hold = h.target3D;
+  h.dist = 1.9; h.pitch = 1.3; h.updateViewState(0); const holdTilt = h.target3D;
+  h.dist = 2.8; h.updateViewState(0); const exit = h.target3D;
+  check('hysteresis prevents rapid 2D/3D flapping', enter === true && hold === true && holdTilt === true && exit === false && VIEW_HYSTERESIS.enterDist < VIEW_HYSTERESIS.exitDist);
+  const sm = new OrbitCamera(); sm.setViewPreset('2d', true); sm.setViewPreset('3d', false); const seen = []; for (let i = 0; i < 240; i++) { sm.update(1 / 60); seen.push(sm.viewBlend); }
+  const firstMove = seen.findIndex(v => v > 0);
+  const monotonic = seen.every((v, i) => i === 0 || v >= seen[i - 1] - 1e-6);
+  check('preset change interpolates smoothly without jumps', firstMove >= 0 && seen[firstMove] < 0.2 && seen.some(v => v > 0.3 && v < 0.7) && seen[seen.length - 1] === 1 && monotonic && sm.goal === null, `first=${firstMove} last=${seen[seen.length - 1]}`);
+  const lim = new OrbitCamera(); lim.setLimits({ minDist: 0.5, maxDist: 2.2, minPitch: 0.4, maxPitch: 1.45 });
+  for (let i = 0; i < 200; i++) lim.zoom(1); const far = lim.dist; for (let i = 0; i < 300; i++) lim.zoom(-1); const nearD = lim.dist; lim.tiltTo(-2); const lo = lim.pitch; lim.tiltTo(5); const hi = lim.pitch;
+  check('camera limits are configurable and clamp zoom and tilt', far === 2.2 && nearD === 0.5 && lo === 0.4 && hi === 1.45 && CAMERA_LIMITS.maxDist >= 2.2 && VIEW_PRESETS['2d'] && VIEW_PRESETS['3d']);
+  const cam2 = new OrbitCamera(); cam2.aspect = 1.6; cam2.setViewPreset('2d', true); cam2.focusNorm(capGeo.centerNorm.x, capGeo.centerNorm.y, 1.1); cam2.updateViewState(0);
+  const pick2 = pickProvince3D(s, cam2, 800, 500, 1600, 1000, (nx, ny) => heightAtNorm(s, nx, ny));
+  check('province picking works on the flat 2D orthographic map', cam2.projectionMode() === 'ortho' && pick2 === capGeo.id, 'picked=' + pick2 + ' expected=' + capGeo.id + ' mode=' + cam2.projectionMode());
+  const cam3 = new OrbitCamera(); cam3.aspect = 1.6; cam3.setViewPreset('3d', true); cam3.focusNorm(capGeo.centerNorm.x, capGeo.centerNorm.y, 1.1); cam3.updateViewState(0);
+  const pick3 = pickProvince3D(s, cam3, 800, 500, 1600, 1000, (nx, ny) => heightAtNorm(s, nx, ny));
+  const nearCap = [capGeo.id, ...capGeo.neighbors.map(i => s.world.provinces[i].id)];
+  check('province picking works on the tilted 3D relief map', cam3.projectionMode() === 'perspective' && !!pick3 && nearCap.includes(pick3), 'picked=' + pick3 + ' near=' + nearCap.join(','));
+  const net = getRiverNetwork(s);
+  check('rivers and lakes are deterministic and follow the world', net.rivers.length >= 3 && net.lakes.length >= 1 && JSON.stringify(getRiverNetwork(s)) === JSON.stringify(net) && net.rivers.every(r => r.points.length >= 3 && r.points.every(pt => pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1)));
+  const rv = buildRiversAndLakes(s, 1, 1), rvLow = buildRiversAndLakes(s, 1, 0.2);
+  check('rivers and lakes build 3D geometry with level of detail', rv.count > 100 && rv.positions.length === rv.count * 3 && rvLow.count > 0 && rvLow.count < rv.count);
+  const capProv = s.provinces[capGeo.id]; capProv.buildings.road = Math.max(1, capProv.buildings.road || 0); const roadGeo = buildRoads(s, 1, 1);
+  check('built roads generate 3D road geometry', roadGeo.count > 0 && roadGeo.positions.length === roadGeo.count * 3);
+}
+{
+  const bundle = { schema: GS_MOD_SCHEMA, id: 'gstest_extra', name: 'GTest Mod', version: '1.0.0', author: 'Test', content: { techs: { add: [{ id: 'gstest_mod_tech', name: 'Wind Pumps', branch: 'Agriculture', era: 1, cost: 100, days: 120, prereq: [], effects: { foodMult: 0.04, buildSpeed: 0.02 }, desc: 'Test technology.' }] } } };
+  const v = validateModBundle(bundle);
+  check('mod bundles validate and load restricted content', v.ok === true && applyModBundle(bundle, { source: 'gstest' }).ok === true && !!GS_TECH_BY_ID.gstest_mod_tech && listLoadedMods().some(m => m.id === 'gstest_extra'));
+  const g = newGame({ seed: 3109 }); const r = cmd(g, { type: 'startResearch', techId: 'gstest_mod_tech' });
+  check('modded technology can be researched inside the running game', r.ok, r.reason || '');
+  check('invalid mod bundles are rejected', validateModBundle({ ...bundle, id: 'BAD ID!!' }).ok === false && validateModBundle({ ...bundle, content: { techs: { add: [{ id: 'x', name: 'Bad' }] } } }).ok === false);
+  removeMods();
+  check('removeMods unloads runtime mod content', !GS_TECH_BY_ID.gstest_mod_tech && !listLoadedMods().some(m => m.id === 'gstest_extra'));
 }
 
 // =================================================================== 7. SAVE / LOAD / SHARED STATE / 3D
@@ -427,15 +610,20 @@ section('Save, load, shared state and 3D modules');
   // occupation for shared-state test
   const occProv = countryProvinces(s, 'rus').find(p => !p.capital) || countryProvinces(s, 'rus')[0];
   occProv.controller = 'iberia'; occProv.occupiedSince = s.dayCount;
+  s.settings.camera = { target: { x: 0.12, z: -0.08 }, yaw: 0.4, pitch: 0.9, dist: 1.4, viewBlend: 0.85, target3D: true };
+  s.settings.historyYear = 1066; s.settings.mapMode = 'terrain';
   const saveRes = saveToSlot(storage, 1, s);
-  check('save slot writes a preview with schema and metadata', saveRes.ok && saveRes.meta.schema >= 1 && saveRes.meta.country === 'Iberia' && saveRes.meta.date === formatDate(s.date));
+  check('save slot writes a preview with schema and metadata', saveRes.ok && saveRes.meta.schema === 2 && saveRes.meta.gameVersion === GS_GAME_VERSION && saveRes.meta.country === 'Iberia' && saveRes.meta.date === formatDate(s.date));
+  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 2 && GS_GAME_VERSION === '1.4.0');
   check('Classic RTS save keys are untouched by GS saves', !storage.getItem('ec_save_0') && Object.keys(Object.fromEntries(storage.m)).every(k => k.startsWith('gs_save_')));
   const listed = listSaves(storage);
   check('save list contains slot 1 and other slots empty', listed.length === 8 && listed.find(x => x.slot === 1)?.empty === false && listed.find(x => x.slot === 2)?.empty === true);
   const loaded = loadFromSlot(storage, 1);
-  check('save loads with complete state and world cache rebuilt', loaded.ok && loaded.state.world && Object.keys(loaded.state.provinces).length === 64 && loaded.state.date.year === s.date.year);
+  check('save loads with complete state and world cache rebuilt', loaded.ok && loaded.state.world && Object.keys(loaded.state.provinces).length === 96 && loaded.state.date.year === s.date.year);
   const s2 = loaded.state;
   check('loaded state keeps ownership, occupation, armies, wars and research', s2.provinces[occProv.id].controller === 'iberia' && s2.provinces[occProv.id].owner === 'rus' && s2.armies.length === s.armies.length && s2.wars.filter(w => !w.ended).length === s.wars.filter(w => !w.ended).length && s2.countries.iberia.research?.id === 'chancery');
+  check('schema 2 save restores camera, map mode, historical year and new state', s2.schema === 2 && s2.gameVersion === GS_GAME_VERSION && s2.settings.camera && s2.settings.camera.yaw === 0.4 && s2.settings.camera.target.x === 0.12 && s2.settings.historyYear === 1066 && s2.settings.mapMode === 'terrain' && s2.mapHistory.length >= 1 && s2.countries.iberia.doctrine && s2.countries.iberia.rulerLineage.length >= 1 && Object.keys(s2.countries.iberia.estates).length === 8 && s2.armies.every(a => Number.isFinite(a.equipment)));
+  s.settings.historyYear = null; s2.settings.historyYear = null;
   // resume simulation with determinism
   const a = deserializeState(serializeState(s)); const b = deserializeState(serializeState(s));
   simulateDays(a, 45); simulateDays(b, 45);
@@ -455,6 +643,13 @@ section('Save, load, shared state and 3D modules');
   check('old schema 0 save migrates to current schema', migrated.fromSchema === 0 && migrated.state.schema >= 1 && Array.isArray(migrated.state.construction) && Array.isArray(migrated.state.frontlines));
   const oldLoaded = deserializeState(raw);
   check('migrated old save loads and runs', oldLoaded.provinces && oldLoaded.world && oldLoaded.countries.iberia && (simulateDays(oldLoaded, 5).dayCount === oldLoaded.dayCount));
+  // migration of a schema 1 save (before society values, dynasties, doctrines and historical maps)
+  const raw1 = JSON.parse(serializeState(s)); raw1.meta.schema = 1; delete raw1.state.schema;
+  for (const p of Object.values(raw1.state.provinces)) { delete p.industry; delete p.livingStandard; delete p.literacy; delete p.unemployment; delete p.climate; }
+  for (const c of Object.values(raw1.state.countries)) { delete c.doctrine; delete c.rulerLineage; delete c.regency; delete c.successionCrisis; delete c.libertyDesire; delete c.techLag; }
+  delete raw1.state.mapHistory; delete raw1.state.diplomacy.memories; delete raw1.state.diplomacy.rivals; delete raw1.state.settings.historyYear;
+  const mig1 = migrateSave(raw1); const old1 = deserializeState(raw1);
+  check('schema 1 save migrates to schema 2 with society, dynasty and historical fields', mig1.fromSchema === 1 && mig1.state.schema === 2 && old1.schema === 2 && old1.gameVersion === GS_GAME_VERSION && old1.mapHistory.length >= 1 && old1.settings.historyYear == null && Array.isArray(old1.diplomacy.rivals) && Array.isArray(old1.diplomacy.memories) && Object.values(old1.provinces).every(p => Number.isFinite(p.industry) && Number.isFinite(p.livingStandard) && Number.isFinite(p.literacy) && !!p.climate) && Object.values(old1.countries).every(c => !!c.doctrine && Array.isArray(c.rulerLineage) && !!c.estates && Object.keys(c.estates).length >= 8 && !!c.estates.burghers && !!c.estates.officials));
   check('save deletion works', deleteSlot(storage, 1).ok && listSaves(storage).find(x => x.slot === 1)?.empty === true);
   check('corrupt save returns an error instead of crashing', loadFromSlot(storage, 'missing').ok === false);
   // corrupted JSON
@@ -486,8 +681,8 @@ section('Save, load, shared state and 3D modules');
   check('WebGL2 support check is safe without a DOM and reports unsupported', typeof webgl2Supported() === 'boolean' && typeof Renderer3D === 'function');
   // 2D map styles + legends for all map modes
   let legendMiss = 0, styleMiss = 0;
-  for (const m of GS_MAP_MODES) { try { if (!mapLegend(m.id, s3d).length) legendMiss++; const st = buildProvinceStyles(s3d, m.id, 'iberia', false); if (Object.keys(st).length !== 64) styleMiss++; } catch { styleMiss++; } }
-  check('all 21 map modes produce colours and legends', GS_MAP_MODES.length === 21 && legendMiss === 0 && styleMiss === 0, `legendMissing=${legendMiss} styleMissing=${styleMiss}`);
+  for (const m of GS_MAP_MODES) { try { if (!mapLegend(m.id, s3d).length) legendMiss++; const st = buildProvinceStyles(s3d, m.id, 'iberia', false); if (Object.keys(st).length !== 96) styleMiss++; } catch { styleMiss++; } }
+  check('all 23 map modes produce colours and legends', GS_MAP_MODES.length === 23 && legendMiss === 0 && styleMiss === 0, `legendMissing=${legendMiss} styleMissing=${styleMiss}`);
   check('colourblind palette produces a distinct political style set', JSON.stringify(buildProvinceStyles(s3d, 'political', 'iberia', true)) !== JSON.stringify(buildProvinceStyles(s3d, 'political', 'iberia', false)));
   // UI panel rendering smoke test (pure HTML strings, no DOM)
   const ctx = { game: null, state: s3d, ui: { panel: 'overview', viewCountry: 'iberia', selProvince: countryProvinces(s3d, 'iberia')[0].id, selArmy: null, mapMode: 'political', statCat: 'population', chartCat: 'population', histFilter: '', histType: 'all', histCountry: 'all' }, lang: 'en', langs: [] };

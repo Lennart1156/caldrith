@@ -2,7 +2,7 @@
 import { GS_COUNTRIES, GS_COUNTRY_BY_ID, GS_PROVINCE_SEEDS, GS_PROVINCE_BY_ID, GS_NAMES } from './data_countries.js';
 import {
   GS_TECH_BY_ID, GS_GOVERNMENTS, GS_ESTATES, GS_ESTATE_KEYS, GS_LAWS, GS_LAW_BY_ID, GS_TRAITS, GS_ADVISOR_ROLES,
-  GS_ADVISOR_TRAITS, GS_FOCUSES, GS_EVENTS,
+  GS_ADVISOR_TRAITS, GS_FOCUSES, GS_EVENTS, GS_DOCTRINES,
 } from './data_politics.js';
 import {
   GS_RESOURCES, GS_RESOURCE_IDS, GS_BUILDINGS, GS_BUILDING_BY_ID, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_GENERAL_TRAITS,
@@ -10,8 +10,8 @@ import {
 } from './data_world.js';
 import { getWorld, GRID_W, GRID_H, lonToGrid } from './worldmap.js';
 
-export const GS_SCHEMA = 1;
-export const GS_GAME_VERSION = '1.3.0';
+export const GS_SCHEMA = 2;
+export const GS_GAME_VERSION = '1.4.0';
 export const FACTIONS = GS_ESTATE_KEYS;
 export const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'];
 
@@ -46,6 +46,21 @@ export function seasonOf(date) {
   return 'Autumn';
 }
 export function seasonIndex(date) { return SEASONS.indexOf(seasonOf(date)); }
+// Climate zones and seasonal temperatures derive from latitude and the existing deterministic weather.
+export function climateZone(lat = 50, lon = 10) {
+  const la = Number(lat) || 50, lo = Number(lon) || 10;
+  if (la >= 63) return 'Subarctic';
+  if (la >= 56 || (lo > 30 && la >= 53)) return 'Cool Temperate';
+  if (la >= 45) return lo > 24 ? 'Continental' : 'Temperate';
+  return 'Mediterranean';
+}
+export function provinceClimate(state, lat = 50, lon = 10, season = seasonIndex(state.date)) {
+  const zone = climateZone(lat, lon);
+  const base = [1, 11, 22, 13][season] + ({ Subarctic: -10, 'Cool Temperate': -3, Temperate: 1, Continental: -2, Mediterranean: 6 }[zone] ?? 0);
+  const weather = provinceWeather(state, lat, lon, season);
+  const adjust = { Snow: -4, Cold: -2, Rain: -2, Fog: -1, Heat: 4, Drought: 5, Storms: -2, Clear: 0 }[weather] ?? 0;
+  return { zone, weather, temperature: Math.round(base + adjust) };
+}
 export function eraOf(year) {
   if (year < 1000) return 'Age of Old Empires';
   if (year < 1080) return 'Age of Fractured Crowns';
@@ -95,7 +110,7 @@ export function hasTreaty(state, type, a, b) { return !!getTreaty(state, type, a
 export function haveMilitaryAccess(state, a, b) {
   if (a === b || areAtWar(state, a, b)) return a === b;
   if (hasTreaty(state, 'military_access', a, b)) return true;
-  const ally = state.diplomacy.treaties.some(t => t.type === 'alliance' && ((t.a === a && t.b === b) || (t.a === b && t.b === a)));
+  const ally = state.diplomacy.treaties.some(t => (t.type === 'alliance' || t.type === 'federation') && ((t.a === a && t.b === b) || (t.a === b && t.b === a)));
   return ally;
 }
 export function getEstate(country, k) { return country.estates[k] || { influence: 0, loyalty: 50, wealth: 0 }; }
@@ -144,6 +159,7 @@ export function effectiveModifiers(state, cid) {
   if (c.traitDefs) for (const td of c.traitDefs) add(td.mods);
   else if (traitDef) add(traitDef.mods);
   const gov = GS_GOVERNMENTS[c.government]; if (gov) add(gov.mods);
+  const doctrine = GS_DOCTRINES[c.doctrine]; if (doctrine) add(doctrine.effects);
   const law = currentLawEffects(c);
   add(law);
   const traitMap = { admin: 'adminMult', tax: 'taxMult', trade: 'tradeMult', diplo: 'diploMult', army: 'armyAtk', build: 'buildSpeed', research: 'researchMult', supply: 'supplyMult' };
@@ -185,7 +201,14 @@ export function effectiveModifiers(state, cid) {
     m.diploMult += ((c.ruler.dip || 4) - 4) * 0.02;
     m.armyAtk += ((c.ruler.mil || 4) - 4) * 0.018;
     m.legitimacy += ((c.ruler.adm || 4) - 4) * 0.3;
+    const align = c.ruler.alignment;
+    if (align === 'Militarist') { m.armyAtk += 0.04; m.armyDef += 0.02; }
+    else if (align === 'Diplomat') { m.diploMult += 0.08; m.prestigePerTurn += 0.05; }
+    else if (align === 'Reformer') { m.researchMult += 0.05; m.adminMult += 0.04; }
+    else if (align === 'Traditionalist') { m.stability += 1; m.legitimacyPerTurn += 0.03; }
+    else if (align === 'Trader') { m.tradeMult += 0.06; m.taxMult += 0.02; }
   }
+  if (c.regency) { m.adminMult -= 0.04; m.legitimacyPerTurn -= 0.02; }
   return m;
 }
 
@@ -203,8 +226,9 @@ export function provinceOutput(state, p) {
   const ter = GS_TERRAINS[def.terrain] || GS_TERRAINS.plains;
   const season = seasonIndex(state.date);
   const seasonFood = [0.72, 1.0, 1.12, 1.18][season];
-  const weather = provinceWeather(state, def.lat || 50, def.lon || 10, season);
-  const weatherFood = weather === 'Drought' ? 0.82 : weather === 'Storms' ? 0.9 : weather === 'Cold' || weather === 'Snow' ? 0.86 : 1;
+  const climate = provinceClimate(state, def.lat || 50, def.lon || 10, season);
+  const weather = climate.weather;
+  const weatherFood = weatherFoodMult(weather);
   const dev = 1 + (p.development - 1) * 0.12;
   const stab = 0.55 + (p.stability / 100) * 0.45;
   const b = p.buildings || {};
@@ -216,8 +240,8 @@ export function provinceOutput(state, p) {
   const stone = ((b.mine || 0) * 1.1 + (def.resource === 'stone' ? 2.2 : 0.35)) * prodMult;
   const iron = ((b.mine || 0) * 0.8 + (def.resource === 'iron' ? 1.9 : 0.2)) * prodMult;
   const horses = (def.resource === 'horses' ? 1.8 : 0.35) * (0.8 + p.development * 0.06) * prodMult;
-  const tools = ((b.workshop || 0) * 1.0 + (def.resource === 'tools' ? 1.5 : 0.15) + p.economy * 0.08) * prodMult;
-  const cloth = ((b.workshop || 0) * 0.8 + (def.resource === 'cloth' ? 1.6 : 0.15) + p.economy * 0.06) * prodMult;
+  const tools = ((b.workshop || 0) * 1.0 + (def.resource === 'tools' ? 1.5 : 0.15) + p.economy * 0.08 + (p.industry || 0) * 0.16) * prodMult;
+  const cloth = ((b.workshop || 0) * 0.8 + (def.resource === 'cloth' ? 1.6 : 0.15) + p.economy * 0.06 + (p.industry || 0) * 0.14) * prodMult;
   const salt = ((def.resource === 'salt' ? 1.6 : 0.05) + (b.port || 0) * 0.25) * prodMult;
   const luxury = ((def.resource === 'luxury' ? 1.2 : 0.04) + (b.market || 0) * 0.15 + p.development * 0.05) * prodMult;
   // Multipliers are capped so long campaigns cannot compound without limit.
@@ -231,7 +255,7 @@ export function provinceOutput(state, p) {
   const tax = economy * 0.94 * taxBonus * taxRateBonus * adminBonus * localTax;
   const trade = economy * 0.18 * (1 + Math.min(0.45, (mods.tradeMult || 0) * 0.4)) * localTrade;
   const supplyCap = 8 + (p.infrastructure - 1) * 1.1 + (b.warehouse || 0) * 3 + (b.road || 0) * 1.2 + (b.port || 0) * 1.5;
-  return { food, timber, stone, iron, horses, tools, cloth, salt, luxury, economy, tax, trade, supplyCap, seasonFood, weather };
+  return { food, timber, stone, iron, horses, tools, cloth, salt, luxury, economy, tax, trade, supplyCap, seasonFood, weather, climate };
 }
 export function provinceWeather(state, lat, lon, season) {
   const r = hashStr(`${state.seed}|${state.date.year}|${season}|${Math.round(lat)}|${Math.round(lon)}`, 7) % 100;
@@ -274,6 +298,43 @@ export function generateAdmiral(state, cid) {
   return { id: 'adm_' + cid + '_' + Math.floor(nextRandom(state) * 1e6), name: makeRulerName(state, cid, false) + ' the Seafarer', rank: pick(state, ['Captain', 'Admiral']), skill: 1 + Math.floor(nextRandom(state) * 5), traits: [pick(state, GS_ADMIRAL_TRAITS)], loyalty: 45 + randInt(state, 0, 45), assignedFleet: null };
 }
 
+export const RULER_ALIGNMENTS = ['Militarist', 'Diplomat', 'Reformer', 'Traditionalist', 'Trader'];
+export function rulerAlignment(ruler = {}, country = {}) {
+  const traits = (ruler.traits || []).join(' ').toLowerCase();
+  const scores = {
+    Militarist: (ruler.mil || 4) * 2 + (/bold|brave|ruthless|aggressive/.test(traits) ? 4 : 0) + (country.personality === 'expansionist' ? 2 : 0),
+    Diplomat: (ruler.dip || 4) * 2 + (/diplomatic|shrewd|patient/.test(traits) ? 4 : 0) + (country.personality === 'diplomatic' ? 2 : 0),
+    Reformer: (ruler.adm || 4) * 2 + (/curious|determined/.test(traits) ? 3 : 0) + (['technological', 'economic', 'industrial'].includes(country.personality) ? 2 : 0),
+    Traditionalist: (/pious|stubborn|loyal|steady/.test(traits) ? 5 : 0) + (country.government === 'theocracy' ? 3 : 0) + (country.personality === 'traditionalist' ? 2 : 0),
+    Trader: (ruler.dip || 4) + (ruler.adm || 4) + (['naval', 'economic'].includes(country.personality) ? 3 : 0) + (/fair|shrewd/.test(traits) ? 2 : 0),
+  };
+  return Object.entries(scores).sort((a, b) => b[1] - a[1])[0][0];
+}
+export function defaultDoctrineFor(country = {}) {
+  return {
+    expansionist: 'cavalry_shock', opportunistic: 'cavalry_shock', defensive: 'defensive_war', traditionalist: 'defensive_war',
+    isolationist: 'defensive_war', stability: 'defensive_war', naval: 'standing_army', economic: 'standing_army', industrial: 'standing_army',
+    technological: 'standing_army', ambitious: 'standing_army', diplomatic: 'feudal_host', balanced: 'feudal_host',
+  }[country.personality] || 'feudal_host';
+}
+export function lineageEntry(ruler, endYear = null) {
+  return { name: ruler.name, dynasty: ruler.dynasty, age: ruler.age, adm: ruler.adm, dip: ruler.dip, mil: ruler.mil, alignment: ruler.alignment || rulerAlignment(ruler), traits: (ruler.traits || []).slice(), birthYear: ruler.birthYear, reignStart: ruler.reignStart, reignEnd: endYear, ageAtDeath: endYear == null ? null : ruler.age };
+}
+export function mapSnapshotAt(state, year) {
+  const list = state.mapHistory || [];
+  if (!list.length) return null;
+  let best = null;
+  for (const snap of list) { if (snap.year <= year && (!best || snap.year > best.year)) best = snap; }
+  return best || list[0];
+}
+export function effectiveMapOwner(state, p) {
+  const year = state.settings && state.settings.historyYear;
+  if (year == null) return { owner: p.owner, controller: p.controller, historical: false };
+  const snap = mapSnapshotAt(state, year);
+  if (!snap) return { owner: p.owner, controller: p.controller, historical: false };
+  return { owner: snap.owners[p.id] || p.owner, controller: snap.controllers[p.id] || snap.owners[p.id] || p.controller, historical: true, year: snap.year };
+}
+
 // ------------------------------------------------------------------ state creation
 export function createState(opts = {}) {
   const scenario = GS_SCENARIO_BY_ID[opts.scenarioId || 'fractured_kingdoms'] || GS_SCENARIOS[0];
@@ -284,11 +345,11 @@ export function createState(opts = {}) {
     seed, rng: (hashStr(String(seed) + scenario.id, 17) >>> 0) || 1,
     date: parseDate(scenario.startDate), startDate: parseDate(scenario.startDate), endDate: parseDate(scenario.endDate), dayCount: 0,
     speed: 1, paused: false, playerId: opts.playerId === undefined ? 'iberia' : opts.playerId, observer: opts.playerId === null || opts.playerId === -1,
-    countries: {}, provinces: {}, diplomacy: { relations: {}, trust: {}, treaties: [], wars: [], vassals: {}, offers: [], marriages: [] }, wars: [],
+    countries: {}, provinces: {}, diplomacy: { relations: {}, trust: {}, treaties: [], wars: [], vassals: {}, offers: [], marriages: [], rivals: [], memories: [] }, wars: [],
     armies: [], fleets: [], battles: [], battleReports: [], victory: { achieved: false, winner: null, condition: null, continued: false },
     trade: { prices: {}, agreements: [] }, events: { queue: [], cooldowns: {} }, history: [], notifications: [],
-    stats: { yearly: [] }, nextId: { army: 1, fleet: 1, war: 1, battle: 1, treaty: 1, trade: 1, history: 1, notification: 1, event: 1, front: 1 },
-    settings: { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false },
+    stats: { yearly: [] }, mapHistory: [], nextId: { army: 1, fleet: 1, war: 1, battle: 1, treaty: 1, trade: 1, history: 1, notification: 1, event: 1, front: 1 },
+    settings: { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false, historyYear: null },
   };
   if (opts.playerId === undefined) { state.playerId = opts.playerId === undefined ? 'iberia' : opts.playerId; state.observer = false; }
   if (opts.observer) { state.playerId = null; state.observer = true; }
@@ -302,8 +363,9 @@ export function createState(opts = {}) {
       id: def.id, name: def.name, short: def.short, color: def.color, color2: def.color2, capital: def.capital,
       government: def.government, culture: def.culture, religion: def.religion, personality: def.personality,
       traits: def.traits.slice(), traitDefs: traitMods,
-      ruler: { ...def.ruler, birthYear: startYear - def.ruler.age, deathYear: null, reignStart: startYear, history: [] },
+      ruler: { ...def.ruler, birthYear: startYear - def.ruler.age, deathYear: null, reignStart: startYear, history: [], alignment: rulerAlignment(def.ruler, def) },
       heir: { ...def.heir, birthYear: startYear - def.heir.age, traits: def.heir.traits.slice() },
+      rulerLineage: [], regency: null, doctrine: defaultDoctrineFor(def), lastDoctrineChange: -999, libertyDesire: 0, techLag: 0,
       dynasty: def.ruler.dynasty, family: [], history: [],
       treasury: scenario.playerTreasury || 260,
       resources: { food: 360, timber: 240, stone: 140, iron: 60, horses: 45, tools: 26, cloth: 28, salt: 18, luxury: 12 },
@@ -313,12 +375,13 @@ export function createState(opts = {}) {
       taxRate: 0.5, laws: {}, policies: { culture: 'cultural_autonomy', religion: 'established_faith' },
       techs: {}, research: null, focus: null, focusDone: [], modifiers: [], decisions: {}, estates: {},
       court: { active: {}, candidates: {}, history: [] }, generals: [], admirals: [],
-      ai: { personality: def.personality, lastThink: -999, lastWarT: -999, aim: null },
+      ai: { personality: def.personality, lastThink: -999, lastWarT: -999, aim: null, goals: [], lastGoalDay: -999 },
       economy: { income: {}, expense: {}, lastMonth: null, history: [] },
       tradeIncome: 0, taxIncome: 0, warExhaustion: 0, scenarioMods: scenario.bonus || {}, objectives: [], construction: [], intel: { network: 20, counter: 20 }, achievements: [],
       score: 0,
     };
     c.ruler.age = Math.max(18, c.ruler.age || 30);
+    c.rulerLineage.push(lineageEntry(c.ruler));
     for (const cat of GS_LAWS) c.laws[cat.id] = cat.options[0].id;
     c.laws.taxation = 'standard_tax';
     c.laws.military_obligations = def.government === 'feudal_monarchy' ? 'feudal_levy' : 'militia_service';
@@ -381,6 +444,9 @@ export function createState(opts = {}) {
       infrastructure: 0.8 + hf * 0.5 + (def.capital ? 0.35 : 0), development: (def.capital ? 4 : 2) + (hf2 > 0.6 ? 1 : 0),
       fortification: (buildings.fort || 0) * 2 + (hf > 0.72 ? 1 : 0), tax: 1, stability: 56 + Math.round(hf2 * 20),
       supplyCapacity: 0, strategicValue: 2 + (def.capital ? 8 : 0) + (def.terrain === 'coast' ? 2 : 0) + (['iron', 'luxury', 'horses', 'salt'].includes(def.resource) ? 2 : 0),
+      industry: 0.6 + hf2 * 0.7 + (def.capital ? 0.4 : 0) + (def.terrain === 'coast' ? 0.12 : 0),
+      livingStandard: 42 + Math.round(hf * 18) + (def.capital ? 5 : 0), unemployment: 0.05 + hf2 * 0.05,
+      literacy: 0.1 + hf * 0.12 + (def.capital ? 0.06 : 0), climate: climateZone(def.lat, def.lon),
       buildings, port: !!(buildings.port > 0 && geo && geo.coastal), devastation: 0, occupiedSince: null, controlSince: null,
       buildingsQueue: [], events: [],
     };
@@ -445,7 +511,7 @@ export function createArmy(state, cid, provinceId, templateId, scale = 1, genera
   const army = {
     id, name: name || `${total} Regiments`, country: cid, province: provinceId, template: tpl.id, units, strength: total, maxStrength: total,
     org: 82, morale: 78, experience: 0, readiness: 82, supply: 85, general: general ? general.id : null, order: null, moveProgress: 0, movePath: [], stance: 'balanced',
-    supplyNeed: total * 0.8, created: dateKey(state.date), battleId: null,
+    supplyNeed: total * 0.8, created: dateKey(state.date), battleId: null, equipment: 76,
   };
   state.armies.push(army);
   return army;
@@ -476,13 +542,27 @@ export function recordYearlyStats(state, initial = false) {
       techs: Object.keys(c.techs).length, prestige: Math.round(c.prestige), stability: Math.round(c.stability), trade: Math.round(c.tradeIncome || 0),
       infrastructure: Math.round(provs.reduce((n, p) => n + p.infrastructure, 0) / Math.max(1, provs.length) * 10) / 10,
       literacy: Math.round(provs.reduce((n, p) => n + (p.buildings.school || 0) + (p.buildings.university || 0) * 2, 0) * 4 / Math.max(1, provs.length) * 10) / 10,
-      alliances: state.diplomacy.treaties.filter(t => t.type === 'alliance' && (t.a === c.id || t.b === c.id)).length,
+      alliances: state.diplomacy.treaties.filter(t => (t.type === 'alliance' || t.type === 'federation') && (t.a === c.id || t.b === c.id)).length,
       wars: state.wars.filter(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id))).length,
+      livingStandard: Math.round(provs.reduce((n, p) => n + (p.livingStandard || 45), 0) / Math.max(1, provs.length) * 10) / 10,
+      literacyRate: Math.round(provs.reduce((n, p) => n + (p.literacy || 0), 0) / Math.max(1, provs.length) * 100) / 100,
+      influence: Math.round(c.influence || 0), legitimacy: Math.round(c.legitimacy || 0),
     };
   }
+  snap.tension = typeof state.worldTension === 'number' ? state.worldTension : 0;
   if (!initial && state.stats.yearly.length && state.stats.yearly[state.stats.yearly.length - 1].year === state.date.year) state.stats.yearly[state.stats.yearly.length - 1] = snap;
   else state.stats.yearly.push(snap);
   if (state.stats.yearly.length > 600) state.stats.yearly.splice(0, state.stats.yearly.length - 600);
+  // Historical map snapshot: compact legal owner and military controller of every province for this year.
+  state.mapHistory = state.mapHistory || [];
+  const owners = {}, controllers = {};
+  for (const p of Object.values(state.provinces || {})) { owners[p.id] = p.owner; controllers[p.id] = p.controller; }
+  const msnap = { year: state.date.year, owners, controllers };
+  const existing = state.mapHistory.find(s => s.year === state.date.year);
+  if (existing) { existing.owners = owners; existing.controllers = controllers; }
+  else state.mapHistory.push(msnap);
+  state.mapHistory.sort((a, b) => a.year - b.year);
+  if (state.mapHistory.length > 240) state.mapHistory.splice(0, state.mapHistory.length - 240);
 }
 
 // Compute current score of a country for rankings and victory checks (not one single score for the whole game).

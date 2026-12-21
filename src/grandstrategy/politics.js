@@ -4,7 +4,7 @@ import { GS_POLICIES } from './data_world.js';
 import { GS_NAMES } from './data_countries.js';
 import {
   getCountry, getProvince, countryProvinces, effectiveModifiers, addEstateLoyalty, addHistory, notify, nextRandom, randInt, pick, chance,
-  clampNum, dateKey, seasonOf, pairKey,
+  clampNum, dateKey, seasonOf, pairKey, rulerAlignment, lineageEntry,
 } from './state.js';
 import { addResource, canPayCost, payCost } from './economy.js';
 
@@ -29,13 +29,17 @@ export function applyEffects(state, country, effects = {}, id = 'effect') {
 
 // ------------------------------------------------------------------ daily research and national focus
 export function processResearchFocus(state) {
+  const maxTech = Object.values(state.countries).reduce((n, c) => Math.max(n, Object.keys(c.techs || {}).length), 0);
   for (const c of Object.values(state.countries)) {
     const mods = effectiveModifiers(state, c.id);
+    // Realms behind the leading power learn faster: a bounded catch-up bonus from the technology gap.
+    c.techLag = Math.max(0, maxTech - Object.keys(c.techs || {}).length);
+    const lagBonus = Math.min(0.15, c.techLag * 0.015);
     if (c.research) {
       const tech = GS_TECH_BY_ID[c.research.id];
       if (!tech) c.research = null;
       else {
-        c.research.progress += 1 * (1 + (mods.researchMult || 0));
+        c.research.progress += 1 * (1 + (mods.researchMult || 0) + lagBonus);
         if (c.research.progress >= tech.days) {
           c.techs[tech.id] = true;
           c.research = null;
@@ -86,6 +90,8 @@ export function processPoliticsMonth(state) {
       if (k === 'guilds') target += (c.laws.trade_regulation === 'guild_charters' ? 12 : c.laws.trade_regulation === 'free_trade' ? -6 : 0) + (c.laws.education === 'town_schools' ? 6 : 0);
       if (k === 'peasantry') target += (c.laws.taxation === 'high_tax' ? -14 : c.laws.taxation === 'low_tax' ? 8 : 0) + (c.laws.land_ownership === 'free_peasantry' ? 12 : c.laws.land_ownership === 'noble_estates' ? -6 : 0) + (atWar ? -5 : 5);
       if (k === 'military') target += (atWar ? 8 : -2) + (c.laws.military_obligations === 'professional_army' ? 12 : 0) + (c.laws.court_policy === 'splendid_court' ? 4 : 0);
+      if (k === 'burghers') target += (c.laws.trade_regulation === 'free_trade' ? 8 : c.laws.trade_regulation === 'royal_monopolies' ? -8 : 3) + (c.laws.education === 'town_schools' ? 8 : 0) + (c.laws.regional_autonomy === 'federal_compact' ? 6 : 0) + (c.laws.taxation === 'high_tax' ? -6 : 0) + (c.economy.lastMonth && c.economy.lastMonth.trade > 10 ? 4 : 0);
+      if (k === 'officials') target += (c.laws.administration === 'central_chancery' ? 12 : c.laws.administration === 'royal_officials' ? 8 : -4) + (c.laws.taxation === 'high_tax' ? -3 : 0) + (c.laws.regional_autonomy === 'unitary' ? 6 : 0) + ((c.adminEfficiency || 50) - 50) * 0.1;
       target += (c.stability - 55) * 0.25 + (c.legitimacy - 55) * 0.1 - c.corruption * 0.12;
       e.loyalty = clampNum(e.loyalty + (target - e.loyalty) * 0.08, 0, 100);
       let infTarget = 20;
@@ -95,6 +101,8 @@ export function processPoliticsMonth(state) {
       if (k === 'guilds') infTarget += (c.laws.trade_regulation === 'guild_charters' ? 8 : 0);
       if (k === 'peasantry') infTarget += (c.laws.land_ownership === 'free_peasantry' ? 8 : 0) + (c.laws.military_obligations === 'militia_service' ? 4 : 0);
       if (k === 'military') infTarget += Math.min(15, armyStrength * 0.6) + (atWar ? 8 : 0);
+      if (k === 'burghers') infTarget += (c.laws.trade_regulation === 'free_trade' ? 8 : 0) + (c.laws.education === 'town_schools' ? 5 : 0) + Math.min(8, (c.economy.lastMonth?.trade || 0) * 0.1);
+      if (k === 'officials') infTarget += (c.laws.administration === 'central_chancery' ? 12 : c.laws.administration === 'royal_officials' ? 7 : 0) + ((c.adminEfficiency || 50) - 50) * 0.08;
       e.influence = clampNum(e.influence + (infTarget - e.influence) * 0.05, 5, 65);
       avgLoyalty += e.loyalty;
     }
@@ -109,14 +117,15 @@ export function processPoliticsMonth(state) {
     // Stability target from institutions, estates, war, unrest, food and government.
     const baseStab = 55 + (gov.mods.stability || 0) * 2 + (c.legitimacy - 55) * 0.22 + (c.approval - 55) * 0.15 + (avgLoyalty - 55) * 0.25
       - c.corruption * 0.18 - c.warExhaustion * 0.22 - c.unrest * 0.15 + (mods.stability || 0) + (c.foodShortage ? -8 : 3)
-      - occupiedCount * 2 + (c.tolerance - 50) * 0.04 + (c.ruler ? (c.ruler.adm - 4) * 1.2 : 0);
+      - occupiedCount * 2 + (c.tolerance - 50) * 0.04 + (c.ruler ? (c.ruler.adm - 4) * 1.2 : 0)
+      - (c.regency ? 3 : 0) - (c.successionCrisis ? 2.5 : 0);
     c.stability = clampNum(c.stability + (baseStab - c.stability) * 0.12, 0, 100);
     c.legitimacy = clampNum(c.legitimacy + (0.4 + (mods.legitimacy || 0) * 0.8 + (c.ruler ? (c.ruler.dip - 4) * 0.25 : 0) + (c.stability - 50) * 0.03) * 0.5, 0, 100);
     c.approval = clampNum(c.approval + ((c.stability - 50) * 0.15 + (c.foodShortage ? -4 : 1.5) + (avgLoyalty - 50) * 0.12 + (c.taxRate < 0.5 ? 1.2 : 0)) * 0.5, 0, 100);
     c.unity = clampNum(c.unity + (((c.policies.culture === 'integration' ? 0.4 : 0) + (c.stability - 55) * 0.03 - c.unrest * 0.04) + (mods.unity || 0)) * 0.6, 0, 100);
     c.authority = clampNum(c.authority + ((c.laws.administration === 'central_chancery' ? 0.5 : 0) + (c.laws.regional_autonomy === 'unitary' ? 0.3 : 0) - (c.laws.regional_autonomy === 'autonomous_duchies' ? 0.2 : 0) + (c.legitimacy - 50) * 0.02) * 0.5, 0, 100);
     c.corruption = clampNum(c.corruption + ((16 - (mods.adminMult || 0) * 25 - (c.adminEfficiency - 50) * 0.25 - (mods.corruptionDown || 0) * 25 - c.stability * 0.06) - c.corruption) * 0.08, 0, 100);
-    c.adminEfficiency = clampNum(50 + (mods.adminMult || 0) * 100 + (c.laws.administration === 'central_chancery' ? 6 : 0) + (c.stability - 50) * 0.2 - c.corruption * 0.35, 0, 100);
+    c.adminEfficiency = clampNum(50 + (mods.adminMult || 0) * 100 + (c.laws.administration === 'central_chancery' ? 6 : 0) + (c.stability - 50) * 0.2 - c.corruption * 0.35 - (c.regency ? 6 : 0), 0, 100);
     c.unrest = clampNum(c.unrest + ((c.stability < 45 ? 1.5 : -0.8) + (c.foodShortage ? 2 : 0) + (c.warExhaustion > 40 ? 0.8 : 0) + occupiedCount * 0.5 - c.approval * 0.015) * 0.5, 0, 100);
     c.tolerance = clampNum(c.tolerance + ((c.laws.religious_tolerance === 'pluralist' || c.laws.religious_tolerance === 'secular_court' || c.policies.religion === 'tolerance' ? 62 : 45) - c.tolerance) * 0.05, 0, 100);
     c.prestige = Math.max(0, c.prestige + (mods.prestigePerTurn || 0) * 2 + (c.stability > 65 ? 0.15 : 0) + (atWar && c.warExhaustion < 30 ? 0.05 : 0));
@@ -156,6 +165,22 @@ export function eventCanTrigger(state, c, def) {
   if (m === 'always') return true;
   if (m === 'war_exhaustion') return c.warExhaustion > 28 && state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
   if (m === 'trade_boom') return (c.economy.lastMonth && c.economy.lastMonth.trade > 18) || state.trade.agreements.some(a => a.a === c.id || a.b === c.id);
+  if (m === 'urban_disease') return Object.values(state.provinces).some(p => p.owner === c.id && p.controller === c.id && ((p.urbanShare > 0.26 && p.population > 42000) || (p.livingStandard ?? 50) < 38));
+  if (m === 'migration_pressure') return Object.values(state.provinces).some(p => p.owner === c.id && p.controller === c.id && p.urbanShare > 0.24 && p.population > 52000) || Object.values(state.provinces).some(p => p.owner !== c.id && p.controller !== p.owner && (p.livingStandard ?? 50) < 38);
+  if (m === 'dynasty_age') return !!(c.ruler && state.date.year - (c.ruler.reignStart || state.date.year) >= 5);
+  if (m === 'military_unrest') return (c.estates.military && c.estates.military.loyalty < 42) || (c.warExhaustion > 40 && state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id))));
+  if (m === 'stability_high') return c.stability > 68;
+  if (m === 'low_legitimacy') return c.legitimacy < 40;
+  if (m === 'high_corruption') return c.corruption > 30;
+  if (m === 'unrest') return c.unrest > 35;
+  if (m === 'at_war') return state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
+  if (m === 'peace') return state.dayCount > 60 && !state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
+  if (m === 'urban_crowding' || m === 'plague_risk') return Object.values(state.provinces).some(p => p.owner === c.id && p.controller === c.id && p.urbanShare > 0.27 && p.population > 42000);
+  if (m === 'dynasty') return !!c.ruler;
+  if (m === 'low_military_loyalty') return !!(c.estates.military && c.estates.military.loyalty < 42);
+  if (m === 'low_approval') return c.approval < 40;
+  if (m === 'economic_crisis') return c.treasury < 0 || !!(c.economy.lastMonth && c.economy.lastMonth.balance < -8);
+  if (m === 'famine') return !!c.foodShortage;
   return false;
 }
 export function checkCountryEvents(state, c) {
@@ -210,6 +235,8 @@ export function chooseAIEvent(state, c, def) {
     if (c.personality === 'defensive' && e.stability > 0) score += 15;
     if (c.personality === 'traditionalist' && (e.estate?.clergy || 0) > 0) score += 10;
     if (c.personality === 'expansionist' && e.prestige > 0) score += 8;
+    if (c.personality === 'technological' && (e.mods?.researchMult || 0) > 0) score += 15;
+    if (c.personality === 'stability' && (e.stability || 0) > 0) score += 12;
     if (score > bestScore) { bestScore = score; best = i; }
   });
   return best;
@@ -219,6 +246,10 @@ export function chooseAIEvent(state, c, def) {
 export function succeedRuler(state, c) {
   const old = c.ruler;
   const law = c.laws.succession_law || 'primogeniture';
+  c.rulerLineage = c.rulerLineage || [];
+  const prevEntry = c.rulerLineage.length ? c.rulerLineage[c.rulerLineage.length - 1] : null;
+  if (prevEntry && old && prevEntry.name === old.name) { prevEntry.reignEnd = state.date.year; prevEntry.ageAtDeath = old.age; }
+  else if (old) c.rulerLineage.push(lineageEntry(old, state.date.year));
   let newRuler = null;
   if (law === 'elective') {
     // The estates choose the most capable candidate among the dynasty and the great officers.
@@ -233,18 +264,20 @@ export function succeedRuler(state, c) {
     if (c.heir) { const h = { name: c.heir.name, age: c.heir.age + 4, adm: c.heir.adm, dip: c.heir.dip, mil: c.heir.mil, traits: c.heir.traits || [], dynasty: c.dynasty }; if (pool.length) pool.push(h); else newRuler = h; }
     if (!newRuler && pool.length) { const f = pool[0]; newRuler = { name: f.name, age: f.age, adm: f.ability?.adm || 4, dip: f.ability?.dip || 4, mil: f.ability?.mil || 4, traits: [], dynasty: f.dynasty || c.dynasty }; }
   } else {
-    if (c.heir) newRuler = { name: c.heir.name, age: Math.max(16, c.heir.age + 3), adm: c.heir.adm || 4, dip: c.heir.dip || 4, mil: c.heir.mil || 4, traits: c.heir.traits || [], dynasty: c.dynasty };
+    if (c.heir) newRuler = { name: c.heir.name, age: Math.max(1, c.heir.age || 18), adm: c.heir.adm || 4, dip: c.heir.dip || 4, mil: c.heir.mil || 4, traits: c.heir.traits || [], dynasty: c.dynasty };
   }
   if (!newRuler) {
     const pool = GS_NAMES[c.id] || GS_NAMES.francia;
     newRuler = { name: pick(state, pool.male), age: randInt(state, 20, 38), adm: randInt(state, 3, 6), dip: randInt(state, 3, 6), mil: randInt(state, 3, 6), traits: [], dynasty: c.dynasty };
   }
   newRuler.dynasty = newRuler.dynasty || c.dynasty;
-  newRuler.age = Math.max(16, newRuler.age || 20);
+  newRuler.age = Math.max(1, newRuler.age || 20);
   newRuler.traits = newRuler.traits || [];
   newRuler.birthYear = state.date.year - newRuler.age;
   newRuler.reignStart = state.date.year;
+  newRuler.alignment = rulerAlignment(newRuler, { personality: c.personality, government: c.government });
   newRuler.history = [];
+  c.regency = null; c.successionCrisis = null;
   // Legitimacy and stability depend on the succession law and the old ruler's standing.
   let legit = 52 + (c.laws.administration === 'central_chancery' ? 4 : 0) + (c.laws.court_policy === 'splendid_court' ? 3 : 0) + (newRuler.dip - 4) * 2;
   let stab = -5;
@@ -256,6 +289,15 @@ export function succeedRuler(state, c) {
   c.legitimacy = clampNum(clampNum(legit, 0, 100) * 0.55 + c.legitimacy * 0.45, 0, 100);
   c.ruler = newRuler;
   c.dynasty = newRuler.dynasty;
+  c.rulerLineage.push(lineageEntry(newRuler));
+  if (newRuler.age < 16) {
+    // A child ruler needs a regent until coming of age. The regency weakens royal authority.
+    const regentName = c.generals && c.generals[0] ? c.generals[0].name : pick(state, (GS_NAMES[c.id] || GS_NAMES.francia).male);
+    c.regency = { regent: regentName, sinceYear: state.date.year, untilYear: state.date.year + Math.max(1, 16 - newRuler.age) };
+    c.legitimacy = clampNum(c.legitimacy - 8, 0, 100);
+    c.stability = clampNum(c.stability - 3, 0, 100);
+    addHistory(state, { type: 'succession', countryId: c.id, text: `${regentName} rules ${c.name} as regent for the young ${newRuler.name} until ${c.regency.untilYear}.`, importance: 2 });
+  }
   // Promote a family member to heir, or generate a new child of the new ruling house.
   const family = (c.family || []).filter(f => f.name !== newRuler.name);
   family.sort((a, b) => (b.age - a.age) || (b.ability?.adm || 0) - (a.ability?.adm || 0));
@@ -268,11 +310,13 @@ export function succeedRuler(state, c) {
     c.heir = { name: pick(state, female ? pool.female : pool.male), age: randInt(state, 1, 12), adm: randInt(state, 3, 6), dip: randInt(state, 3, 6), mil: randInt(state, 3, 6), traits: [], dynasty: c.dynasty };
   }
   c.heir.birthYear = state.date.year - c.heir.age;
-  // A rival branch may contest an elective or weak succession.
+  // A rival branch may contest an elective or weak succession, starting a two-year succession dispute.
   if (law === 'elective' || c.legitimacy < 45) {
     if (chance(state, 0.35)) {
       c.stability = clampNum(c.stability - 4, 0, 100);
-      addHistory(state, { type: 'succession', countryId: c.id, text: `A rival branch disputed the succession of ${c.name}.`, importance: 2 });
+      c.legitimacy = clampNum(c.legitimacy - 5, 0, 100);
+      c.successionCrisis = { sinceYear: state.date.year, untilYear: state.date.year + 2, rival: pick(state, (GS_NAMES[c.id] || GS_NAMES.francia).male) };
+      addHistory(state, { type: 'succession', countryId: c.id, text: `A rival branch under ${c.successionCrisis.rival} disputed the succession of ${c.name}.`, importance: 2 });
     }
   }
   addHistory(state, { type: 'succession', countryId: c.id, text: `${newRuler.name} of the ${c.dynasty} dynasty succeeded ${old.name} as ruler of ${c.name}.`, importance: 3 });
@@ -289,7 +333,21 @@ export function processRulerLifecycle(state) {
     const r = c.ruler;
     if (!r) continue;
     const age = state.date.year - (r.birthYear || state.date.year - (r.age || 35));
-    r.age = Math.max(r.age || 18, age);
+    r.age = Math.max(r.age || 1, age);
+    if (c.successionCrisis && state.date.year >= c.successionCrisis.untilYear) {
+      addHistory(state, { type: 'succession', countryId: c.id, text: `The succession dispute in ${c.name} ended with the victory of ${r.name}.`, importance: 2 });
+      c.successionCrisis = null;
+      c.legitimacy = clampNum(c.legitimacy + 4, 0, 100);
+    }
+    if (c.regency && state.date.year >= c.regency.untilYear) {
+      addHistory(state, { type: 'succession', countryId: c.id, text: `${r.name} of ${c.name} came of age and ended the regency of ${c.regency.regent}.`, importance: 2 });
+      notify(state, c.id, 'info', `${r.name} has come of age; the regency ends.`);
+      c.regency = null;
+      c.legitimacy = clampNum(c.legitimacy + 4, 0, 100);
+    } else if (r.age < 16 && !c.regency) {
+      const regentName = pick(state, (GS_NAMES[c.id] || GS_NAMES.francia).male);
+      c.regency = { regent: regentName, sinceYear: state.date.year, untilYear: state.date.year + Math.max(1, 16 - r.age) };
+    }
     // Death chance rises after 50; deterministic per month. Old rulers rarely live past 75.
     if (r.age >= 50) {
       const p = r.age < 58 ? 0.0025 : r.age < 66 ? 0.007 : r.age < 74 ? 0.016 : 0.04;
@@ -349,6 +407,7 @@ export function decisionAvailable(state, c, def) {
   if (req.prestige != null && c.prestige < req.prestige) return { ok: false, reason: 'Prestige too low.' };
   if (req.goldLt != null && c.treasury >= req.goldLt) return { ok: false, reason: 'Only available when the treasury is nearly empty.' };
   if (req.stabilityLt != null && c.stability >= req.stabilityLt) return { ok: false, reason: 'Only available during unrest.' };
+  if (req.atWar && !state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)))) return { ok: false, reason: 'Only available during war.' };
   return { ok: true };
 }
 export function enactDecision(state, c, decisionId, silent = false) {

@@ -9,7 +9,8 @@ import { processConstruction, processMonth } from './economy.js';
 import { processResearchFocus, processPoliticsMonth, processRulerLifecycle } from './politics.js';
 import { updateMilitaryDay } from './military.js';
 import { aiTickAll } from './ai.js';
-import { updateWarScores } from './diplomacy.js';
+import { updateWarScores, processDiplomacyMonth, worldTension } from './diplomacy.js';
+import { GS_ESTATES, GS_ESTATE_KEYS, GS_DOCTRINE_KEYS, GS_DOCTRINES } from './data_politics.js';
 
 // Rebuild non-serialised world links and fill fields on older saves.
 export function initializeState(state, worldOverride = null) {
@@ -28,6 +29,9 @@ export function initializeState(state, worldOverride = null) {
   state.diplomacy.vassals = state.diplomacy.vassals || {};
   state.diplomacy.offers = state.diplomacy.offers || [];
   state.diplomacy.marriages = state.diplomacy.marriages || [];
+  state.diplomacy.rivals = state.diplomacy.rivals || [];
+  state.diplomacy.memories = state.diplomacy.memories || [];
+  state.mapHistory = state.mapHistory || [];
   state.wars = state.wars || [];
   state.armies = state.armies || [];
   state.fleets = state.fleets || [];
@@ -46,10 +50,12 @@ export function initializeState(state, worldOverride = null) {
   state.stats.yearly = state.stats.yearly || [];
   state.victory = state.victory || { achieved: false, winner: null, condition: null, continued: false };
   state.nextId = state.nextId || {};
-  for (const k of ['army', 'fleet', 'war', 'battle', 'treaty', 'trade', 'history', 'notification', 'event', 'front', 'construct']) {
+  for (const k of ['army', 'fleet', 'war', 'battle', 'treaty', 'trade', 'history', 'notification', 'event', 'front', 'construct', 'memory']) {
     if (!state.nextId[k]) state.nextId[k] = k === 'trade' ? 2 : 1;
   }
   state.settings = state.settings || { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false };
+  if (state.settings.historyYear === undefined) state.settings.historyYear = null;
+  if (state.worldTension === undefined) state.worldTension = 0;
   state.observer = state.observer || state.playerId === null;
   if (state.scenarioId && !GS_SCENARIO_BY_ID[state.scenarioId]) state.scenarioId = GS_SCENARIOS[0].id;
   for (const c of Object.values(state.countries || {})) {
@@ -70,13 +76,37 @@ export function initializeState(state, worldOverride = null) {
     c.economy = c.economy || { lastMonth: null, history: [] };
     c.economy.history = c.economy.history || [];
     c.ai = c.ai || { personality: c.personality || 'balanced', lastThink: -999 };
+    c.ai.goals = c.ai.goals || [];
     if (!c.traits) c.traits = [];
+    c.ruler = c.ruler || { name: 'Regent', age: 30, adm: 4, dip: 4, mil: 4, traits: [], dynasty: c.dynasty || 'Unknown' };
+    if (!c.ruler.alignment) c.ruler.alignment = 'Traditionalist';
+    if (!Array.isArray(c.rulerLineage)) { c.rulerLineage = [{ name: c.ruler.name, dynasty: c.dynasty || c.ruler.dynasty, age: c.ruler.age, adm: c.ruler.adm, dip: c.ruler.dip, mil: c.ruler.mil, alignment: c.ruler.alignment, traits: (c.ruler.traits || []).slice(), birthYear: c.ruler.birthYear, reignStart: c.ruler.reignStart, reignEnd: null, ageAtDeath: null }]; }
+    if (c.regency === undefined) c.regency = null;
+    if (c.successionCrisis === undefined) c.successionCrisis = null;
+    if (!GS_DOCTRINES[c.doctrine]) c.doctrine = 'feudal_host';
+    if (c.lastDoctrineChange === undefined) c.lastDoctrineChange = -999;
+    c.libertyDesire = c.libertyDesire ?? 0;
+    c.techLag = c.techLag ?? 0;
+    c.history = c.history || [];
+    for (const k of GS_ESTATE_KEYS) if (!c.estates[k]) c.estates[k] = { influence: GS_ESTATES[k]?.influence ?? 20, loyalty: GS_ESTATES[k]?.loyalty ?? 55, wealth: GS_ESTATES[k]?.wealth ?? 30 };
   }
   for (const p of Object.values(state.provinces || {})) {
     p.buildings = p.buildings || {};
     p.devastation = p.devastation || 0;
     p.stability = p.stability ?? 55;
     p.buildingsQueue = p.buildingsQueue || [];
+    p.industry = p.industry ?? 0.6 + (p.economy || 1) * 0.3;
+    p.livingStandard = p.livingStandard ?? 45;
+    p.unemployment = p.unemployment ?? 0.06;
+    p.literacy = p.literacy ?? 0.12;
+    p.climate = p.climate ?? 'Temperate';
+  }
+  for (const a of state.armies || []) { if (a.equipment === undefined) a.equipment = 70; }
+  for (const f of state.frontlines || []) f.armies = f.armies || [];
+  // Saves from before schema 2 have no yearly map history yet: record a baseline snapshot for the current year.
+  if (state.mapHistory.length === 0 && state.provinces && state.countries && Object.keys(state.provinces).length) {
+    state.stats = state.stats || { yearly: [] }; state.stats.yearly = state.stats.yearly || [];
+    recordYearlyStats(state, true);
   }
   return state;
 }
@@ -110,11 +140,13 @@ export function advanceDay(state) {
     processMonth(state);
     processPoliticsMonth(state);
     processRulerLifecycle(state);
+    processDiplomacyMonth(state);
     updateWarScores(state);
   }
   // --- yearly demographics, history and victory evaluation
   if (d.month === 1 && d.day === 1) {
     recordYearlyStats(state);
+    state.worldTension = worldTension(state);
     checkVictory(state);
     cleanupDefeated(state);
   }

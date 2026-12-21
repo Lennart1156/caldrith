@@ -18,10 +18,11 @@ import { marketPrice, buildingCostFor, canPayCost } from './economy.js';
 import { templateCost, findGeneral } from './military.js';
 import { Renderer3D, webgl2Supported } from '../renderer3d/renderer3d.js';
 import { resolveGraphics } from '../renderer3d/effects.js';
+import { applyModBundle, removeMods, listLoadedMods } from './modding.js';
 
 const DEFAULT_GS_SETTINGS = {
-  lang: null, uiScale: 1, textScale: 1, colorblind: false, showBorders: true, showLabels: true, autosave: true,
-  graphics3d: { quality: 'medium', waterQuality: 0.7, wave: 0.8, effects: true, renderDistance: 0.9, labelDensity: 0.8, resolutionScale: 0.9, terrainQuality: 1, showRoutes: true, showLabels: true },
+  lang: null, uiScale: 1, textScale: 1, colorblind: false, showBorders: true, showLabels: true, autosave: true, camera: null,
+  graphics3d: { quality: 'medium', waterQuality: 0.7, wave: 0.8, effects: true, renderDistance: 0.9, labelDensity: 0.8, resolutionScale: 0.9, terrainQuality: 1, showRoutes: true, showLabels: true, shadows: true, clouds: true, timeOfDay: true, shadowSize: 1024 },
 };
 function loadGsSettings() {
   let raw = {}, rts = {};
@@ -37,7 +38,8 @@ export class GrandStrategyUI {
     const q = new URLSearchParams(location.search);
     this.autoParam = q.get('auto') === '1' || q.has('scenario') || q.has('country');
     this.ui = {
-      mode3d: q.get('mode') === '3d', screen: 'start', fallback3d: false,
+      mode3d: false, startIn3D: q.get('mode') === '3d', screen: 'start', fallback3d: false, fallbackReason: '',
+      hudOpen: false,
       startScenario: (q.get('scenario') && GS_SCENARIOS.some(s => s.id === q.get('scenario'))) ? q.get('scenario') : 'fractured_kingdoms',
       startCountry: (q.get('country') && GS_COUNTRIES.some(c => c.id === q.get('country'))) ? q.get('country') : 'iberia',
       startSeed: Number(q.get('seed')) || 1066, startObserver: q.get('observer') === '1',
@@ -51,6 +53,7 @@ export class GrandStrategyUI {
     this.pendingConfirm = null; this.lastMouse = { x: 0, y: 0 }; this.eventPaused = false; this.lastEventCheck = 0;
     this.$ = (id) => document.getElementById(id);
     this._bound = [];
+    this._lastViewUi = 0; this._lastCameraJson = ''; this._lastCameraSave = 0; this._lastTiltInput = 0; this._viewClass = null; this._lastDebug = 0;
   }
 
   saveSettings() { try { localStorage.setItem('gs_settings', JSON.stringify(this.settings)); } catch { /* ignore */ } }
@@ -61,6 +64,7 @@ export class GrandStrategyUI {
     const app = this.$('gsApp');
     if (app) app.style.zoom = (s.uiScale && s.uiScale !== 1) ? s.uiScale : '';
     if (this.map2d) this.map2d.setToggles(s.showBorders !== false, s.showLabels !== false);
+    if (this.renderer3d && this.renderer3d.ready) this.renderer3d.setGraphics({ showBorders: s.showBorders !== false, showLabels: s.showLabels !== false });
     if (this.game) {
       this.game.state.settings.showBorders = s.showBorders !== false;
       this.game.state.settings.showLabels = s.showLabels !== false;
@@ -68,6 +72,18 @@ export class GrandStrategyUI {
       this.game.autoSave = s.autosave !== false;
     }
     this.syncMapToggleButtons();
+  }
+  applyChromeLabels() {
+    const setText = (id, text) => { const el = this.$(id); if (el && el.textContent !== text) el.textContent = text; };
+    setText('gsMapModeLabel', t('Map mode')); setText('gsToggleBorders', t('Borders')); setText('gsToggleLabels', t('Labels'));
+    setText('gsView2D', t('Top-down 2D')); setText('gsView3D', t('3D view')); setText('gsTiltLabel', t('Tilt'));
+    setText('gsHudTitle', t('View settings')); setText('gsQualityLabel', t('Graphics')); setText('gsWaterLabel', t('Water quality'));
+    setText('gsEffectsLabel', t('Effects')); setText('gsDistLabel', t('Render distance')); setText('gsLabelDensityLabel', t('Label density'));
+    setText('gsResLabel', t('Resolution scale')); setText('gsRoutesLabel', t('Trade and movement lines'));
+    setText('gsShadowsLabel', t('Shadows')); setText('gsCloudsLabel', t('Clouds and daylight')); setText('gs3dReset', t('Top-down map'));
+    setText('gs3dDebugToggle', t('Debug panel')); setText('gsHudHelp', t('Left-drag pans in 2D and tilts/orbits in 3D. Right-drag or Shift-drag pans. Ctrl-drag also tilts in 2D. Wheel or pinch zooms. W A S D pans, Q / E rotates, R returns to the top-down map, V switches 2D/3D view, F focuses the selected province or capital.'));
+    const search = this.$('gsSearch'); if (search) search.placeholder = t('Search province or kingdom…');
+    const off = this.$('gsViewState'); if (off && !this.isUnifiedActive()) off.textContent = t('2D political map');
   }
   syncMapToggleButtons() {
     const b = this.$('gsToggleBorders'); const l = this.$('gsToggleLabels');
@@ -88,6 +104,8 @@ export class GrandStrategyUI {
     this.applySettings();
     this.bindStatic();
     this.populateMapModes();
+    this.applyChromeLabels();
+    this.syncHudToggle();
     if (this.autoParam) {
       this.ui.startScenario = qOr('scenario', this.ui.startScenario); // already parsed above
       this.startGame({ scenarioId: this.ui.startScenario, countryId: this.ui.startCountry, seed: this.ui.startSeed, observer: this.ui.startObserver });
@@ -128,16 +146,19 @@ export class GrandStrategyUI {
     sb?.addEventListener('mouseenter', () => { this.sidebarHover = true; });
     sb?.addEventListener('mouseleave', () => { this.sidebarHover = false; });
     $('gsMapMode')?.addEventListener('change', (e) => this.applyMapMode(e.target.value));
-    $('gsToggleBorders')?.addEventListener('click', () => { this.settings.showBorders = this.settings.showBorders === false; this.saveSettings(); this.applySettings(); this.map2d.invalidate(); if (this.renderer3d) { this.renderer3d.graphics.showBorders = this.settings.showBorders !== false; this.renderer3d.rebuildBorders(); } this.renderTopOnly(); });
-    $('gsToggleLabels')?.addEventListener('click', () => { this.settings.showLabels = this.settings.showLabels === false; this.saveSettings(); this.applySettings(); if (this.renderer3d) this.renderer3d.setGraphics({ showLabels: this.settings.showLabels !== false }); this.renderTopOnly(); });
+    $('gsToggleBorders')?.addEventListener('click', () => { this.settings.showBorders = this.settings.showBorders === false; this.saveSettings(); this.applySettings(); this.map2d.invalidate(); if (this.renderer3d) { this.renderer3d.rebuildBorders(); } this.renderTopOnly(); });
+    $('gsToggleLabels')?.addEventListener('click', () => { this.settings.showLabels = this.settings.showLabels === false; this.saveSettings(); this.applySettings(); this.map2d.invalidate(); this.renderTopOnly(); });
     $('gsZoomIn')?.addEventListener('click', () => this.zoomBy(1.25));
     $('gsZoomOut')?.addEventListener('click', () => this.zoomBy(0.8));
     $('gsFocusCap')?.addEventListener('click', () => this.focusCapital());
     $('gsSearch')?.addEventListener('change', (e) => this.searchPick(e.target.value));
     $('gsSearch')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); this.searchPick(e.target.value); } });
     $('gsMap')?.addEventListener('contextmenu', (e) => e.preventDefault());
-    $('gsReturn2D')?.addEventListener('click', () => this.setMode3D(false));
-    $('gs3dReset')?.addEventListener('click', () => this.renderer3d?.resetCamera());
+    $('gsView2D')?.addEventListener('click', () => this.setViewPreset('2d'));
+    $('gsView3D')?.addEventListener('click', () => this.setViewPreset('3d'));
+    $('gs3dReset')?.addEventListener('click', () => this.setViewPreset('2d'));
+    $('gsTilt')?.addEventListener('input', (e) => { this._lastTiltInput = performance.now(); this.setTiltFromSlider(Number(e.target.value)); });
+    $('gs3dHudToggle')?.addEventListener('click', () => this.toggleHud());
     $('gs3dDebugToggle')?.addEventListener('click', () => $('gs3dDebug')?.classList.toggle('hidden'));
     $('gs3dQuality')?.addEventListener('change', (e) => this.change3DGraphics({ quality: e.target.value }, true));
     $('gs3dWater')?.addEventListener('input', (e) => this.change3DGraphics({ waterQuality: Number(e.target.value) }));
@@ -146,9 +167,18 @@ export class GrandStrategyUI {
     $('gs3dLabelsRange')?.addEventListener('input', (e) => this.change3DGraphics({ labelDensity: Number(e.target.value) }));
     $('gs3dRes')?.addEventListener('input', (e) => this.change3DGraphics({ resolutionScale: Number(e.target.value) }));
     $('gs3dRoutes')?.addEventListener('change', (e) => this.change3DGraphics({ showRoutes: e.target.checked }));
+    $('gs3dShadows')?.addEventListener('change', (e) => this.change3DGraphics({ shadows: e.target.checked }));
+    $('gs3dClouds')?.addEventListener('change', (e) => this.change3DGraphics({ clouds: e.target.checked, timeOfDay: e.target.checked }));
     window.addEventListener('resize', () => { this.map2d?.invalidate(); });
     window.addEventListener('keydown', (e) => this.onKey(e));
   }
+  syncHudToggle() {
+    const body = this.$('gs3dHudBody'); const carets = this.$('gs3dHudCaret'); const btn = this.$('gs3dHudToggle');
+    if (body) body.classList.toggle('hidden', !this.ui.hudOpen);
+    if (carets) carets.textContent = this.ui.hudOpen ? '▾' : '▸';
+    if (btn) btn.setAttribute('aria-expanded', this.ui.hudOpen ? 'true' : 'false');
+  }
+  toggleHud() { this.ui.hudOpen = !this.ui.hudOpen; this.syncHudToggle(); }
   onKey(e) {
     const tag = e.target?.tagName;
     const typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
@@ -158,16 +188,17 @@ export class GrandStrategyUI {
     }
     if (typing || !this.game || this.ui.screen !== 'game') return;
     if (this.modalOpen) return;
-    if (this.ui.mode3d && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) return;
+    // The unified world renderer owns camera keys while it is active.
+    if (this.isUnifiedActive() && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyV', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract'].includes(e.code)) return;
     if (e.code === 'Space') { e.preventDefault(); this.issueCmd({ type: 'togglePause' }); }
     else if (e.code.startsWith('Digit') && e.code.length === 6) { const n = Number(e.code.slice(5)); if (n >= 1 && n <= 5) this.issueCmd({ type: 'setSpeed', speed: n }); }
     else if (e.code === 'KeyM') this.cycleMapMode();
     else if (e.code === 'KeyB') this.$('gsToggleBorders')?.click();
     else if (e.code === 'KeyL') this.$('gsToggleLabels')?.click();
-    else if (e.code === 'KeyF') this.focusCapital();
+    else if (e.code === 'KeyF') { if (this.isUnifiedActive() && this.ui.selProvince) this.renderer3d.focusProvince(this.ui.selProvince, true); else this.focusCapital(); }
     else if (e.code === 'KeyH') this.openHelp();
     else if (e.code === 'KeyS') this.openSaves();
-    else if (!this.ui.mode3d && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
+    else if (!this.isUnifiedActive() && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
       e.preventDefault();
       const dx = (e.code === 'ArrowRight' || e.code === 'KeyD') ? 70 : (e.code === 'ArrowLeft' || e.code === 'KeyA') ? -70 : 0;
       const dy = (e.code === 'ArrowDown' || e.code === 'KeyS') ? 70 : (e.code === 'ArrowUp' || e.code === 'KeyW') ? -70 : 0;
@@ -189,13 +220,13 @@ export class GrandStrategyUI {
       this.renderAll(true);
     }
   }
-  zoomBy(f) { if (this.ui.mode3d && this.renderer3d) this.renderer3d.camera.zoom(f > 1 ? -1 : 1); else this.map2d?.zoomBy(f); }
+  zoomBy(f) { if (this.isUnifiedActive()) this.renderer3d.camera.zoomSmooth(f > 1 ? -1 : 1); else this.map2d?.zoomBy(f); }
   focusCapital() {
     if (!this.game) return;
     const s = this.game.state; const c = s.playerId ? s.countries[s.playerId] : null;
     const pid = c ? c.capital : null;
     if (!pid) return;
-    if (this.ui.mode3d && this.renderer3d) this.renderer3d.focusProvince(pid); else { this.map2d.focusProvince(pid, 2.2); }
+    if (this.isUnifiedActive()) this.renderer3d.focusProvince(pid, true); else { this.map2d.focusProvince(pid, 2.2); }
     this.selectProvince(pid);
   }
   searchPick(query) {
@@ -204,12 +235,12 @@ export class GrandStrategyUI {
     const prov = Object.values(s.provinces).find(p => (t(p.name) || '').toLowerCase().includes(q) || p.id.toLowerCase().includes(q) || p.name.toLowerCase().includes(q));
     const country = Object.values(s.countries).find(c => (t(c.name) || '').toLowerCase().includes(q) || c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q));
     if (prov && (!country || (t(prov.name) || '').toLowerCase().startsWith(q))) {
-      if (this.ui.mode3d && this.renderer3d) this.renderer3d.focusProvince(prov.id); else this.map2d.focusProvince(prov.id, 2.3);
+      if (this.isUnifiedActive()) this.renderer3d.focusProvince(prov.id, true); else this.map2d.focusProvince(prov.id, 2.3);
       this.selectProvince(prov.id);
     } else if (country) {
       this.ui.viewCountry = country.id; this.ui.panel = 'overview';
       const cap = s.provinces[country.capital];
-      if (cap) { if (this.ui.mode3d && this.renderer3d) this.renderer3d.focusProvince(cap.id); else this.map2d.focusProvince(cap.id, 1.6); }
+      if (cap) { if (this.isUnifiedActive()) this.renderer3d.focusProvince(cap.id, true); else this.map2d.focusProvince(cap.id, 1.6); }
       this.renderAll(true);
     } else this.toast(t('No province or kingdom matches that name.'), 'bad');
   }
@@ -223,6 +254,7 @@ export class GrandStrategyUI {
   // ================================================================ start and load game
   startGame({ scenarioId, countryId, seed, observer, state = null }) {
     this.teardownRenderer();
+    this.ui.fallback3d = false; this.ui.fallbackReason = '';
     if (state) {
       this.game = new GrandStrategyGame({ state, storage: localStorage, autoSave: this.settings.autosave });
     } else {
@@ -232,7 +264,10 @@ export class GrandStrategyUI {
     s.settings.showBorders = this.settings.showBorders !== false;
     s.settings.showLabels = this.settings.showLabels !== false;
     s.settings.colorblind = !!this.settings.colorblind;
-    s.settings.mapMode = GS_MAP_MODES.some(m => m.id === this.ui.mapMode) ? this.ui.mapMode : 'political';
+    if (!state) s.settings.mapMode = GS_MAP_MODES.some(m => m.id === this.ui.mapMode) ? this.ui.mapMode : 'political';
+    if (s.settings.mapMode && GS_MAP_MODES.some(m => m.id === s.settings.mapMode)) this.ui.mapMode = s.settings.mapMode;
+    else this.ui.mapMode = 'political';
+    if (this.$('gsMapMode')) this.$('gsMapMode').value = this.ui.mapMode;
     this.ui.screen = 'game'; this.ui.panel = 'overview'; this.ui.viewCountry = s.playerId || null;
     this.ui.selProvince = null; this.ui.selArmy = null; this.ui.histFilter = ''; this.ui.histType = 'all'; this.ui.histCountry = 'all';
     this.ui.eventPaused = false; this.eventPaused = false;
@@ -248,31 +283,36 @@ export class GrandStrategyUI {
     this._lastSigCheck = 0;
     this.liveDirty = true;
     this.renderAll(true);
-    if (this.ui.mode3d) this.enable3D(); else this.show2DCanvas();
+    const savedCamera = s.settings.camera || this.settings.camera || null;
+    const initialMode = savedCamera ? 'saved' : (this.ui.startIn3D ? '3d' : '2d');
+    this.ui.startIn3D = false;
+    this.enableUnifiedMap(initialMode, savedCamera);
+    this.updateViewUi(true);
   }
+  isUnifiedActive() { return !!(this.renderer3d && !this.ui.fallback3d && this.renderer3d.ready); }
   teardownRenderer() {
     if (this.renderer3d) { try { this.renderer3d.dispose(); } catch { /* ignore */ } this.renderer3d = null; }
     this.$('gsMap3d')?.classList.add('hidden'); this.$('gs3dLabels')?.classList.add('hidden');
-    this.$('gs3dHud')?.classList.add('hidden'); this.$('gs3dBanner')?.classList.add('hidden'); this.$('gs3dDebug')?.classList.add('hidden');
+    this.$('gs3dHud')?.classList.add('hidden'); this.$('gs3dDebug')?.classList.add('hidden'); this.$('gs3dFallback')?.classList.add('hidden');
+    const app = this.$('gsApp'); app?.classList.remove('gs-webgl', 'gs-transition', 'gs-fallback-2d');
+    this._viewClass = null; this._lastCameraJson = ''; this._lastViewUi = 0;
   }
-  show2DCanvas() {
-    this.$('gsMap')?.classList.remove('hidden'); this.$('gsMap3d')?.classList.add('hidden'); this.$('gs3dLabels')?.classList.add('hidden');
-    this.$('gs3dHud')?.classList.add('hidden'); this.$('gs3dBanner')?.classList.add('hidden'); this.$('gsMinimap')?.parentElement?.classList.remove('hidden');
-    this.$('gsApp')?.classList.remove('gs-mode-3d'); this.$('gsApp')?.classList.add('gs-mode-2d');
-  }
-  enable3D() {
-    if (!this.game) return;
-    if (this.ui.fallback3d) { this.showFallback(this.ui.fallbackReason || t('WebGL2 is not available in this browser.')); return; }
+  // The WebGL2 world map is the primary view. The Canvas 2D map is the fallback when WebGL2 fails or is lost.
+  enableUnifiedMap(initialMode = '2d', savedCamera = null) {
+    if (!this.game) return false;
+    if (this.ui.fallback3d) { this.showFallback(this.ui.fallbackReason || 'WebGL2 is not supported by this browser or device.'); return false; }
     if (!this.renderer3d) {
-      if (!webgl2Supported()) { this.ui.fallback3d = true; this.ui.fallbackReason = 'WebGL2 is not supported by this browser or device.'; this.showFallback(this.ui.fallbackReason); return; }
+      if (!webgl2Supported()) { this.ui.fallback3d = true; this.ui.fallbackReason = 'WebGL2 is not supported by this browser or device.'; this.showFallback(this.ui.fallbackReason); return false; }
       const canvas = this.$('gsMap3d');
       const r = new Renderer3D(canvas, {
         labelCanvas: this.$('gs3dLabels'), graphics: this.settings.graphics3d,
         onSelect: (id) => this.selectProvince(id),
         onHover: (id) => this.hover3D(id),
+        onContextLost: (reason) => this.handleContextLost(reason),
+        onBackground: () => {},
       });
       const init = r.init();
-      if (!init.ok) { this.ui.fallback3d = true; this.ui.fallbackReason = init.reason || 'WebGL2 context could not be created.'; this.showFallback(this.ui.fallbackReason); return; }
+      if (!init.ok) { this.ui.fallback3d = true; this.ui.fallbackReason = init.reason || 'WebGL2 context could not be created.'; this.showFallback(this.ui.fallbackReason); return false; }
       this.renderer3d = r;
     }
     const r = this.renderer3d;
@@ -280,42 +320,124 @@ export class GrandStrategyUI {
     r.setMapMode(this.ui.mapMode);
     r.setSelection(this.ui.selProvince, this.ui.viewCountry);
     r.setGraphics(this.settings.graphics3d);
+    if (initialMode === '3d') r.setViewPreset('3d', true);
+    else if (initialMode === 'saved') {
+      if (!this.game.state.settings.camera && savedCamera) r.setCameraState(savedCamera, true);
+      if (savedCamera) this.game.state.settings.camera = savedCamera;
+    } else r.camera.setViewPreset('2d', true);
     r.refresh();
     r.start();
-    this.$('gsFallback')?.classList.add('hidden');
+    this.$('gs3dFallback')?.classList.add('hidden');
     this.$('gsMap')?.classList.add('hidden');
     this.$('gsMap3d')?.classList.remove('hidden');
     this.$('gs3dLabels')?.classList.remove('hidden');
     this.$('gs3dHud')?.classList.remove('hidden');
-    this.$('gs3dBanner')?.classList.remove('hidden');
     this.$('gsMinimap')?.parentElement?.classList.add('hidden');
-    this.$('gsApp')?.classList.add('gs-mode-3d'); this.$('gsApp')?.classList.remove('gs-mode-2d');
+    const app = this.$('gsApp'); app?.classList.add('gs-webgl'); app?.classList.remove('gs-fallback-2d', 'gs-transition');
     this.sync3DControls();
+    this.syncHudToggle();
+    this._viewClass = null; this._lastCameraJson = '';
+    this.updateViewUi(true, true);
     this.renderAll(true);
+    return true;
   }
+  // Controlled fallback: the Canvas 2D map keeps working with the same state and saves.
   showFallback(reason) {
-    this.$('gs3dFallback')?.classList.remove('hidden');
+    this.ui.fallback3d = true; this.ui.fallbackReason = reason || '';
+    if (this.renderer3d) { try { this.renderer3d.stop(); } catch { /* ignore */ } }
     const fb = this.$('gs3dFallback');
-    if (fb) fb.innerHTML = `<h3>${esc(t('GRAND STRATEGY – 3D BETA'))}</h3><p>${esc(t('The 3D Beta could not start on this device.'))}</p><p class="small muted">${esc(reason || '')}</p><p>${esc(t('The 2D political map uses the same save and simulation. Nothing was lost.'))}</p><button class="gs-btn primary" id="gsFallback2d">${esc(t('Return to 2D'))}</button>`;
-    fb?.querySelector('#gsFallback2d')?.addEventListener('click', () => { this.ui.fallback3d = false; this.ui.mode3d = false; this.setMode3D(false); });
-    this.$('gsMap')?.classList.remove('hidden'); this.$('gsMap3d')?.classList.add('hidden'); this.$('gs3dLabels')?.classList.add('hidden');
-    this.$('gs3dHud')?.classList.add('hidden'); this.$('gs3dBanner')?.classList.add('hidden');
-    this.$('gsApp')?.classList.remove('gs-mode-3d'); this.$('gsApp')?.classList.add('gs-mode-2d');
+    if (fb) {
+      fb.innerHTML = `<h3>${esc(t('The full world view is not available on this device.'))}</h3><p>${esc(t('The 2D political map uses the same save and simulation. Nothing was lost.'))}</p>${reason ? `<p class="small muted">${esc(reason)}</p>` : ''}<div class="gs-actions"><button class="gs-btn primary" id="gsFallback2d">${esc(t('Continue with 2D map'))}</button><button class="gs-btn" id="gsRetry3d">${esc(t('Retry 3D view'))}</button></div>`;
+      fb.classList.remove('hidden');
+      fb.querySelector('#gsFallback2d')?.addEventListener('click', () => { fb.classList.add('hidden'); });
+      fb.querySelector('#gsRetry3d')?.addEventListener('click', () => { this.retryUnified(); });
+    }
+    this.$('gsMap')?.classList.remove('hidden');
+    this.$('gsMap3d')?.classList.add('hidden'); this.$('gs3dLabels')?.classList.add('hidden'); this.$('gs3dHud')?.classList.add('hidden'); this.$('gs3dDebug')?.classList.add('hidden');
+    this.$('gsMinimap')?.parentElement?.classList.remove('hidden');
+    const app = this.$('gsApp'); app?.classList.remove('gs-webgl', 'gs-mode-3d', 'gs-transition'); app?.classList.add('gs-mode-2d', 'gs-fallback-2d');
+    this.ui.mode3d = false;
+    this.map2d?.invalidate();
+    this.updateViewUi(true);
     this.renderAll(true);
   }
+  retryUnified() {
+    this.ui.fallback3d = false; this.ui.fallbackReason = '';
+    this.teardownRenderer();
+    if (this.game) this.enableUnifiedMap('2d');
+  }
+  handleContextLost(reason) {
+    this.persistCamera(true);
+    this.showFallback(reason || 'WebGL context was lost.');
+    this.toast(t('WebGL context was lost. Switched to the 2D map; the game and saves are unchanged.'), 'warn');
+  }
+  // Compatibility helper for older callers/tests: switches smooth camera presets instead of a hard scene swap.
   setMode3D(on) {
-    this.ui.mode3d = !!on;
-    if (on) {
-      if (this.$('gs3dFallback')) this.$('gs3dFallback').classList.add('hidden');
-      this.enable3D();
-    } else {
-      if (this.renderer3d) this.renderer3d.stop();
-      this.$('gs3dFallback')?.classList.add('hidden');
-      this.show2DCanvas();
+    if (on) this.setViewPreset('3d'); else this.setViewPreset('2d');
+  }
+  setViewPreset(mode) {
+    if (this.isUnifiedActive()) {
+      this.renderer3d.setViewPreset(mode, false);
+      this.updateViewUi(true);
+    } else if (mode === '3d' && this.ui.fallback3d) {
+      this.retryUnified();
+      if (this.isUnifiedActive()) this.renderer3d.setViewPreset('3d', false);
+    } else if (mode === '2d' && this.map2d) {
       this.map2d.invalidate();
-      this.ui.fallback3d = false;
-      this.renderAll(true);
     }
+  }
+  setTiltFromSlider(value) {
+    if (this.isUnifiedActive()) { this.renderer3d.setTiltNorm(value / 100); this.updateViewUi(true); }
+  }
+  syncViewUi(force = false, instant = false) {
+    if (!this.game) return;
+    const now = performance.now();
+    if (!force && now - this._lastViewUi < 90) return;
+    this._lastViewUi = now;
+    if (this.isUnifiedActive()) {
+      const r = this.renderer3d;
+      const info = r.getViewInfo();
+      const is3d = info.blend >= 0.5;
+      this.ui.mode3d = is3d;
+      const mode = info.mode;
+      if (instant || this._viewClass !== mode) {
+        this._viewClass = mode;
+        const app = this.$('gsApp');
+        app?.classList.toggle('gs-mode-3d', is3d); app?.classList.toggle('gs-mode-2d', !is3d); app?.classList.toggle('gs-transition', mode === 'transition');
+      }
+      const stateEl = this.$('gsViewState');
+      const label = mode === '3d' ? t('3D world view') : mode === '2d' ? t('2D political map') : t('Transitioning view');
+      if (stateEl && stateEl.textContent !== label) stateEl.textContent = label;
+      const on2 = this.$('gsView2D'), on3 = this.$('gsView3D');
+      on2?.classList.toggle('on', !is3d);
+      on3?.classList.toggle('on', is3d);
+      const tb2 = this.$('gsTopbar')?.querySelector('[data-gs-act="view-2d"]'), tb3 = this.$('gsTopbar')?.querySelector('[data-gs-act="view-3d"]');
+      tb2?.classList.toggle('on', !is3d); tb3?.classList.toggle('on', is3d);
+      if (now - this._lastTiltInput > 350) {
+        const tilt = this.$('gsTilt'); if (tilt && document.activeElement !== tilt) { const v = String(Math.round(info.tiltNorm * 100)); if (tilt.value !== v) tilt.value = v; }
+      }
+      this.persistCamera(false, now);
+      if (!force && now - this._lastDebug > 350) {
+        this._lastDebug = now;
+        const dbg = this.$('gs3dDebug');
+        if (dbg && !dbg.classList.contains('hidden')) dbg.textContent = JSON.stringify(r.getDebug(), null, 1);
+      }
+    } else {
+      this.ui.mode3d = false;
+      const label = this.$('gsViewState'); if (label) label.textContent = t('2D political map');
+      this.$('gsView2D')?.classList.add('on'); this.$('gsView3D')?.classList.remove('on');
+    }
+  }
+  updateViewUi(force = false, instant = false) { this.syncViewUi(force, instant); }
+  persistCamera(force = false, now = performance.now()) {
+    if (!this.isUnifiedActive() || !this.game) return;
+    const cam = this.renderer3d.getCameraState();
+    const js = JSON.stringify(cam);
+    if (js === this._lastCameraJson && !force) return;
+    this._lastCameraJson = js;
+    this.settings.camera = cam;
+    this.game.state.settings.camera = cam;
+    if (force || now - this._lastCameraSave > 1200) { this._lastCameraSave = now; this.saveSettings(); }
   }
   change3DGraphics(patch, fromPreset = false) {
     let g = { ...this.settings.graphics3d, ...patch };
@@ -331,9 +453,10 @@ export class GrandStrategyUI {
   sync3DControls() {
     const g = this.settings.graphics3d;
     const q = this.$('gs3dQuality'); if (q) q.value = g.quality || 'medium';
-    const set = (id, prop, v) => { const el = this.$(id); if (el && el.type !== 'checkbox') el.value = v; else if (el) el.checked = !!v; };
-    set('gs3dWater', 'waterQuality', g.waterQuality); set('gs3dEffects', 'effects', g.effects); set('gs3dDist', 'renderDistance', g.renderDistance);
-    set('gs3dLabelsRange', 'labelDensity', g.labelDensity); set('gs3dRes', 'resolutionScale', g.resolutionScale); set('gs3dRoutes', 'showRoutes', g.showRoutes !== false);
+    const set = (id, v) => { const el = this.$(id); if (el && el.type !== 'checkbox') el.value = v; else if (el) el.checked = !!v; };
+    set('gs3dWater', g.waterQuality); set('gs3dEffects', g.effects); set('gs3dDist', g.renderDistance);
+    set('gs3dLabelsRange', g.labelDensity); set('gs3dRes', g.resolutionScale); set('gs3dRoutes', g.showRoutes !== false);
+    set('gs3dShadows', g.shadows !== false); set('gs3dClouds', g.clouds !== false && g.timeOfDay !== false);
   }
   hover3D(id) {
     const tip = this.$('gsTip'); if (!tip) return;
@@ -393,7 +516,7 @@ export class GrandStrategyUI {
     }
     const oldAct = tb.querySelector('.tb-actions'), newAct = temp.querySelector('.tb-actions');
     if (oldAct && newAct) {
-      const pairs = [['[data-gs-act="notifications"]'], ['[data-gs-act="toggle-3d"]']];
+      const pairs = [['[data-gs-act="notifications"]']];
       for (const [sel] of pairs) {
         const ob = oldAct.querySelector(sel), nb = newAct.querySelector(sel);
         if (ob && nb) { if (ob.textContent !== nb.textContent) ob.textContent = nb.textContent; if (ob.className !== nb.className) ob.className = nb.className; }
@@ -504,6 +627,7 @@ export class GrandStrategyUI {
       case 'save-modal': if (!this.game) break; this.openSaves(); break;
       case 'save-slot': {
         if (!this.game) break;
+        this.persistCamera(true);
         const res = this.game.save(d.slot, localStorage);
         if (res.ok) this.toast(t('Game saved.'), 'good'); else this.toast(t(res.reason || 'Could not save.'), 'bad');
         this.openSaves(true); break;
@@ -511,10 +635,8 @@ export class GrandStrategyUI {
       case 'load-slot': {
         const res = loadFromSlot(localStorage, d.slot);
         if (!res.ok) { this.toast(t(res.reason || 'Could not load save.'), 'bad'); break; }
-        const was3d = this.ui.mode3d;
         this.closeModal();
         this.startGame({ state: res.state });
-        if (was3d) this.setMode3D(true);
         this.toast(t('Save loaded.'), 'good'); break;
       }
       case 'delete-slot': {
@@ -527,8 +649,66 @@ export class GrandStrategyUI {
       case 'notifications': this.openNotifications(); break;
       case 'clear-notifications': if (s) { s.notifications.forEach(n => { if (n.countryId === s.playerId || n.countryId === undefined) n.read = true; }); this.openNotifications(true); } break;
       case 'exit-menu': this.openConfirm(t('Return to the main menu?'), t('The latest autosave remains available in this browser.'), () => { if (this.renderer3d) this.renderer3d.stop(); this.game = null; location.href = 'game.html'; }); break;
-      case 'toggle-3d': this.setMode3D(!this.ui.mode3d); break;
-      case 'lang': this.settings.lang = d.id; this.saveSettings(); this.lang = d.id; setLang(d.id); this.populateMapModes(); this.populateSearchList(); if (this.ui.screen === 'start') this.renderStart(); else { this.renderAll(true); this.refreshModal(); } break;
+      case 'toggle-3d': this.setViewPreset(this.ui.mode3d ? '2d' : '3d'); break;
+      case 'view-2d': this.setViewPreset('2d'); break;
+      case 'view-3d': this.setViewPreset('3d'); break;
+      case 'history-map': {
+        if (!s) break;
+        const year = Number(this.$('gsHistMapYear')?.value);
+        if (!Number.isFinite(year)) break;
+        s.settings.historyYear = year;
+        this.map2d?.invalidate();
+        if (this.renderer3d) { this.renderer3d.terrainSig = ''; this.renderer3d.rebuildTerrain?.(); }
+        this.renderAll(true);
+        break;
+      }
+      case 'history-live': {
+        if (!s) break;
+        s.settings.historyYear = null;
+        this.map2d?.invalidate();
+        if (this.renderer3d) { this.renderer3d.terrainSig = ''; this.renderer3d.rebuildTerrain?.(); }
+        this.renderAll(true);
+        break;
+      }
+      case 'apply-mod': {
+        const input = this.$('gsModFile'); const file = input?.files && input.files[0];
+        if (!file) { this.toast(t('Choose a mod pack file first.'), 'bad'); break; }
+        const reader = new FileReader();
+        reader.onload = () => {
+          let bundle; try { bundle = JSON.parse(String(reader.result || '')); } catch { this.toast(t('The mod file is not valid JSON.'), 'bad'); return; }
+          const res = applyModBundle(bundle, { source: 'file' });
+          if (!res.ok) { this.toast(`${t('Mod rejected')}: ${(res.errors || []).slice(0, 3).join(' · ')}`, 'bad'); return; }
+          // Persist the validated bundle so the mod is loaded again after a restart (loadBootMods reads 'gs_mods').
+          try {
+            let stored = [];
+            const rawStored = localStorage.getItem('gs_mods');
+            if (rawStored) { try { stored = JSON.parse(rawStored); } catch { stored = []; } }
+            if (!Array.isArray(stored)) stored = stored ? [stored] : [];
+            stored = stored.filter(x => x && x.id !== bundle.id); stored.push(bundle);
+            localStorage.setItem('gs_mods', JSON.stringify(stored));
+          } catch { /* storage may be unavailable; the mod stays active for this session */ }
+          this.populateMapModes();
+          this.renderAll(true);
+          this.openSettings(true);
+          this.toast(`${t('Mod loaded')}: ${bundle.name || bundle.id}${res.warnings?.length ? ' (' + res.warnings[0] + ')' : ''}`, 'good');
+        };
+        reader.onerror = () => this.toast(t('Could not read the mod file.'), 'bad');
+        reader.readAsText(file);
+        break;
+      }
+      case 'remove-mods': {
+        const res = removeMods();
+        try { localStorage.removeItem('gs_mods'); if (typeof window !== 'undefined') window.CALDRITH_MODS = null; } catch { /* ignore storage errors */ }
+        this.populateMapModes();
+        if (this.game) {
+          if (!GS_MAP_MODES.some(m => m.id === this.ui.mapMode)) this.applyMapMode('political');
+          this.renderAll(true);
+        }
+        this.openSettings(true);
+        this.toast(t('Mods removed') + (res.removed ? ` (${res.removed})` : ''), 'info');
+        break;
+      }
+      case 'lang': this.settings.lang = d.id; this.saveSettings(); this.lang = d.id; setLang(d.id); this.populateMapModes(); this.applyChromeLabels(); this.populateSearchList(); if (this.ui.screen === 'start') this.renderStart(); else { this.renderAll(true); this.updateViewUi(true); this.refreshModal(); } break;
       case 'modal-close': this.closeModal(); break;
       case 'confirm-yes': { const fn = this.pendingConfirm; this.pendingConfirm = null; this.closeModal(); if (fn) fn(); break; }
       case 'confirm-no': this.pendingConfirm = null; this.closeModal(); break;
@@ -598,6 +778,7 @@ export class GrandStrategyUI {
       case 'policy': this.issueCmd({ type: 'setPolicy', category: el.dataset.category, option: value }); break;
       case 'build-province': this.ui.selProvince = value; this.map2d.setSelection(value, this.ui.viewCountry); if (this.renderer3d) this.renderer3d.setSelection(value, this.ui.viewCountry); this.renderContent(); break;
       case 'assign-general': this.issueCmd({ type: 'assignGeneral', armyId: el.dataset.army, generalId: value || null }); break;
+      case 'assign-frontline': this.issueCmd({ type: 'assignFrontlineArmy', armyId: el.dataset.army, frontlineId: value || null }); break;
       case 'move-fleet': if (value) this.issueCmd({ type: 'moveFleet', fleetId: el.dataset.fleet, provinceId: value }); break;
       case 'assign-admiral': this.issueCmd({ type: 'assignAdmiral', fleetId: el.dataset.fleet, admiralId: value || null }); break;
       default: break;
@@ -636,7 +817,7 @@ export class GrandStrategyUI {
   }
   openSettings(keep = false) {
     const ctx = this.ctx();
-    if (this.ui.mode3d) ctx.ui.settings = { ...this.settings, raw3d: JSON.stringify(this.renderer3d?.getDebug?.() || {}, null, 1) };
+    if (this.isUnifiedActive()) ctx.ui.settings = { ...this.settings, raw3d: JSON.stringify(this.renderer3d?.getDebug?.() || {}, null, 1) };
     else ctx.ui.settings = { ...this.settings, raw3d: null };
     this.openModal(renderSettingsModal(ctx), 'settings');
   }
@@ -670,9 +851,10 @@ export class GrandStrategyUI {
     if (this.game && this.ui.screen === 'game') {
       const days = this.game.advanceRealTime(dt);
       if (days > 0) this.liveDirty = true;
-      if (!this.ui.mode3d && !this.ui.fallback3d) {
+      if (!this.isUnifiedActive()) {
         try { this.map2d.render(now); } catch (err) { console.error('map2d', err); }
       }
+      this.syncViewUi(false);
       if (this.liveDirty && now - this.lastTopUpdate > 300) {
         this.lastTopUpdate = now;
         this.updateTopbarLive();
@@ -689,11 +871,6 @@ export class GrandStrategyUI {
         this.lastEventCheck = now;
         const entry = this.game.state.events.queue.find(e => e.countryId === this.game.playerId);
         if (entry) this.openEventModal(entry);
-      }
-      if (this.ui.mode3d && this.renderer3d && now - (this._lastDebug || 0) > 400) {
-        this._lastDebug = now;
-        const dbg = this.$('gs3dDebug');
-        if (dbg && !dbg.classList.contains('hidden')) dbg.textContent = JSON.stringify(this.renderer3d.getDebug(), null, 1);
       }
     }
 

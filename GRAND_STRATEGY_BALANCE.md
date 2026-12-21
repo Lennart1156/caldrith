@@ -1,111 +1,89 @@
 # Caldrith — Grand Strategy Balance Notes
 
-Version 1.3.0 · seed 1066 unless stated · scenario *The Fractured Kingdoms*
+Version 1.4.0 · save schema 2 · seed 1066 unless stated · scenario *The Fractured Kingdoms*
 
 ## 1. Goals
 
 - A player realm should be able to pay its starting bills with a small surplus or a manageable deficit, never an instant death spiral.
-- Buildings should matter without multiplying output without limit over 50+ year campaigns.
+- Buildings, technologies, doctrines and society values should matter without multiplying output without limit over 50+ year campaigns.
 - AI realms should develop research and economies at a believable pace and not collapse into permanent war or bankruptcy.
 - Wars should end: occupations transfer through peace treaties, long fully occupied dead states collapse, and AI realms observe a post-war cooldown.
-- These notes describe observed behaviour, not a mathematically solved equilibrium. A broad Grand Strategy balance matrix across all seeds and countries is still future work.
+- These notes describe design intent and observed checks, not a mathematically solved equilibrium. A broad multi-seed Grand Strategy balance matrix for the 96-province world is still future work.
 
-## 2. Starting position and opening budget (seed 1066)
+## 2. Starting position (seed 1066, 1.4.0)
 
-Each realm in *The Fractured Kingdoms* starts with 260 gold, 8 provinces, one army and one fleet. Because the economy is symmetric in structure, differences come from terrain, resources, government, ruler, laws and traits.
+Each realm in *The Fractured Kingdoms* now starts with **12 provinces** (96 in total, up from 8 / 64 in 1.3.0), one army and one fleet. Because the economy is symmetric in structure, differences come from terrain, resources, government, ruler, laws, traits, climate zones, provincial industry and society values. The opening budget tables in earlier versions (measured for 64 provinces and 8 provinces per realm) are no longer representative and must be re-measured for 1.4.0; no fresh per-realm opening-budget table has been compiled yet.
 
-Observed 31-day idle-player runs (player does not act for the first month; AI realms still act):
+Player and AI realms can influence their economy with the new systems:
 
-| Realm | Treasury start | Treasury after 31 days | Net first month |
-|---|---:|---:|---:|
-| Iberia | 260 | 263 | +3 |
-| Francia | 260 | 283 | +23 |
-| Britannia | 260 | 273 | +13 |
-| Germania | 260 | 249 | −11 |
-| Italia | 260 | 283 | +23 |
-| Byzantium | 260 | 280 | +20 |
-| Scandinavia | 260 | 258 | −2 |
-| Rus | 260 | 262 | +2 |
+- **Provincial society:** `livingStandard`, `unemployment`, `literacy` and `industry` start at generated values, drift each month toward targets supported by local economy, urbanisation, markets, workshops, schools, granaries and stability, and feed population growth. Poor living standards and high unemployment reduce growth and push small migration flows toward neighbouring same-realm provinces with better conditions.
+- **Climate and weather:** every province has a climate zone derived from latitude/longitude, with season- and weather-adjusted temperature. Weather and season affect food output and army movement; climate affects living-standard targets and birth rates.
+- **Industry:** workshops, mines, markets and ports raise provincial `industry`, which feeds tools and cloth output in `provinceOutput`.
+- **New buildings:** **Bridges and Culverts** require a road level and add infrastructure, supply capacity and trade; **Public Granaries** add supply capacity, food multiplier and agriculture, and raise living-standard targets slightly.
+- **New technologies:** six era-2 technologies (Land Reclamation, Chartered Companies, Military Academy, Road Engineering, State Archive, Shipbuilding Yards) cost 230–250 gold and take 540 days. Technologies that sit behind the leader gain a bounded catch-up bonus (`techLag`, at most +15% research speed) so the gap does not widen without limit.
 
-Detailed March 1066 monthly reports:
+Existing balance levers kept from 1.3.0:
 
-| Realm | Tax | Trade | Total income | Total expenses | Balance |
-|---|---:|---:|---:|---:|---:|
-| Iberia | 56.50 | 11.48 | 67.98 | 65.87 | +2.12 |
-| Francia | 75.49 | 13.83 | 89.32 | 66.78 | +22.54 |
-| Italia | 73.21 | 15.04 (+3.54 agreements) | 91.79 | 69.51 | +22.28 |
-| Germania | 45.99 | 8.68 | 54.67 | 66.09 | −11.42 |
-
-Expense structure (Iberia example): army 24.0, fleet 12.0, administration ~15.4, court 7.0, building upkeep ~7.5, research 0, interest 0. Francia/Italia have higher income from better terrain/government/laws; Germania's feudal, martial profile starts tighter.
-
-### Rebalancing applied in this pass
-
-- Province tax factor raised from 0.85 to **0.94** of economic output in `provinceOutput` (`state.js`).
-- Administration upkeep lowered from 2.0 to **1.8** gold per controlled province (`economy.js`).
-- Building upkeep lowered from 0.45 to **0.35** gold per building level (`economy.js`).
-- Building effect values in `data_world.js` were reduced to percentage/local-modifier scale (for example Farmsteads +0.18 agriculture and +0.03 food mult per level; Dirt Roads +0.7 infrastructure and +2.1 supply capacity; Market Town +0.16 economy and +0.015 tax/trade mult; Workshops +0.12 economy and +0.025 production; Mines +0.1 economy and +0.03 production; Harbour +0.12 economy, +0.02 trade, +0.03 naval capacity, +2.8 supply; Fortifications +0.5 fortification, +0.04 defence; Grammar School +0.36 education, +0.015 research; Church +2 stability, +0.006 research; Town Hall +0.1 economy, +0.015 tax, +0.02 admin; Warehouses +3.2 supply, +0.008 trade; University +0.7 education, +0.025 research, +0.015 admin, max level 1).
-- Construction effects are applied as raw local values, while `effectiveModifiers` aggregates local building modifiers and `provinceOutput` caps them (production +35 %, trade +30 %, local tax +25 %) so long campaigns cannot compound without bound.
-- Research durations: era 1 technologies 320 days, era 2 technologies 540 days (costs 120–270 gold).
-- Bankruptcy: treasury below **−800** triggers default (debt cleared, −12 stability, −8 prestige) instead of an unrecoverable debt spiral.
-- AI development: realms with treasury ≥ 230 invest surplus gold and stone in provincial development (up to development 10), instead of hoarding gold indefinitely.
+- Province tax factor 0.94 of economic output in `provinceOutput` (`state.js`).
+- Administration upkeep 1.8 gold per controlled province; building upkeep 0.35 gold per building level (`economy.js`).
+- Building effect values use percentage/local-modifier scale; `effectiveModifiers` aggregates local building modifiers and `provinceOutput` caps them (production +35%, trade +30%, local tax +25%).
+- Research durations: era 1 technologies 320 days, era 2 technologies 540 days (costs roughly 120–270 gold).
+- Bankruptcy: treasury below −800 triggers default (debt cleared, −12 stability, −8 prestige) instead of an unrecoverable debt spiral.
+- AI development: realms with treasury ≥ 230 invest surplus gold and stone in provincial development (up to development 10).
 
 ## 3. Military, war and peace balance
 
-- Army upkeep is 4 gold per regiment strength × template upkeep multiplier (Mercenary Company ×1.5); fleets cost 3 gold per warship + 2 per transport. A starting army and fleet cost 24 + 12 = 36 gold/month, over half of an average opening expense bill.
-- Peace logic (`diplomacy.js`):
+- Army upkeep is 4 gold per regiment strength × template upkeep multiplier (Mercenary Company ×1.5); fleets cost 3 gold per warship + 2 per transport. Longer campaigns and larger realms mean army and fleet upkeep remains the largest discretionary expense.
+- **Doctrines:** Feudal Host lowers recruitment cost, adds defence and a little organisation; Standing Army adds organisation and attack but raises gold upkeep by 3%; Cavalry Shock adds attack and march speed but lowers defence; Defensive Warfare adds defence and fortification but slightly lowers attack. Switching costs 10–15 influence and has a 180-day cooldown.
+- **Equipment and experience:** armies start around 70–76 equipment; battles wear equipment and supply shortages hurt organisation and morale. Generals gain experience in battle (25 experience per skill level, trait at the second battle), so experienced command is a real long-term advantage.
+- **Frontlines:** fronts hold assigned armies at defensive postures, recover organisation before attacks and switch stance based on strength, personality/goals and war exhaustion. AI creates and maintains fronts automatically.
+- **War goals and occupation:** a war defaults to the target capital as its objective, giving bonus war score when held. Occupation is separate from ownership; provinces change owner only via a peace treaty or collapse.
+- **Peace logic (`diplomacy.js`):**
   - winning side demands at most **one occupied province**;
   - losing side surrenders **one occupied province** when the war is clearly lost;
   - tired sides (low stability, high exhaustion) and long stalemates accept **white peace**;
   - an AI realm that has no controlled provinces and no field army for **365 days** collapses and its land passes to its controllers;
   - AI war cooldown after a war: **480 days**.
-- Occupation is separate from ownership; provinces change owner only via a peace treaty or collapse.
-- The rewritten peace block removed the earlier behaviour where wars dragged on indefinitely or AI realms collapsed in observer sandboxes.
+- **Tension and memory:** wars, battles, rivalries, broken-treaty memories and war exhaustion raise world tension; AI war decisions become more cautious when tension is high. Cancelling an alliance, defensive pact, federation or guarantee or declaring war on a treaty partner records a memory that lowers future treaty acceptance for 8–12 years.
+- **Vassals and independence:** vassals build liberty desire from cultural difference, overlord instability, war exhaustion and low legitimacy. High liberty desire (threshold 72 in AI diplomacy) can lead to a declaration of independence and an independence war, which also removes the vassal's tribute relationship and adds a broken-oath memory.
 
-## 4. Observed long simulations (`tools/gstest.mjs`)
+## 4. Society, research and dynasty balance
 
-Final run of the headless suite (Node, this machine, this development pass):
+- **Estates:** eight estates now exist (burghers and administration added). Each law, decision and event shifts several estates; `convene_estates` improves burghers, officials, nobility, clergy and peasantry at a gold cost with a 240-day cooldown, while `war_taxes` funds a war with gold but hurts peasants and burghers and pleases the military.
+- **Ruler alignment and succession:** every ruler has one of five alignments that adds modest modifiers (for example Militarist +4% attack/+2% defence, Reformer +5% research/+4% administration, Trader +6% trade/+2% tax). Child rulers start a regency (−4% administration, slower legitimacy) until age 16; elective or weak successions can start a two-year dispute (−stability/legitimacy). These are periodic costs, not permanent penalties, and are cleared by `processRulerLifecycle`.
+- **Research catch-up:** `techLag` grants `min(0.15, techLag × 0.015)` extra research speed daily. With 30 technologies the maximum bonus is reached around a 10-technology gap.
+- **Events:** 17 event families exist, including disease outbreaks in crowded or poor provinces, migration waves, dynastic marriages, military discontent and toll disputes. Triggers read real state (urbanisation, living standards, war exhaustion, estate loyalty, trade agreements, ruler tenure), so events do not fire purely at random.
 
-| Simulation | Simulated span | Observed wall time | Result |
-|---|---:|---:|---|
-| Two-country, idle player | 25 years (9,125+ days) | 25,155 ms | valid date, every province has valid owner/controller, treasury/economy sane |
-| Observer, four-country scenario | 12 years | 10,551 ms | advances, all realms AI-governed |
-| Observer, all eight realms | 15 years from 1066 | 13,015 ms | no crash; ≥ 5 realms reach at least 2 technologies |
+## 5. Observed long simulations (`tools/gstest.mjs`)
 
-15-year eight-realm observer report (seed 2004, final check run):
+The 1.4.0 headless suite (223 passed, 0 failed) runs these long simulations on the 96-province world:
 
-| Realm | Techs | Provinces | Treasury | Armies | Population |
-|---|---:|---:|---:|---:|---:|
-| Iberia | 15 | 10 | 170 | 2 | 516,834 |
-| Francia | 15 | 5 | 76 | 1 | 227,793 |
-| Britannia | 14 | 10 | 402 | 2 | 423,829 |
-| Germania | 11 | 4 | −92 | 1 | 181,433 |
-| Italia | 16 | 8 | 5,941 | 3 | 402,709 |
-| Byzantium | 15 | 8 | 94 | 2 | 387,131 |
-| Scandinavia | 13 | 9 | 221 | 2 | 400,817 |
-| Rus | 13 | 10 | 65 | 3 | 383,255 |
+| Simulation | Simulated span | Checks |
+|---|---:|---|
+| Two-country, idle player (seed 2002 scenario setup) | 25 years | valid date, every province has valid owner/controller, treasury/economy within bounds, no runaway population |
+| Observer, four-country scenario (seed 2003) | 12 years | advances, all realms AI-governed, realms remain recoverable, AI wars do not run forever |
+| Observer, all eight realms (seed 2004) | 15 years from 1066 | no crash, most realms develop research/economies, population changes gradually, no realm loses all provinces without defeat record |
+| Observer, eight realms short run (history/snapshot test seed 3110) | 370 days | yearly map snapshots and statistics recorded |
 
-Reading these numbers:
+No fresh exact long-run per-realm tech/province/treasury table for 1.4.0 is reproduced here; the earlier 1.3.0 table (64 provinces, 24 technologies) is obsolete and was removed. The suite prints the 15-year AI report when run, and `GRAND_STRATEGY_BALANCE.md` should receive a full measured table after the next dedicated balance pass.
 
-- All eight realms remained alive, kept valid owners/controllers and reached 11–16 technologies over 15 years, so research is neither stalled nor instantly exhausted (24 total technologies exist).
-- Borders moved (4–10 provinces per realm from 8 at start), showing that AI wars and peace transfers happen without erasing realms.
-- **Italia finishing with 5,941 gold** is an outlier: the economic profile plus terrain/trade compounds surplus after building and development needs are met. It is not a crash risk, but a future pass should add more late-game sinks for rich AI realms (grand projects, gifts, larger fleets) or a soft wealth cap.
-- Germania ending at −92 gold shows the opposite side of the feudal/martial opening: it survives but has little fiscal slack. Players choosing Germania should expect a tighter opening.
-- The 25-year two-country and 12-year observer runs are stability/performance tests rather than balanced contest benchmarks.
+Reading the checks:
 
-Performance note: 25 years of a two-country simulation in roughly 25 seconds works out to about **2.8 ms per simulated day** in Node on the test machine. Browser simulation speed depends on the frame loop and daily work, not on rendering FPS.
+- Long simulations on 96 provinces complete without crashes, invalid owners or runaway population; AI realms keep valid armies and province links.
+- AI realms choose doctrines, maintain long-term goals and act on them (research, construction, army size, frontlines).
+- Because each realm now has 12 provinces instead of 8, army sizes and frontier distances are larger; opening-bill and war-duration numbers from 1.3.0 should not be reused without re-measuring.
 
-## 5. Diplomacy and AI acceptance observations
+## 6. Diplomacy and AI acceptance observations (tested)
 
-- Diplomatic offers are accepted in tests at high relations/trust (non-aggression pact, trade agreement, alliance), and trade agreements create visible trade routes and income.
+- Diplomatic offers are accepted in tests at high relations/trust (non-aggression pact, trade agreement, alliance, defensive pact, federation), and trade agreements/federations create visible trade agreements.
 - Peace tests confirm invalid demands (provinces not controlled by the proposer) are rejected, a valid deal transfers exactly the occupied province, creates a truce and restores relations, and history records the peace.
-- `collapseCountry` and `processCollapse` are covered by the test suite through the fully-occupied/no-army rule.
-- AI war declarations and peace feelers were exercised in the 12-year and 15-year observer runs (provinces changed hands, no realm crashed).
+- `collapseCountry` and `processCollapse` are covered through the fully-occupied/no-army rule.
+- Defensive pacts call partners into war; a vassal can declare independence and start a war; breaking vassalage leaves a memory; rivalries can be declared/ended and raise world tension; broken-treaty memories lower acceptance.
 
-## 6. Known balance limits and next steps
+## 7. Known balance limits and next steps
 
-1. No full multi-seed, all-country balance matrix for Grand Strategy yet; the numbers above are from one seed plus the dedicated unit scenarios in `gstest.mjs`.
-2. Late-game AI gold accumulation (Italia) needs additional sinks or diminishing returns.
-3. Germania's opening deficit should be watched; it may be intended flavour, but a small terrain/trait adjustment is an option if player feedback says it feels unfair.
-4. `GS_VICTORIES` text and `checkVictory` thresholds should be aligned (for example territorial dominance says half the provinces while the code currently awards at 24 controlled provinces; economic supremacy says 2000 gold while the code uses 1600 gold and income ≥ 180).
-5. Classic RTS balance is separate and unchanged; its 57-match study lives in `BALANCE_REPORT.md`.
-6. The opening budget snapshot in §2 was measured with an idle player for 31–60 days and should be re-measured if starting buildings, laws, upkeep or tax factors change again.
+1. No full multi-seed, all-country balance matrix for Grand Strategy (96 provinces, 30 technologies, 17 events) yet; current evidence is unit scenarios plus the long simulations listed above.
+2. Re-measure the opening budget per realm for 12 provinces each and record a fresh 15-year observer table.
+3. Provide late-game gold sinks / diminishing returns for rich AI economies and review tight feudal openings after the province-count change.
+4. `GS_VICTORIES` text and `checkVictory` thresholds should be aligned (for example territorial dominance says half the provinces while the code awards at 24 controlled provinces; economic supremacy says 2000 gold while the code uses 1600 gold and income ≥ 180). These thresholds were written for an 8-realm, lower-province world and should be reviewed for 96 provinces.
+5. Classic RTS balance is separate and unchanged; its 57-match study lives in `BALANCE_REPORT.md` (run again for 1.4.0; report written, determinism PASS).
