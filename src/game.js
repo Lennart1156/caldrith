@@ -48,7 +48,7 @@ function ensurePlayerStats(st) {
 export function defaultBonus() {
   return {
     gather: { food: 1, wood: 1, gold: 1, stone: 1 },
-    farmRate: 1, carry: 1, buildSpeed: 1, tradeProfit: 1, researchSpeed: 1, trainSpeed: 1,
+    farmRate: 1, carry: 1, buildSpeed: 1, tradeProfit: 1, marketFee: 1, researchSpeed: 1, trainSpeed: 1,
     towerDmg: 1, towerRange: 1, wallHp: 1, buildingHp: 1, villagerHp: 1,
     housePop: 0, popBonus: 0,
     unitAtk: {}, unitHp: {}, unitSpeed: {}, unitRange: {}, unitArmor: {},
@@ -61,7 +61,7 @@ export function applyMods(b, m) {
   const mulKeys = ['gather', 'unitAtk', 'unitHp', 'unitSpeed', 'unitRange', 'unitCost', 'buildingCost'];
   for (const k of mulKeys) if (m[k]) for (const [c, v] of Object.entries(m[k])) b[k][c] = (b[k][c] ?? 1) * v;
   if (m.unitArmor) for (const [c, v] of Object.entries(m.unitArmor)) b.unitArmor[c] = (b.unitArmor[c] || 0) + v;
-  for (const k of ['farmRate', 'carry', 'buildSpeed', 'tradeProfit', 'researchSpeed', 'trainSpeed', 'towerDmg', 'towerRange', 'wallHp', 'buildingHp', 'villagerHp']) {
+  for (const k of ['farmRate', 'carry', 'buildSpeed', 'tradeProfit', 'marketFee', 'researchSpeed', 'trainSpeed', 'towerDmg', 'towerRange', 'wallHp', 'buildingHp', 'villagerHp']) {
     if (m[k] != null) b[k] *= m[k];
   }
   if (m.housePop) b.housePop += m.housePop;
@@ -1327,7 +1327,7 @@ export class Game {
       return true;
     }
     if (dir === 'buy') {
-      const cost = Math.round(amount * factor * BALANCE.marketFee);
+      const cost = Math.round(amount * factor * BALANCE.marketFee * (p.bonus.marketFee || 1));
       if (p.resources.gold < cost) { this.msg(pid, tr('Not enough gold.'), 'warn'); return false; }
       p.resources.gold -= cost; p.resources[res] += amount;
       p.market.pressure[res] = clamp((p.market.pressure[res] || 0) + BALANCE.marketPressureStep * (amount / 100), -0.55, 0.55);

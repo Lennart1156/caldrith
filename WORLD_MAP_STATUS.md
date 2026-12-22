@@ -1,6 +1,6 @@
 # GRAND STRATEGY — Unified Dynamic 2D / 3D World Map
 
-Version 1.9.0 · one world map for both views · shared state · no separate mode label
+Version 2.0.0 · one world map for both views (192 provinces or Classic 96) · shared state · no separate mode label
 
 ## 1. Summary
 
@@ -100,3 +100,9 @@ Environment: Cloud preview Chromium through the chat preview hostname, `strategy
 - Label collision reduces overlap but cannot prevent it at every zoom level.
 - Shadow map quality depends on the selected graphics preset and GPU.
 - Map history has a 240-year cap; older years are dropped from the selector.
+
+## 2.0.0 map notes
+
+- **Two world sizes, one renderer:** new games build the 192-province expanded world; the original 96-province world remains as Classic World. Both use the same 2D/3D renderer, picking, camera and saves; geography, capitals and historical starting locations of the original provinces are unchanged.
+- **New map modes:** industrialisation, language, regional wealth and civilisation stage (28 modes total) read real simulation fields (province industrialisation, language, regional wealth, country stage) in both 2D and 3D. Legends show real ranges.
+- **No renderer regression:** the unified camera, context-loss recovery, adaptive quality and 2D fallback from 1.9.0 are unchanged. The 2D/3D map still derives coastlines from the 160×100 raster.

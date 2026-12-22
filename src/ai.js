@@ -1,7 +1,7 @@
 // AI opponents: economy, construction, research, military, scouting, defence, expansion, diplomacy.
 // AI state is plain data stored in game.aiStates[pid] so it serializes with saves.
 import {
-  TS, UNITS, BUILDINGS, TECH_BY_ID, AGE_COST, DIFFICULTY, PERSONALITIES, RES_IDS, RESOURCE_INFO, BALANCE,
+  TS, UNITS, BUILDINGS, TECH_BY_ID, AGE_COST, DIFFICULTY, PERSONALITIES, RES_IDS, RESOURCE_INFO, BALANCE, CIV_BY_ID,
 } from './config.js';
 import { dist, dist2, clamp } from './util.js';
 import { findNearestResource } from './sim.js';
@@ -345,7 +345,10 @@ function aiThink(g, pid, st, d) {
   if (!savingAge) for (const b of g.buildings) {
     if (b.owner !== pid || !b.done || b.research || b.advance) continue;
     if (b.type === 'town_center' && b.queue.length) continue;
-    const avail = g.techsAt(pid, b.type);
+    // 2.0.0: research the realm's unique doctrine first when it is available, then the rest of the tree.
+    const civ = CIV_BY_ID[p.civ] || {};
+    const prio = (tid) => (tid === civ.doctrineTech ? 3 : tid === civ.uniqueTech ? 2 : 0);
+    const avail = g.techsAt(pid, b.type).sort((a, z) => prio(z) - prio(a));
     for (const tid of avail) {
       const t = TECH_BY_ID[tid];
       if (!g.canAfford(pid, t.cost)) continue;
@@ -983,6 +986,13 @@ function chooseUnit(g, pid, st, b, list) {
     for (const t of ['heavy_cavalry', 'light_cavalry', 'scout']) if (has(t)) return t;
   }
   if (b.type === 'siege_workshop') {
+    // 2.0.0: choose siege according to what the AI has actually seen: fortifications call for trebuchets,
+    // a field army calls for catapults, and a lightly held base calls for rams.
+    const seen = st.seenBld || {};
+    const forts = (seen.castle || 0) + (seen.fortified_tower || 0) + (seen.watchtower || 0) + (seen.stone_wall || 0) + (seen.gate || 0);
+    const fieldArmy = (mix.infantry + mix.archer + mix.cavalry) || 0;
+    if (forts >= 3 && has('trebuchet')) return 'trebuchet';
+    if (fieldArmy >= 10 && has('catapult')) return 'catapult';
     for (const t of ['trebuchet', 'catapult', 'battering_ram']) if (has(t)) return t;
   }
   if (b.type === 'castle') return affordable[0];

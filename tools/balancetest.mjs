@@ -1,9 +1,9 @@
-// Caldrith Grand Strategy balance matrix for 1.9.0.
+// Caldrith Grand Strategy balance matrix for 2.0.0.
 // Runs observer simulations (all eight realms are AI-controlled) over several seeds, difficulties,
 // horizons and stress scenarios. Writes a readable Markdown balance report.
-//   node tools/balancetest.mjs                 standard matrix, report in docs/BALANCE_REPORT_1.9.0.md
+//   node tools/balancetest.mjs                 standard matrix, report in docs/BALANCE_REPORT_2.0.0.md
 //   node tools/balancetest.mjs --quick         one short seed for a fast smoke check
-//   node tools/balancetest.mjs --years 100 --seeds 1066,2025 --out docs/report.md
+//   node tools/balancetest.mjs --years 50 --seeds 1066,2025 --out docs/report.md
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -121,6 +121,9 @@ function takeSnapshot(state, horizon, job) {
       activeProject: c.activeProject ? 1 : 0,
       wars: state.wars.filter(w => !w.ended && (w.attackers.includes(id) || w.defenders.includes(id))).length,
       alliances: (state.diplomacy.treaties || []).filter(t => (t.type === 'alliance' || t.type === 'defensive_pact') && (t.a === id || t.b === id)).length,
+      industry: Math.round((c.industrialization?.factories || 0) + (c.industrialization?.coalMines || 0) + (c.industrialization?.steelworks || 0) + (c.industrialization?.railroads || 0)),
+      pollution: Math.round((c.industrialization?.pollution || 0) * 10) / 10,
+      reforms: Object.keys(c.reforms?.active || {}).length,
     });
   }
   const avg = (k) => rows.length ? rows.reduce((n, r) => n + r[k], 0) / rows.length : 0;
@@ -132,7 +135,15 @@ function takeSnapshot(state, horizon, job) {
     horizon, rows,
     summary: {
       realms: rows.length, gold: avg('gold'), debtTotal: rows.reduce((n, r) => n + r.debt, 0), population: avg('population'), provinces: avg('provinces'),
-      techs: avg('techs'), army: avg('army'), stability: avg('stability'), trade: avg('trade'), projects: avg('projects'), overextension: avg('overextension'),
+      techs: avg('techs'), army: avg('army'), stability: avg('stability'), trade: avg('trade'), projects: avg('projects'), overextension: avg('overextension'), industry: avg('industry'), pollution: avg('pollution'), reforms: avg('reforms'),
+      advancedStages: alive.filter(c => ['centralised_monarchy', 'administrative_state', 'industrialising_state', 'modernising_civilisation'].includes(c.civStage)).length,
+      industrialisingRealms: alive.filter(c => ['industrialising_state', 'modernising_civilisation'].includes(c.civStage)).length,
+      coalOutput: provsAll.reduce((n, p) => n + (p.buildings?.coal_mine || 0), 0), steelOutput: provsAll.reduce((n, p) => n + (p.buildings?.steelworks || 0), 0), railroads: provsAll.reduce((n, p) => n + (p.buildings?.railroad || 0), 0),
+      pollutionAvg: provsAll.length ? provsAll.reduce((n, p) => n + (p.pollution || 0), 0) / provsAll.length : 0,
+      organizations: (state.organizations || []).filter(o => o.active).length, orgMemberships: (state.organizations || []).filter(o => o.active).reduce((n, o) => n + o.members.length, 0),
+      movements: alive.reduce((n, c) => n + Object.values(c.movements || {}).filter(m => (m.strength || 0) >= 10).length, 0),
+      civStageHist: histKey('history.civStage'), reformHist: histKey('history.reformEnacted'), orgHist: histKey('history.orgFounded'), movementHist: histKey('history.movementAddressed'),
+      avgLegitimacy: alive.length ? alive.reduce((n, c) => n + (c.legitimacy || 0), 0) / alive.length : 0,
       activeProjects: rows.reduce((n, r) => n + r.activeProject, 0),
       warsActive: state.wars.filter(w => !w.ended).length,
       peaceTreaties: state.wars.filter(w => w.ended).length,
@@ -210,19 +221,20 @@ function buildReport(results, config) {
     byHorizon[h] = snaps;
   }
   const avgSummary = (snaps) => {
-    const out = {}; const keys = ['gold', 'debtTotal', 'population', 'provinces', 'techs', 'army', 'stability', 'trade', 'projects', 'overextension', 'activeProjects', 'warsActive', 'peaceTreaties', 'treaties', 'loans', 'coalitions', 'maxGold', 'inflation', 'inflationAvg', 'crisisAvg', 'civilWarsActive', 'civilWars', 'revolutions', 'revolts', 'warDeclarations', 'sieges', 'espionage', 'secretTreaties', 'sanctions', 'ultimatums', 'congresses', 'cityIdentities', 'tensionAvg', 'resistanceAvg', 'minorityProvs', 'rebelsAlive', 'navalInvasions', 'independenceAvg', 'highIndependence', 'urbanShare', 'investmentTotal', 'migrationTotal', 'bondsTotal', 'aiDecisions', 'warTollRealms', 'reconstructionProvs', 'totalPop'];
+    const out = {}; const keys = ['gold', 'debtTotal', 'population', 'provinces', 'techs', 'army', 'stability', 'trade', 'projects', 'overextension', 'activeProjects', 'warsActive', 'peaceTreaties', 'treaties', 'loans', 'coalitions', 'maxGold', 'inflation', 'inflationAvg', 'crisisAvg', 'civilWarsActive', 'civilWars', 'revolutions', 'revolts', 'warDeclarations', 'sieges', 'espionage', 'secretTreaties', 'sanctions', 'ultimatums', 'congresses', 'cityIdentities', 'tensionAvg', 'resistanceAvg', 'minorityProvs', 'rebelsAlive', 'navalInvasions', 'independenceAvg', 'highIndependence', 'urbanShare', 'investmentTotal', 'migrationTotal', 'bondsTotal', 'aiDecisions', 'warTollRealms', 'reconstructionProvs', 'totalPop', 'industry', 'pollution', 'reforms', 'advancedStages', 'industrialisingRealms', 'coalOutput', 'steelOutput', 'railroads', 'pollutionAvg', 'organizations', 'orgMemberships', 'movements', 'civStageHist', 'reformHist', 'orgHist', 'movementHist', 'avgLegitimacy'];
     for (const k of keys) out[k] = snaps.length ? snaps.reduce((n, x) => n + x.snap.summary[k], 0) / snaps.length : 0;
     out.realms = snaps.length ? snaps.reduce((n, x) => n + x.snap.summary.realms, 0) / snaps.length : 0;
     return out;
   };
   const lines = [];
-  lines.push('# Caldrith Grand Strategy 1.9.0 – Balance Report');
+  lines.push('# Caldrith Grand Strategy 2.0.0 – Balance Report');
   lines.push('');
   lines.push(`Generated by \`tools/balancetest.mjs\` on ${new Date().toISOString().slice(0, 10)}.`);
   lines.push('');
   lines.push('## Method');
   lines.push('');
-  lines.push('- Observer simulations: all eight realms are controlled by the normal AI. The human player is not passive; no realm receives extra gold, research or troops for the difficulty level.');
+  lines.push('- Observer simulations on the 192-province expanded world: all eight realms are controlled by the normal AI. The human player is not passive; no realm receives extra gold, research or troops for the difficulty level.');
+  lines.push('- Civilisation stage starts differ by realm (tribal to administrative), reforms cost gold and influence, and industry follows real coal, factory, railway and technology requirements.');
   lines.push('- Long-run matrix: seeds ' + config.seeds.join(', ') + ', horizons ' + config.horizons.join(', ') + ' years, difficulty standard.');
   lines.push('- Difficulty matrix: difficulties ' + config.difficulties.join(', ') + ', ' + config.diffYears + ' years, seed ' + config.diffSeeds.join(', ') + '.');
   lines.push('- Stress scenarios: peace, long wars, economic crisis, expansion, alliances and trade dependencies, each ' + config.scenYears + ' years, seed ' + config.scenSeeds.join(', ') + '. Scenarios change diplomacy, war or trade conditions only; they do not add resources.');
@@ -250,7 +262,13 @@ function buildReport(results, config) {
   lines.push('');
   lines.push(mdTable(['Horizon', 'Independence avg', 'Provinces 50+ independence', 'Urban share', 'Crown investment levels', 'Outstanding bonds', 'Monthly internal migrants', 'Recorded AI decisions', 'Realms under war toll', 'War-damaged provinces'], longRows3));
   lines.push('');
-  lines.push('Living-world metrics come from the 1.9.0 systems: provincial independence movements, urbanisation, crown investment, domestic bonds, internal migration, AI decision memory, war tolls and reconstruction.');
+  const longRows4 = config.horizons.map(h => {
+    const a = avgSummary(byHorizon[h] || []);
+    return [h + ' y', f1(a.advancedStages), f1(a.industrialisingRealms), f1(a.industry), f1(a.pollution), f1(a.pollutionAvg), f1(a.coalOutput), f1(a.steelOutput), f1(a.railroads), f1(a.reforms), f1(a.avgLegitimacy), f1(a.organizations), f1(a.movements), f1(a.civStageHist), f1(a.reformHist)];
+  });
+  lines.push(mdTable(['Horizon', 'Realms in centralised+ stages', 'Industrialising realms', 'Industrial buildings avg', 'Pollution avg', 'Province pollution avg', 'Coal mines', 'Steelworks', 'Railroads', 'Active reforms avg', 'Legitimacy avg', 'Active organisations', 'Strong movements', 'Stage advances', 'Reforms enacted'], longRows4));
+  lines.push('');
+  lines.push('Living-world metrics come from the 1.9.0 systems: provincial independence movements, urbanisation, crown investment, domestic bonds, internal migration, AI decision memory, war tolls and reconstruction. 2.0.0 adds civilisation stages, professions, reforms, movements, international organisations, coal, steel, railroads and industrial pollution, all driven by the same simulated economy.');
   lines.push('');
   const lastH = config.horizons[config.horizons.length - 1];
   const firstH = config.horizons[0];
@@ -301,6 +319,7 @@ function buildReport(results, config) {
   lines.push('');
   lines.push('- Compare realms inside each matrix, not one single run. Growth depends on rulers, geography, personalities and neighbours.');
   lines.push('- The project and economy systems are working when project levels rise over decades, gold reserves do not simply grow without bound for every realm, and debt rises after crises or long wars and falls again in peace.');
+  lines.push('- 2.0.0 industrialisation is gradual: coal mines, factories, steelworks and railroads appear only where technology, infrastructure, resources and AI or player investment allow. Civilisation stages advance from institutions, literacy, urbanisation and industry, not from a timer.');
   lines.push('- 1.9.0 balance systems: regional prices follow local supply and demand, shortages slow research and construction, domestic bonds carry real coupons and credit ratings price new debt, and crown investment turns gold into permanent provincial output. Population growth and migration follow living standards, war damage, unemployment and urban markets; cultural autonomy lowers independence movements. AI realms use the same budgets and resources as the player, remember wars, prepare before wars and borrow through bonds.');
   lines.push('- Difficulty changes AI planning and decision quality only. This report does not apply resource bonuses per difficulty, so differences between difficulty rows reflect AI behaviour and starting conditions at that seed.');
   lines.push('- Scenario rows are stress tests with scripted diplomacy or shocks (for example forced wars). Use them to spot extreme outcomes, not as the normal balance baseline.');
@@ -318,7 +337,7 @@ function buildReport(results, config) {
 
 function parseArgs() {
   const args = process.argv.slice(2);
-  const opt = { quick: args.includes('--quick'), out: 'docs/BALANCE_REPORT_1.9.0.md', workers: Math.max(1, Math.min(4, os.cpus().length)) };
+  const opt = { quick: args.includes('--quick'), out: 'docs/BALANCE_REPORT_2.0.0.md', workers: Math.max(1, Math.min(4, os.cpus().length)) };
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--out') opt.out = args[++i];
     else if (args[i] === '--workers') opt.workers = Math.max(1, Number(args[++i]) || 1);
@@ -332,15 +351,15 @@ async function main() {
   const opt = parseArgs();
   const config = {
     seeds: opt.seeds || (opt.quick ? [1066] : [1066, 2025, 7777]),
-    horizons: opt.years ? [15, 30, 50, 100].filter(h => h <= opt.years) : [15, 30, 50, 100],
+    horizons: opt.years ? [15, 30, 50, 100].filter(h => h <= opt.years) : [15, 30, 50],
     difficulties: GS_AI_DIFFICULTY_IDS,
-    diffYears: opt.quick ? 15 : 30, diffSeeds: [1066],
-    scenYears: opt.quick ? 15 : 30, scenSeeds: [4242],
+    diffYears: opt.quick ? 15 : 20, diffSeeds: [1066],
+    scenYears: opt.quick ? 15 : 20, scenSeeds: [4242],
     out: opt.out,
   };
   if (opt.quick) config.seeds = config.seeds.slice(0, 1);
   const jobs = [];
-  const longYears = opt.years || (opt.quick ? 15 : 100);
+  const longYears = opt.years || (opt.quick ? 15 : 50);
   for (const seed of config.seeds) jobs.push({ id: 'long-' + seed, group: 'long', seed, difficulty: 'standard', scenario: 'baseline', years: longYears, horizons: config.horizons.filter(h => h <= longYears) });
   for (const d of config.difficulties) jobs.push({ id: 'diff-' + d, group: 'difficulty', seed: config.diffSeeds[0], difficulty: d, scenario: 'baseline', years: config.diffYears, horizons: [config.diffYears] });
   for (const sc of ['peace', 'long_war', 'crisis', 'expansion', 'alliances', 'dependencies']) jobs.push({ id: 'scen-' + sc, group: 'scenario', seed: config.scenSeeds[0], difficulty: 'standard', scenario: sc, years: config.scenYears, horizons: [config.scenYears] });

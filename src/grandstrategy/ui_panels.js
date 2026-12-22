@@ -30,10 +30,13 @@ import { GS_CIVIL_WAR_FACTIONS, GS_SPY_MISSIONS, GS_SPY_MISSION_BY_ID, GS_CITY_I
 import { CRISIS_STAGE_LABELS, CIVIL_WAR_ACTION_COSTS, crisisPressure, factionSupport } from './crisis.js';
 import { networkOf, missionChance, discoveryRisk, missionAvailable } from './espionage.js';
 import { OCCUPATION_POLICIES, SETTLEMENT_TIER_NAMES } from './society.js';
+import { renderEmpirePanel, renderTutorial, GS_WORLD_DETAILS, GS_TUTORIALS } from './ui_empires.js';
 
 export const PANELS = [
   { id: 'overview', name: 'Country overview', icon: 'crown', group: 'Realm' },
+  { id: 'civilization', name: 'Civilization', icon: 'crown', group: 'Realm' },
   { id: 'politics', name: 'Politics', icon: 'scales', group: 'Realm' },
+  { id: 'reforms', name: 'Reforms and movements', icon: 'scales', group: 'Realm' },
   { id: 'factions', name: 'Factions and civil war', icon: 'laurel', group: 'Realm' },
   { id: 'government', name: 'Government', icon: 'throne', group: 'Realm' },
   { id: 'court', name: 'Royal court', icon: 'knight', group: 'Realm' },
@@ -41,6 +44,7 @@ export const PANELS = [
   { id: 'economy', name: 'Economy', icon: 'coins', group: 'Governance' },
   { id: 'construction', name: 'Construction', icon: 'hammer', group: 'Governance' },
   { id: 'trade', name: 'Trade', icon: 'trade', group: 'Governance' },
+  { id: 'industry', name: 'Industry and policy', icon: 'hammer', group: 'Governance' },
   { id: 'research', name: 'Research', icon: 'book', group: 'Governance' },
   { id: 'decisions', name: 'Decisions', icon: 'seal', group: 'Governance' },
   { id: 'diplomacy', name: 'Diplomacy', icon: 'envelope', group: 'Foreign affairs' },
@@ -57,7 +61,7 @@ export const PANELS = [
 ];
 
 export function gsi(name, cls = '') { return `<i class="gsi gsi-${name}${cls ? ' ' + cls : ''}" aria-hidden="true"></i>`; }
-const RES_ICONS = { food: 'wheat', timber: 'timber', stone: 'stone', iron: 'iron', horses: 'knight', tools: 'hammer', cloth: 'tag', salt: 'scales', luxury: 'crown' };
+const RES_ICONS = { food: 'wheat', timber: 'timber', stone: 'stone', iron: 'iron', horses: 'knight', tools: 'hammer', cloth: 'tag', salt: 'scales', luxury: 'crown', coal: 'hammer', steel: 'iron' };
 function resourceIcon(id) { return gsi(RES_ICONS[id] || 'coin'); }
 export function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 export function fmt(n, d = 0) { const v = Number(n) || 0; return v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
@@ -1051,7 +1055,7 @@ function renderStatistics(ctx) {
     <table class="gs-tbl"><thead><tr><th>#</th><th>${t('Realm')}</th><th>${esc(t(labels[cat]))}</th></tr></thead><tbody>
       ${rows.map((r, i) => `<tr class="${r.id === s.playerId ? 'me' : ''}"><td>${i + 1}</td><td>${flag(s.countries[r.id], 20)} ${esc(t(r.name))}</td><td>${fmtVal(r[cat] || 0)}</td></tr>`).join('')}
     </tbody></table>
-    ${c ? `<div class="gs-sec-title">${t('Charts over time')}</div><div class="chips">${[['population', 'Population'], ['economy', 'Economy'], ['prestige', 'Prestige'], ['treasury', 'Treasury'], ['army', 'Army']].map(([id, label]) => `<button class="chip ${(ctx.ui.chartCat || 'population') === id ? 'gold' : ''}" data-gs-act="chart-cat" data-id="${id}">${esc(t(label))}</button>`).join('')}</div>
+    ${c ? `<div class="gs-sec-title">${t('Charts over time')}</div><div class="chips">${[['population', 'Population'], ['economy', 'Economy'], ['output', 'Economic output'], ['industry', 'Industry'], ['stability', 'Stability'], ['legitimacy', 'Legitimacy'], ['prestige', 'Prestige'], ['treasury', 'Treasury'], ['army', 'Army']].map(([id, label]) => `<button class="chip ${(ctx.ui.chartCat || 'population') === id ? 'gold' : ''}" data-gs-act="chart-cat" data-id="${id}">${esc(t(label))}</button>`).join('')}</div>
     <canvas id="gsStatChart" width="560" height="170" class="gs-chart"></canvas><div class="small muted">${t('Points show yearly values for your realm.')}</div>` : ''}
     <div class="gs-sec-title">${t('Country comparison')}</div>
     <div class="small muted">${t('Every ranking uses its own measure. There is no single score that decides the worth of a realm.')}</div>
@@ -1180,6 +1184,7 @@ export function renderPanel(ctx, panelId) {
     case 'history': return renderHistory(ctx);
     case 'achievements': return renderAchievements(ctx);
     case 'decisions': return renderDecisions(ctx);
+    case 'civilization': case 'reforms': case 'industry': return renderEmpirePanel(ctx, panelId);
     default: return renderOverview(ctx);
   }
 }
@@ -1231,7 +1236,7 @@ export function renderStartScreen(state, ui, scenarios = GS_SCENARIOS) {
   const diffDef = GS_AI_DIFFICULTIES[difficulty] || GS_AI_DIFFICULTIES.standard;
   const seed = Number(ui.startSeed ?? 1066) || 1066;
   let dossier = null;
-  try { dossier = countryDossier(sel.id, chosen.id, seed, difficulty); } catch (err) { dossier = null; }
+  try { dossier = countryDossier(sel.id, chosen.id, seed, difficulty, ui.startWorldDetail || 'expanded'); } catch (err) { dossier = null; }
   const d = dossier || {
     capitalName: chosen.capitalName || chosen.capital, governmentInfo: GS_GOVERNMENTS[chosen.government], ruler: chosen.ruler, heir: null,
     difficulty: GS_COUNTRY_DIFFICULTY[chosen.difficulty] || GS_COUNTRY_DIFFICULTY.moderate, difficultyId: chosen.difficulty,
@@ -1312,6 +1317,9 @@ export function renderStartScreen(state, ui, scenarios = GS_SCENARIOS) {
         </div>
         <div class="start-controls">
           <label class="gs-field"><span>${t('World seed')}</span><input id="gsStartSeed" class="gs-input" type="number" value="${esc(ui.startSeed ?? 1066)}"></label>
+          <div class="gs-sec-title">${t('World setting')}</div>
+          <div class="chips">${Object.entries(GS_WORLD_DETAILS).map(([id, wd]) => `<button class="chip ${(ui.startWorldDetail || 'expanded') === id ? 'gold' : ''}" data-gs-act="start-world" data-id="${id}" title="${esc(t(wd.desc))}">${esc(t(wd.name))}</button>`).join('')}</div>
+          <div class="small muted">${esc(t(GS_WORLD_DETAILS[ui.startWorldDetail || 'expanded']?.desc || ''))}</div>
           <label class="gs-check"><input type="checkbox" id="gsStartObserver" ${ui.startObserver ? 'checked' : ''}><span><b>${t('Observer Mode')}</b><small>${t('watch the world without controlling a country')}</small></span></label>
         </div>
         <button class="gs-btn primary big start-go" data-gs-act="start-game">${gsi('play')} ${t('Begin the chronicle')}</button>
@@ -1350,11 +1358,14 @@ export function renderSettingsModal(ctx) {
       <label class="gs-inline"><input type="checkbox" data-gs-change="setting" data-key="showBorders" ${set.showBorders !== false ? 'checked' : ''}> ${t('Show province borders')}</label>
       <label class="gs-inline"><input type="checkbox" data-gs-change="setting" data-key="showLabels" ${set.showLabels !== false ? 'checked' : ''}> ${t('Show map labels')}</label>
       <label class="gs-inline"><input type="checkbox" data-gs-change="setting" data-key="autosave" ${set.autosave !== false ? 'checked' : ''}> ${t('Yearly autosave')}</label>
+      <label class="gs-inline"><input type="checkbox" data-gs-change="setting" data-key="tutorials" ${set.tutorials !== false ? 'checked' : ''}> ${t('Show tutorials for new games')}</label>
     </div>
+    <div class="gs-sec-title">${t('Tutorial')}</div>
+    <div class="gs-actions"><button class="gs-btn tiny" data-gs-act="tutorial-modal">${gsi('book')} ${t('Open tutorial')}</button><span class="small muted">${t('Eight short topics explain the economy, diplomacy, army logistics, provinces, politics, industry and advanced strategy.')}</span></div>
     <div class="gs-sec-title">${t('Language')}</div>
     <div class="chips">${ctx.langs.map(l => `<button class="chip ${ctx.lang === l.id ? 'gold' : ''}" data-gs-act="lang" data-id="${l.id}">${esc(l.name)}</button>`).join('')}</div>
     <div class="gs-sec-title">${t('Controls')}</div>
-    <div class="small muted">${t('Space: pause · 1–5: speed · M: next map mode · B: borders · L: labels · F: focus capital · H: help · S: saves · arrows or WASD: pan · +/−: zoom · Esc: close')}</div>
+    <div class="small muted">${t('Space: pause · 1–5: speed · M: next map mode · B: borders · L: labels · F: focus capital · T: tutorial · H: help · S: saves · arrows or WASD: pan · +/−: zoom · Esc: close')}</div>
     <div class="gs-sec-title">${t('Mods')}</div>
     <div class="small muted">${t('Validated JSON mod packs can add technologies, focuses, events, decisions, buildings, army templates and map modes. A bad pack is rejected as a whole.')}</div>
     <div class="gs-actions"><input type="file" id="gsModFile" accept=".json,application/json" class="gs-input tiny"><button class="gs-btn tiny primary" data-gs-act="apply-mod">${t('Load mod pack')}</button><button class="gs-btn tiny" data-gs-act="remove-mods">${t('Remove mods')}</button></div>
@@ -1365,7 +1376,11 @@ export function renderSettingsModal(ctx) {
 
 export function renderNotifications(ctx) {
   const s = ctx.state;
-  const list = s.notifications.filter(n => s.playerId == null || n.countryId === s.playerId || n.countryId === undefined).slice(-60).reverse();
+  const filter = ctx.ui.notifFilter || 'all';
+  const all = s.notifications.filter(n => s.playerId == null || n.countryId === s.playerId || n.countryId === undefined);
+  const counts = { all: all.length, info: all.filter(n => n.type !== 'good' && n.type !== 'warn' && n.type !== 'bad').length, good: all.filter(n => n.type === 'good').length, warn: all.filter(n => n.type === 'warn').length };
+  const list = all.filter(n => filter === 'all' || (filter === 'info' ? n.type !== 'good' && n.type !== 'warn' && n.type !== 'bad' : n.type === filter)).slice(-60).reverse();
   return `<div class="panel-pad"><div class="gs-row"><h3>${t('Notifications')}</h3><button class="gs-btn tiny" data-gs-act="clear-notifications">${t('Mark all read')}</button></div>
+    <div class="chips">${[['all', 'All'], ['good', 'Good news'], ['info', 'Information'], ['warn', 'Warnings']].map(([id, label]) => `<button class="chip ${filter === id ? 'gold' : ''}" data-gs-act="notif-filter" data-id="${id}">${t(label)} (${counts[id] ?? 0})</button>`).join('')}</div>
     ${list.length ? list.map(n => `<div class="gs-row-card notif-${n.type}"><div><span class="small muted">${esc(n.date)}</span> · <span>${esc(entryText(n))}</span></div></div>`).join('') : `<div class="muted">${t('No notifications.')}</div>`}</div>`;
 }

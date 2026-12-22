@@ -1,6 +1,6 @@
 // Grand Strategy world map: deterministic province raster over Europe, borders, adjacency, sea crossings and polygons.
 import { EUROPE_BOUNDS, europeCountryAt, europeLandAt } from '../mapgen.js';
-import { GS_COUNTRIES, GS_PROVINCE_SEEDS } from './data_countries.js';
+import { GS_COUNTRIES, GS_PROVINCE_SEEDS, GS_CLASSIC_PROVINCE_IDS } from './data_countries.js';
 import { GS_TERRAINS } from './data_world.js';
 
 export const GRID_W = 160;
@@ -96,12 +96,17 @@ function traceRings(w, h, cells) {
   return rings;
 }
 
-export function buildWorld(seed = 1) {
-  const cacheKey = 'w|' + seed;
+export function normalizeWorldDetail(detail) { return detail === 'classic' ? 'classic' : 'expanded'; }
+export function provinceSeedsForWorld(detail = 'expanded') {
+  return normalizeWorldDetail(detail) === 'classic' ? GS_PROVINCE_SEEDS.filter(d => GS_CLASSIC_PROVINCE_IDS.has(d.id)) : GS_PROVINCE_SEEDS;
+}
+export function buildWorld(seed = 1, detail = 'expanded') {
+  const worldDetail = normalizeWorldDetail(detail);
+  const cacheKey = 'w|' + seed + '|' + worldDetail;
   if (WORLD_CACHE.has(cacheKey)) return WORLD_CACHE.get(cacheKey);
   const w = GRID_W, h = GRID_H, n = w * h;
   const countryIndex = Object.fromEntries(GS_COUNTRIES.map((c, i) => [c.id, i]));
-  const provinceDefs = GS_PROVINCE_SEEDS.map((d, idx) => ({ ...d, index: idx, ci: countryIndex[d.country] }));
+  const provinceDefs = provinceSeedsForWorld(worldDetail).map((d, idx) => ({ ...d, index: idx, ci: countryIndex[d.country] }));
   const byCountry = GS_COUNTRIES.map((c, ci) => provinceDefs.filter(p => p.ci === ci));
   const cellProv = new Int16Array(n).fill(-1);
   const cellCountry = new Int8Array(n).fill(-1);
@@ -220,12 +225,12 @@ export function buildWorld(seed = 1) {
   }
   for (const pr of provinces) pr.seaNeighbors = [...seaSets[pr.index]].sort((a, b) => a - b);
 
-  const world = { w, h, seed, grid: { w, h }, cellProv, cellCountry, cellSea, provinces };
+  const world = { w, h, seed, detail: worldDetail, grid: { w, h }, cellProv, cellCountry, cellSea, provinces };
   WORLD_CACHE.set(cacheKey, world);
   return world;
 }
 
-export function getWorld(seed = 1) { return buildWorld(seed); }
+export function getWorld(seed = 1, detail = 'expanded') { return buildWorld(seed, detail); }
 export function provinceAtCell(world, x, y) {
   if (x < 0 || y < 0 || x >= world.w || y >= world.h) return -1;
   return world.cellProv[y * world.w + x];

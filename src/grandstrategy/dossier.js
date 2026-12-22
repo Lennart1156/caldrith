@@ -19,11 +19,11 @@ export function capitalNameOf(defOrId) {
   return def?.capitalName || PROVIDENCE_NAMES[def?.capital] || def?.capital || '';
 }
 
-function buildDossier(scenarioId, countryId, seed, difficulty) {
+function buildDossier(scenarioId, countryId, seed, difficulty, worldDetail = 'expanded') {
   const def = GS_COUNTRY_BY_ID[countryId];
   if (!def) return null;
   const scenario = GS_SCENARIO_BY_ID[scenarioId] || GS_SCENARIOS[0];
-  const state = createState({ scenarioId: scenario.id, seed, playerId: countryId, difficulty });
+  const state = createState({ scenarioId: scenario.id, seed, playerId: countryId, difficulty, worldDetail });
   const c = state.countries[countryId];
   initializeObjectives(state, c);
   const provs = countryProvinces(state, countryId);
@@ -95,10 +95,11 @@ function buildDossier(scenarioId, countryId, seed, difficulty) {
   };
 }
 
-export function countryDossier(scenarioId, countryId, seed = 1066, difficulty = 'standard') {
-  const key = [scenarioId, countryId, Number(seed) || 1066, normalizeDifficulty(difficulty)].join('|');
+export function countryDossier(scenarioId, countryId, seed = 1066, difficulty = 'standard', worldDetail = 'expanded') {
+  const wd = worldDetail === 'classic' ? 'classic' : 'expanded';
+  const key = [scenarioId, countryId, Number(seed) || 1066, normalizeDifficulty(difficulty), wd].join('|');
   if (cache.has(key)) return cache.get(key);
-  const dossier = buildDossier(scenarioId, countryId, Number(seed) || 1066, normalizeDifficulty(difficulty));
+  const dossier = buildDossier(scenarioId, countryId, Number(seed) || 1066, normalizeDifficulty(difficulty), wd);
   if (dossier) {
     if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value);
     cache.set(key, dossier);

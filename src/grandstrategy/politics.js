@@ -175,8 +175,8 @@ export function processPoliticsMonth(state) {
     c.influence = Math.min(100, c.influence + 0.6 + (mods.diploMult || 0) * 2);
     const provsCult = provs.filter(p => p.culture === c.culture).length;
     const provsRel = provs.filter(p => p.religion === c.religion).length;
-    c.cultureInfluence = Math.round((c.prestige * 0.25 + (provsCult / Math.max(1, provs.length)) * 30 + (c.focusDone || []).filter(f => ['cultural_institutions', 'religious_institutions', 'scientific_advancement'].includes(f)).length * 6 + (mods.cultureInfluence || 0) * 80 + c.unity * 0.15) * 10) / 10;
-    c.religiousInfluence = Math.round(((c.laws.religious_tolerance === 'strict_faith' ? 18 : 8) + (provsRel / Math.max(1, provs.length)) * 30 + (c.tolerance * 0.15) + (c.policies.religion === 'established_faith' ? 10 : 0) + (mods.cultureInfluence || 0) * 20) * 10) / 10;
+    c.cultureInfluence = Math.round((c.prestige * 0.25 + (provsCult / Math.max(1, provs.length)) * 30 + (c.focusDone || []).filter(f => ['cultural_institutions', 'religious_institutions', 'scientific_advancement'].includes(f)).length * 6 + (mods.cultureInfluence || 0) * 80 + c.unity * 0.15 + (c.cultureInfluenceBonus || 0) * 18) * 10) / 10;
+    c.religiousInfluence = Math.round(((c.laws.religious_tolerance === 'strict_faith' ? 18 : 8) + (provsRel / Math.max(1, provs.length)) * 30 + (c.tolerance * 0.15) + (c.policies.religion === 'established_faith' ? 10 : 0) + (mods.cultureInfluence || 0) * 20 + (c.religiousInfluenceBonus || 0) * 18) * 10) / 10;
     c.treasurySummary = c.economy.lastMonth || null;
 
     // Local province stability drifts toward national stability, modified by occupation and local buildings.

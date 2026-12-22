@@ -422,7 +422,8 @@ export class UI {
       return `<div class="civ-card"><h3>${ic(c.banner)} ${c.name}</h3><div class="arch">${t('{arch} civilization', { arch: c.archetype })}</div>
         <p>${c.desc}</p><ul style="margin:0 0 8px 17px;padding:0;font-size:12px;color:#e7d9bd;line-height:1.45">${bonus}</ul>
         <div class="uni">${t('Unique unit:')} <b>${ic(uq.icon)} ${uq.name}</b> (${t(uq.cls)}, ${t('Age {age}', { age: ['I', 'II', 'III', 'IV'][uq.age] })}) — ${uq.desc}</div>
-        <div class="uni" style="margin-top:4px">${t('Unique tech:')} <b>${ic(ut.icon || 'research')} ${ut.name}</b> — ${ut.desc}</div></div>`;
+        <div class="uni" style="margin-top:4px">${t('Unique tech:')} <b>${ic(ut.icon || 'research')} ${ut.name}</b> — ${ut.desc}</div>
+        ${c.doctrineTech && TECH_BY_ID[c.doctrineTech] ? `<div class="uni" style="margin-top:4px">${t('Doctrine tech:')} <b>${ic(TECH_BY_ID[c.doctrineTech].icon || 'research')} ${TECH_BY_ID[c.doctrineTech].name}</b> — ${TECH_BY_ID[c.doctrineTech].desc}</div>` : ''}</div>`;
     }).join('');
     this.overlay(`<div class="screen">${this.head(t('Civilization Overview'), t('Eight original realms, each with its own strengths'), 'back-main')}
       <div class="civ-grid">${cards}</div></div>`);

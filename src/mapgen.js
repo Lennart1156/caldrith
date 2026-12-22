@@ -64,11 +64,13 @@ const NAME_PARTS = {
   mountains: ['Iron', 'High', 'Stone', 'Cloud', 'Grey', 'Frost'],
   rivers: ['Twin', 'Winding', 'River', 'Silver', 'Green', 'Rushing'],
   lakes: ['Mirror', 'Seven', 'Still', 'Blue', 'Clear', 'Misty'],
+  highlands: ['Grey', 'Cairn', 'Mist', 'Heather', 'Stone', 'Wind'],
+  steppe: ['Golden', 'Wide', 'Far', 'Rider', 'Amber', 'Open'],
   mixed: ['Border', 'Crossroads', 'Distant', 'Hidden', 'Untamed', 'Thousand'],
   europe: ['Old', 'Grand', 'Crowned', 'Golden', 'Ancient', 'Royal'],
   europe_nations: ['Old', 'Grand', 'Crowned', 'Golden', 'Ancient', 'Royal'],
 };
-const NAME_NOUNS = { continental: 'Basin', islands: 'Isles', archipelago: 'Reefs', desert: 'Wastes', forest: 'Woods', plains: 'Steppe', mountains: 'Ridge', rivers: 'Vale', lakes: 'Lakelands', mixed: 'Marches', europe: 'Europe', europe_nations: 'Kingdoms' };
+const NAME_NOUNS = { continental: 'Basin', islands: 'Isles', archipelago: 'Reefs', desert: 'Wastes', forest: 'Woods', plains: 'Steppe', mountains: 'Ridge', rivers: 'Vale', lakes: 'Lakelands', highlands: 'Hills', steppe: 'Grasslands', mixed: 'Marches', europe: 'Europe', europe_nations: 'Kingdoms' };
 
 // ------------------------------------------------------------------ Europe (hand-drawn map)
 // The map is drawn from polygons in longitude and latitude, so the shape of Europe stays the same at every
@@ -306,6 +308,7 @@ export function generateMap({ seed = 1, size = 88, type = 'continental', players
   // keeps its character: a broad continent for land maps, islands ringed by sea for island maps.
   const LAND_SHARE = {
     continental: 0.54, plains: 0.56, desert: 0.52, forest: 0.52, mountains: 0.52, rivers: 0.52, lakes: 0.47,
+    highlands: 0.55, steppe: 0.58,
     islands: 0.30, archipelago: 0.25,
   };
   const share = LAND_SHARE[type] || 0.52;
@@ -380,7 +383,7 @@ export function generateMap({ seed = 1, size = 88, type = 'continental', players
       if (d < r) land[i] = waterFlag ? 0 : 1;
     }
   };
-  const lakeCount = type === 'lakes' ? 7 : type === 'continental' ? 2 : type === 'desert' ? 3 : type === 'plains' ? 1 : 0;
+  const lakeCount = type === 'lakes' ? 7 : type === 'continental' ? 2 : type === 'desert' ? 3 : type === 'plains' ? 1 : type === 'highlands' ? 1 : 0;
   for (let k = 0; k < lakeCount; k++) {
     for (let a = 0; a < 40; a++) {
       const bx = rng.int(7, w - 8), by = rng.int(7, h - 8);
@@ -391,7 +394,7 @@ export function generateMap({ seed = 1, size = 88, type = 'continental', players
   }
 
   // Carve rivers
-  const riverCount = type === 'rivers' ? 3 : type === 'continental' ? rng.int(1, 2) : 0;
+  const riverCount = type === 'rivers' ? 3 : type === 'continental' ? rng.int(1, 2) : type === 'highlands' ? 1 : type === 'steppe' ? rng.int(1, 2) : 0;
   for (let r = 0; r < riverCount; r++) {
     let sx = rng.int(Math.floor(w * 0.25), Math.floor(w * 0.75));
     let sy = rng.int(Math.floor(h * 0.25), Math.floor(h * 0.75));
@@ -434,6 +437,14 @@ export function generateMap({ seed = 1, size = 88, type = 'continental', players
     } else if (type === 'desert') {
       if (e2 > 0.87 && e > 0.55) mtn[i] = 1;
       else if (e2 > 0.72) hill[i] = 1;
+    } else if (type === 'highlands') {
+      // Rolling ridges and broken hills with only occasional peaks; passes matter more than mountains.
+      if (e2 > 0.9 || (e > 0.78 && e2 > 0.72)) mtn[i] = 1;
+      else if (e2 > 0.56 || e > 0.62) hill[i] = 1;
+    } else if (type === 'steppe') {
+      // Open grassland with a few low ridges.
+      if (e2 > 0.92) mtn[i] = 1;
+      else if (e2 > 0.82) hill[i] = 1;
     } else if (islandMap) {
       if (e2 > 0.86 && e > 0.6) mtn[i] = 1;
       else if (e2 > 0.7) hill[i] = 1;
@@ -448,6 +459,8 @@ export function generateMap({ seed = 1, size = 88, type = 'continental', players
     else if (hill[i]) terrain[i] = T.HILL;
     else if (type === 'desert') terrain[i] = e < 0.56 ? T.SAND : e < 0.66 ? T.DIRT : T.PLAINS;
     else if (type === 'plains') terrain[i] = e > 0.5 ? T.PLAINS : T.GRASS;
+    else if (type === 'highlands') terrain[i] = e > 0.58 ? T.PLAINS : T.GRASS;
+    else if (type === 'steppe') terrain[i] = forestN[i] > 0.72 ? T.FOREST : e > 0.46 ? T.PLAINS : T.GRASS;
     else if (type === 'forest') terrain[i] = forestN[i] > 0.4 ? T.FOREST : e > 0.56 ? T.PLAINS : T.GRASS;
     else if (euro) {
       // More woodland in the north (Scandinavia, Finland) and in the east (Russia), open fields elsewhere.
@@ -592,6 +605,8 @@ export function generateMap({ seed = 1, size = 88, type = 'continental', players
       placeCluster(s.x, s.y, 5, 9, 13, 'tree', 2.2);
       placeCluster(s.x, s.y, 10, 15, 9, 'tree', 2.2);
       if (type === 'forest') placeCluster(s.x, s.y, 8, 14, 10, 'tree', 2.6);
+      if (type === 'steppe') placeCluster(s.x, s.y, 8, 14, 2, 'gold', 1.6);
+      if (type === 'highlands') placeCluster(s.x, s.y, 8, 14, 2, 'stone', 1.5);
     }
     // Fish near the start if water exists close by
     let fishPlaced = 0;

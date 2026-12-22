@@ -27,6 +27,7 @@ import { grantCulturalAutonomy } from './society.js';
 import { grantHomeRule, suppressMovement } from './livingworld.js';
 import { issueBond, repayBond, investProvince } from './economy.js';
 import { startMission as espStartMission } from './espionage.js';
+import { enactReform, foundOrganization, joinOrganization, leaveOrganization, setEmpireTariff, setEmbargo, addressMovement } from './empires.js';
 
 export const GS_SPEEDS = [0, 1, 2, 3, 4, 5];
 
@@ -254,6 +255,35 @@ export function dispatchCommand(state, playerId, command) {
     }
     case 'investProvince': {
       const res = investProvince(state, c, command.provinceId);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'enactReform': {
+      const res = enactReform(state, c, command.reformId);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'addressMovement': {
+      const res = addressMovement(state, c, command.movementId, command.approach);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'setTariff': {
+      const res = setEmpireTariff(state, c, command.level);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'setEmbargo': {
+      if (!getCountry(state, command.target) || command.target === c.id) return fail('Choose another realm.');
+      const res = setEmbargo(state, c, command.target, command.enabled !== false);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'foundOrganization': {
+      const res = foundOrganization(state, c, command.orgType);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'joinOrganization': {
+      const res = joinOrganization(state, c, command.orgId);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'leaveOrganization': {
+      const res = leaveOrganization(state, c, command.orgId);
       return res.ok ? res : fail(res.reason);
     }
     case 'issueBond': {

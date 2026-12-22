@@ -20,6 +20,7 @@ const mutableTargets = () => ({
   buildings: W.GS_BUILDINGS, buildingMap: W.GS_BUILDING_BY_ID, templates: W.GS_TEMPLATES, templateMap: W.GS_TEMPLATE_BY_ID,
   mapModes: W.GS_MAP_MODES, terrains: W.GS_TERRAINS, governments: P.GS_GOVERNMENTS, estates: P.GS_ESTATES,
   estateKeys: P.GS_ESTATE_KEYS, laws: P.GS_LAWS, lawMap: P.GS_LAW_BY_ID, victories: W.GS_VICTORIES,
+  doctrines: P.GS_DOCTRINES, doctrineKeys: P.GS_DOCTRINE_KEYS, traits: P.GS_TRAITS,
 });
 const storedTargets = () => ({
   countries: C.GS_COUNTRIES, countryMap: C.GS_COUNTRY_BY_ID, provinces: C.GS_PROVINCE_SEEDS, provinceMap: C.GS_PROVINCE_BY_ID,
@@ -283,6 +284,24 @@ const invalidBundles = [];
   add('policy bad effects', bundle('modtest_policy', { policies: { add: [{ area: 'culture', id: 'modtest_pol', name: 'Pol', desc: 'Pol', effects: { wizardry: 1 } }] } }));
   add('policy bad area id', bundle('modtest_policy2', { policies: { add: [{ area: 'Bad Area', id: 'modtest_pol', name: 'Pol', desc: 'Pol', effects: { stability: 1 } }] } }));
   add('victory missing desc', bundle('modtest_victory', { victories: { add: [{ id: 'modtest_vic', name: 'Vic' }] } }));
+  add('doctrine unknown effect', bundle('modtest_doc_fx', { doctrines: { add: [modDoctrine({ effects: { dragons: 1 } })] } }));
+  add('doctrine empty effects', bundle('modtest_doc_empty', { doctrines: { add: [modDoctrine({ effects: {} })] } }));
+  add('doctrine missing cost', bundle('modtest_doc_cost', { doctrines: { add: [modDoctrine({ cost: undefined })] } }));
+  add('doctrine negative cost', bundle('modtest_doc_negcost', { doctrines: { add: [modDoctrine({ cost: { influence: -3 } })] } }));
+  add('doctrine missing desc', bundle('modtest_doc_desc', { doctrines: { add: [modDoctrine({ desc: '' })] } }));
+  add('doctrine collides with base', bundle('modtest_doc_dup', { doctrines: { add: [modDoctrine({ id: 'feudal_host' })] } }));
+  add('doctrine replace missing', bundle('modtest_doc_missing', { doctrines: { replace: [modDoctrine({ id: 'no_such_doctrine' })] } }));
+  add('identity unknown modifier', bundle('modtest_id_mod', { countryIdentities: { add: [modIdentity({ mods: { wizardry: 1 } })] } }));
+  add('identity empty mods', bundle('modtest_id_empty', { countryIdentities: { add: [modIdentity({ mods: {} })] } }));
+  add('identity bad modifier value', bundle('modtest_id_bound', { countryIdentities: { add: [modIdentity({ mods: { taxMult: 99 } })] } }));
+  add('identity missing desc', bundle('modtest_id_desc', { countryIdentities: { add: [modIdentity({ desc: '' })] } }));
+  add('identity collides with base', bundle('modtest_id_dup', { countryIdentities: { add: [modIdentity({ id: 'maritime_tradition' })] } }));
+  add('objective bad kind', bundle('modtest_obj_kind', { nationalObjectives: { add: [modObjective({ kind: 'conquest_of_mars' })] } }));
+  add('objective missing reward', bundle('modtest_obj_reward', { nationalObjectives: { add: [modObjective({ reward: undefined })] } }));
+  add('objective empty reward', bundle('modtest_obj_emptyreward', { nationalObjectives: { add: [modObjective({ reward: {} })] } }));
+  add('objective bad reward key', bundle('modtest_obj_badreward', { nationalObjectives: { add: [modObjective({ reward: { unicorns: 5 } })] } }));
+  add('objective negative reward', bundle('modtest_obj_negreward', { nationalObjectives: { add: [modObjective({ reward: { gold: -10 } })] } }));
+  add('objective negative target', bundle('modtest_obj_target', { nationalObjectives: { add: [modObjective({ target: -2 })] } }));
   add('prototype pollution key', (() => { const b = bundle('modtest_proto', { techs: { add: [testTech({ effects: JSON.parse('{"__proto__": 1}') })] } }); return b; })());
 }
 
@@ -300,6 +319,15 @@ function modProvince(id, country, over = {}) {
 }
 function modScenario(over = {}) {
   return { id: 'modtest_scenario', name: 'Modtest Scenario', desc: 'A scenario for mod tests.', startDate: '1300-01-01', endDate: '1350-01-01', bonus: { gold: 50, stability: 2, researchMult: 0.05 }, playerTreasury: 250, objective: 'Test the mod loader.', ...over };
+}
+function modDoctrine(over = {}) {
+  return { id: 'modtest_doctrine', name: 'Modtest Doctrine', desc: 'A test military doctrine.', effects: { armyAtk: 0.05, armyEquip: 0.04 }, cost: { influence: 12 }, ...over };
+}
+function modIdentity(over = {}) {
+  return { id: 'modtest_identity', name: 'Modtest Identity', desc: 'A test national identity trait.', mods: { tradeMult: 0.03, stability: 1 }, ...over };
+}
+function modObjective(over = {}) {
+  return { id: 'modtest_objective', name: 'Modtest Ambition', desc: 'A test national objective.', kind: 'prosperity', target: 120, reward: { prestige: 5, influence: 6, gold: 40 }, ...over };
 }
 function modTerrain(over = {}) { return { id: 'modtest_marsh', name: 'Modtest Marsh', food: 0.9, build: 1.2, defense: 1.15, supply: 0.8, elevation: 0.1, color: '#667f63', ...over }; }
 function modGovernment(over = {}) { return { id: 'modtest_council', name: 'Modtest Council', desc: 'A test government.', mods: { tax: 0.02, stability: 1 }, ...over }; }
@@ -379,6 +407,71 @@ function modLaw(over = {}) {
   check('boot replaces keep order and update maps', P.GS_LAW_BY_ID[P.GS_LAWS[idx].id].name === 'Modtest Replaced Law' && W.GS_TERRAINS.plains.name === 'Modtest Plains' && P.GS_ESTATES[P.GS_ESTATE_KEYS[0]].name === 'Modtest Replaced Estate');
   removeMods();
   check('boot replace rollback restores base', sameSnapshot(before, snapshotAll()), diffPaths(before, snapshotAll()));
+}
+
+// ------------------------------------------------------------------ 6b. doctrines, country identities and national objectives
+{
+  const before = snapshotAll();
+  const b = bundle('modtest_2_categories', {
+    doctrines: { add: [modDoctrine(), modDoctrine({ id: 'modtest_doctrine_b', name: 'Second Doctrine', effects: { armyDef: 0.06, supplyMult: 0.04 } })] },
+    countryIdentities: { add: [modIdentity()] },
+    nationalObjectives: { add: [modObjective(), modObjective({ id: 'modtest_objective_two', name: 'Second Ambition', kind: 'research', target: 6, reward: { influence: 8 } })] },
+  });
+  const v = validateModBundle(b);
+  check('doctrine, identity and objective bundle passes validation', v.ok === true && v.errors.length === 0, JSON.stringify(v.errors));
+  check('stored national objectives emit a stored warning', v.warnings.some(w => /nationalObjectives/.test(w) && /validated and stored/.test(w)));
+  const r = applyModBundle(b);
+  check('doctrine and identity bundle applies', r.ok === true, JSON.stringify(r.errors));
+  check('runtime categories reported as applied', r.applied.includes('doctrines') && r.applied.includes('countryIdentities'));
+  check('objectives reported as stored content pack', r.stored.includes('nationalObjectives'));
+  check('new doctrine is patched into GS_DOCTRINES and GS_DOCTRINE_KEYS', P.GS_DOCTRINES.modtest_doctrine?.effects?.armyAtk === 0.05 && P.GS_DOCTRINE_KEYS.includes('modtest_doctrine') && P.GS_DOCTRINE_KEYS.includes('modtest_doctrine_b'));
+  check('new identity is patched into GS_TRAITS', P.GS_TRAITS.modtest_identity?.mods?.tradeMult === 0.03);
+  check('stored objectives are not patched into base registries', !P.GS_OBJECTIVES && !P.GS_TRAITS.modtest_objective);
+  check('stored national objectives recorded in loaded mod metadata', listLoadedMods()[0]?.storedSections.includes('nationalObjectives'));
+  const rm = removeMods();
+  check('new categories roll back completely', rm.ok && rm.removed === 1 && sameSnapshot(before, snapshotAll()), diffPaths(before, snapshotAll()));
+  check('rolled back doctrine keys no longer include mod entries', !P.GS_DOCTRINE_KEYS.includes('modtest_doctrine') && !P.GS_DOCTRINES.modtest_doctrine && !P.GS_TRAITS.modtest_identity);
+}
+{
+  // Replacements keep map/list order and doctrine keys stay stable.
+  const before = snapshotAll();
+  const b = bundle('modtest_2_replace', {
+    doctrines: { replace: [modDoctrine({ id: 'feudal_host', name: 'Feudal Host (Modtest)', effects: { recruitment: 0.1, armyDef: 0.05 }, cost: { influence: 11 } })] },
+    countryIdentities: { replace: [modIdentity({ id: 'maritime_tradition', name: 'Maritime Tradition (Modtest)', mods: { navalCap: 0.22 } })] },
+  });
+  const keysBefore = P.GS_DOCTRINE_KEYS.join(',');
+  const r = applyModBundle(b);
+  check('doctrine and identity replacements apply', r.ok === true, JSON.stringify(r.errors));
+  check('replaced doctrine keeps key position and list', P.GS_DOCTRINES.feudal_host?.name === 'Feudal Host (Modtest)' && P.GS_DOCTRINE_KEYS.join(',') === keysBefore);
+  check('replaced identity updates traits map', P.GS_TRAITS.maritime_tradition?.mods?.navalCap === 0.22);
+  removeMods();
+  check('replacement rollback restores base doctrine and identity', sameSnapshot(before, snapshotAll()), diffPaths(before, snapshotAll()));
+}
+{
+  // A country content pack can reference a national identity added in the same bundle.
+  const b = bundle('modtest_identity_country', {
+    countryIdentities: { add: [modIdentity()] },
+    countries: { add: [modCountry('modtest_realm', 'modtest_cap')] },
+    provinces: { add: [modProvince('modtest_cap', 'modtest_realm', { name: 'Modtest Capital', capital: true })] },
+  });
+  b.content.countries.add[0].traits = ['modtest_identity', 'royal_administration'];
+  const v = validateModBundle(b);
+  check('stored country accepts an identity added in the same bundle', v.ok === true, JSON.stringify(v.errors));
+  const bad = clone(b); bad.content.countries.add[0].traits = ['not_a_real_identity'];
+  const vBad = validateModBundle(bad);
+  check('stored country rejects an unknown identity with a clear error', vBad.ok === false && vBad.errors.some(e => /unknown national trait/.test(e)));
+}
+{
+  // Transactional guarantee: a bundle with a valid runtime part and an invalid stored part applies nothing at all.
+  const before = snapshotAll();
+  const b = bundle('modtest_2_partial', {
+    doctrines: { add: [modDoctrine()] },
+    countryIdentities: { add: [modIdentity({ mods: { badModifier: 1 } })] },
+  });
+  const v = validateModBundle(b);
+  const r = applyModBundle(b);
+  check('partly invalid 2.0 bundle is rejected before any mutation', v.ok === false && r.ok === false && !P.GS_DOCTRINES.modtest_doctrine && !P.GS_TRAITS.modtest_identity && listLoadedMods().length === 0);
+  assertNoMutation('partly invalid doctrine/identity bundle', before);
 }
 
 // ------------------------------------------------------------------ 7. safe boot hook

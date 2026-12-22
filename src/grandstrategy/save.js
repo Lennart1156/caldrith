@@ -18,6 +18,7 @@ export function saveMeta(state) {
     date: formatDate(state.date), dateKey: dateKey(state.date), year: state.date.year, dayCount: state.dayCount,
     seed: state.seed, savedAt: new Date().toISOString(), provinces: provs.length, treasury: player ? Math.round(player.treasury) : 0,
     difficulty: state.settings?.difficulty || 'standard', camera: state.settings?.camera || null, mapMode: state.settings?.mapMode || 'political',
+    worldDetail: state.settings?.worldDetail || 'expanded',
   };
 }
 
@@ -158,6 +159,38 @@ export function migrateSave(raw) {
       if (p.specialization === undefined) p.specialization = null;
     }
     schema = 5;
+  }
+  if (schema < 6) {
+    // Schema 6 (2.0.0): civilizations, professions, reforms, councils, movements, industry, tariffs and organizations.
+    // Older saves keep their 96-province Classic World; initializeState/initializeEmpires fill the new simulation fields.
+    state.trade = state.trade || {};
+    state.trade.embargoes = Array.isArray(state.trade.embargoes) ? state.trade.embargoes : [];
+    state.organizations = Array.isArray(state.organizations) ? state.organizations : [];
+    state.nextId = state.nextId || {};
+    if (!state.nextId.organization) state.nextId.organization = 1;
+    state.settings = state.settings || {};
+    const provCountOld = Object.keys(state.provinces || {}).length;
+    if (!state.settings.worldDetail) state.settings.worldDetail = state.settings.worldDetail === 'expanded' || provCountOld > 96 ? 'expanded' : 'classic';
+    for (const c of Object.values(state.countries || {})) {
+      c.tradePolicy = c.tradePolicy || { tariff: 1 };
+      if (!Number.isFinite(c.tradePolicy.tariff)) c.tradePolicy.tariff = 1;
+      c.reforms = c.reforms || { active: {}, history: [], lastEnactedDay: {} };
+      c.reforms.active = c.reforms.active || {};
+      c.reforms.history = c.reforms.history || [];
+      c.reforms.lastEnactedDay = c.reforms.lastEnactedDay || {};
+      c.organizations = Array.isArray(c.organizations) ? c.organizations : [];
+      c.embargoes = Array.isArray(c.embargoes) ? c.embargoes : [];
+      c.dynastyRelations = c.dynastyRelations || {};
+      c.royalMarriages = Array.isArray(c.royalMarriages) ? c.royalMarriages : [];
+      c.personalRelations = c.personalRelations || {};
+    }
+    for (const p of Object.values(state.provinces || {})) {
+      if (!Number.isFinite(p.industrialization)) p.industrialization = 0;
+      if (!Number.isFinite(p.pollution)) p.pollution = 0;
+      if (!p.professions) p.professions = null;
+      if (!p.religionShares) p.religionShares = null;
+    }
+    schema = 6;
   }
   if (!state.countries || typeof state.countries !== 'object' || !Object.keys(state.countries).length) throw new Error('Save data has no realms.');
   if (!state.provinces || typeof state.provinces !== 'object' || !Object.keys(state.provinces).length) throw new Error('Save data has no provinces.');

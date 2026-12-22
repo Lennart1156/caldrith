@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy AI Design
 
-Version 1.9.0 (the living world update) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
+Version 2.0.0 (The Age of Empires) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
 
 ## 1. Goals
 
@@ -169,3 +169,13 @@ Version 1.9.0 keeps the same no-bonus, staggered-thinking AI and adds:
 - **Trade routes and economic crises:** AI protects important trade routes (`tradeProtection`), reacts to economic crises via bonds (`aiFinanceBondsAndCrisis`), credit rating and spending cuts, and slows or resumes construction to match its situation.
 - **Province development by personality:** construction and Crown Investment follow personality specialisation (`provinceBordersRealm`, `frontierOpposite`, `aiCrownInvestment`), while internal unrest is managed with autonomy, home rule or suppression (`aiInternalUnrest`).
 - **Explainable decisions:** every AI decision is recorded via `aiNote` (`ai_log.js`) with a stable key, reason and variables, shown in the Intelligence panel (`recentDecisions`) and translated in EN/DE/PL through `entryText()`.
+
+## 2.0.0 — reform, industry and research priorities
+
+Version 2.0.0 adds no AI bonuses. AI realms use the same validated command paths and pay the same costs as the player:
+
+- **Reforms:** AI considers reforms about every 19 days with a 240-day cooldown once it holds a modest reserve, scores options by personality and estate impact, and only enacts reforms that pass the same gold, influence, stage, technology, legitimacy and cooldown checks as the player.
+- **Industry:** realms at feudal stage or above with an industrial technology and a reserve may queue coal mines (where coal potential and population allow), factories (with workshop, population and infrastructure), steelworks (after a factory and coal mine) and railroads (after roads and development), paying the same rising price level and resources.
+- **Research:** industrial, energy and metallurgy branches gain priority for realms whose goals include industrialisation or that already hold the prerequisites, so industrial technologies appear more often in longer observer games.
+- **Factions, councils, movements:** AI still receives the same council support and movement pressure rules; movements feed crisis pressure and are handled through existing AI unrest management.
+- **Classic RTS AI:** research priorities now also weigh the second civilization technology and gunpowder/siege technologies; siege production and targeting were improved.

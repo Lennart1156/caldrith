@@ -9,6 +9,8 @@ export const GS_RESOURCES = [
   { id: 'cloth', name: 'Cloth', color: '#b26e92', basePrice: 2.0 },
   { id: 'salt', name: 'Salt', color: '#d4d4cc', basePrice: 1.8 },
   { id: 'luxury', name: 'Luxury Goods', color: '#d0a13f', basePrice: 3.2 },
+  { id: 'coal', name: 'Coal', color: '#4c4c50', basePrice: 1.8 },
+  { id: 'steel', name: 'Steel', color: '#9aa9b8', basePrice: 3.4 },
 ];
 export const GS_RESOURCE_IDS = GS_RESOURCES.map(r => r.id);
 export const GS_RESOURCE_BY_ID = Object.fromEntries(GS_RESOURCES.map(r => [r.id, r]));
@@ -38,6 +40,12 @@ export const GS_BUILDINGS = [
   { id: 'university', name: 'University', desc: 'Masters and students advance science and administration.', cost: { gold: 170, timber: 30, stone: 40 }, days: 160, maxLevel: 1, requires: { school: 1 }, effects: { education: 0.7, researchMult: 0.025, adminMult: 0.015 }, icon: 'university' },
   { id: 'bridge', name: 'Bridges and Culverts', desc: 'Stone bridges and drained crossings speed trade, supply and marches.', cost: { gold: 70, timber: 15, stone: 45 }, days: 65, maxLevel: 2, requires: { road: 1 }, effects: { infrastructure: 0.5, supplyCapacity: 1.8, tradeMult: 0.012 }, icon: 'road' },
   { id: 'granary', name: 'Public Granaries', desc: 'Crown granaries store grain against famine and feed passing armies.', cost: { gold: 80, timber: 40, stone: 15 }, days: 75, maxLevel: 3, effects: { supplyCapacity: 2.2, foodMult: 0.025, agriculture: 0.06 }, icon: 'warehouse' },
+  { id: 'coal_mine', name: 'Coal Mines', desc: 'Deeper pits raise coal for forges, factories and railways; the work is dirty and dangerous.', cost: { gold: 110, timber: 30, tools: 12 }, days: 85, maxLevel: 3, effects: { economy: 0.08, production: 0.025 }, icon: 'mine' },
+  { id: 'factory', name: 'Factories', desc: 'Brick halls of looms, forges and machines turn coal and raw goods into manufactures.', cost: { gold: 180, timber: 35, iron: 25, stone: 20 }, days: 110, maxLevel: 3, requires: { workshop: 1 }, effects: { economy: 0.16, production: 0.04, tradeMult: 0.012 }, icon: 'workshop' },
+  { id: 'steelworks', name: 'Steelworks', desc: 'Blast furnaces and rolling mills turn iron and coal into steel for tools, weapons and rails.', cost: { gold: 220, timber: 30, iron: 40, stone: 25 }, days: 140, maxLevel: 2, requires: { factory: 1, coal_mine: 1 }, effects: { economy: 0.14, production: 0.04 }, icon: 'mine' },
+  { id: 'railroad', name: 'Railways', desc: 'Iron roads, cuttings and stations move goods, grain and troops far faster than carts.', cost: { gold: 260, timber: 45, iron: 55, stone: 40 }, days: 150, maxLevel: 3, requires: { road: 1 }, effects: { infrastructure: 0.8, supplyCapacity: 3.0, tradeMult: 0.02 }, icon: 'road' },
+  { id: 'supply_depot', name: 'Supply Depots', desc: 'Crown storehouses, forage parks and remount yards feed passing armies and strengthen the supply network.', cost: { gold: 95, timber: 35, stone: 20 }, days: 70, maxLevel: 2, effects: { supplyCapacity: 3.8 }, icon: 'wagon' },
+  { id: 'hospital', name: 'Town Hospitals', desc: 'Clean water, wards and trained barber-surgeons reduce disease and raise the quality of town life.', cost: { gold: 130, stone: 35, timber: 15 }, days: 90, maxLevel: 2, effects: { education: 0.12, stability: 1 }, icon: 'church' },
 ];
 export const GS_BUILDING_BY_ID = Object.fromEntries(GS_BUILDINGS.map(b => [b.id, b]));
 
@@ -62,6 +70,7 @@ export const GS_PROVINCE_ROLES = {
   pastoral: { name: 'Horse Country', desc: 'Pastures and stud farms breed horses for trade and war.' },
   grain: { name: 'Grain Country', desc: 'Broad fields and farmsteads feed the towns and armies.' },
   frontier: { name: 'Frontier March', desc: 'Forts and hill passes guard a restless border region.' },
+  industry: { name: 'Industrial District', desc: 'Factories, steelworks and coal pits make this the workshop of the realm.' },
 };
 export const GS_TRADE_HUB_TIERS = ['Local Market', 'Market Town', 'Trade Centre', 'Great Exchange', 'Continental Entrepot'];
 export const GS_TRADE_HUB_DESCS = [
@@ -83,6 +92,9 @@ export const GS_LANDMARKS = {
   crossroads: { name: 'Crossroads', desc: 'Roads and bridges meet here, carrying people and goods.' },
   industrial_quarter: { name: 'Industrial Quarter', desc: 'Workshops, forges and fulling mills crowd this district.' },
   merchant_exchange: { name: 'Merchant Exchange', desc: 'A hall where merchants, bankers and brokers meet.' },
+  industrial_city: { name: 'Industrial City', desc: 'Chimneys, mills and crowded workers’ quarters mark a new age of industry.' },
+  railway_junction: { name: 'Railway Junction', desc: 'Iron roads meet here, carrying people, coal and goods at unheard speed.' },
+  great_hospital: { name: 'Great Hospital', desc: 'Physicians, apothecaries and clean wards serve the sick of the whole region.' },
 };
 
 export const GS_TEMPLATES = [
@@ -134,6 +146,9 @@ export const GS_SCENARIOS = [
   { id: 'broken_crowns', name: 'The War of Broken Crowns', desc: 'A disputed succession has set every neighbour against every other.', startDate: '1150-01-01', endDate: '1290-01-01', bonus: { armyDef: 0.08, stability: -2 }, playerTreasury: 200, objective: 'Reunite the broken crowns under your banner.' },
   { id: 'new_imperial_age', name: 'The New Imperial Age', desc: 'Gunpowder, banks and standing armies change the rules of power.', startDate: '1250-01-01', endDate: '1400-01-01', bonus: { researchMult: 0.06, buildSpeed: 0.05 }, playerTreasury: 260, objective: 'Forge a new empire for a new age.' },
   { id: 'sandbox', name: 'Sandbox Chronicle', desc: 'No historical pressure: watch the kingdoms live and write your own story.', startDate: '1066-01-01', endDate: '1400-01-01', bonus: { gold: 150, stability: 2 }, playerTreasury: 300, objective: 'Write your own story.' },
+  { id: 'age_of_empires', name: 'The Age of Empires', desc: 'Crowns build ministries, companies and fleets while old liberties are bargained away in councils and parliaments.', startDate: '1300-01-01', endDate: '1650-01-01', bonus: { adminMult: 0.04, researchMult: 0.03 }, playerTreasury: 280, objective: 'Build a state that outlasts its rivals.' },
+  { id: 'iron_and_steam', name: 'Iron and Steam', desc: 'Coal, rails and factories begin to remake the old kingdoms; those who master them will rule the new age.', startDate: '1450-01-01', endDate: '1800-01-01', bonus: { buildSpeed: 0.05, researchMult: 0.05 }, playerTreasury: 320, objective: 'Lead your realm into the industrial age.' },
+  { id: 'crowns_and_charters', name: 'Crowns and Charters', desc: 'Towns, guilds and great lords bargain with the crown over law, taxes and privileges.', startDate: '1215-01-01', endDate: '1500-01-01', bonus: { tradeMult: 0.05, stability: 2 }, playerTreasury: 290, objective: 'Balance crown, estates and towns without losing the realm.' },
 ];
 export const GS_SCENARIO_BY_ID = Object.fromEntries(GS_SCENARIOS.map(s => [s.id, s]));
 
@@ -183,6 +198,10 @@ export const GS_MAP_MODES = [
   { id: 'research', name: 'Research and Learning', desc: 'Literacy, schools and the owner’s research standing.' },
   { id: 'influence', name: 'Spheres of Influence', desc: 'Diplomatic blocs: federation, alliance, vassalage, guarantees and trade ties with the selected realm.' },
   { id: 'unrest', name: 'Unrest and Crisis', desc: 'Cultural tension, occupation resistance and political crisis pressure in each province.' },
+  { id: 'industrialization', name: 'Industrialisation', desc: 'Factories, coal mines, railways and the share of workers in industry.' },
+  { id: 'language', name: 'Language', desc: 'Dominant local language and regional speech of each province.' },
+  { id: 'wealth', name: 'Regional Wealth', desc: 'Living standards and accumulated regional wealth.' },
+  { id: 'civ_stage', name: 'Civilisation Stage', desc: 'Institutional development stage of each realm.' },
 ];
 
 export const GS_VICTORIES = [
@@ -212,4 +231,7 @@ export const GS_HELP_TOPICS = [
   { id: 'history', title: 'Chronicle and Historical Maps', text: 'The World Chronicle lists successions, wars, treaties, discoveries and disasters. The Statistics panel compares realms over time. In the Chronicle you can pick a past year and show that year’s borders on the map; switch back to the live map when you want to give orders.' },
   { id: 'difficulty', title: 'AI Difficulty and Realm Identity', text: 'AI difficulty changes how well computer realms plan: how often they think, how deeply they weigh options, how carefully they evaluate wars and how well they keep reserves. It never gives them extra gold, troops or combat bonuses. Each playable realm has its own government, laws, resources, economy, army, national traits, diplomatic interests and long-term objectives. During the campaign, open Intelligence and the Achievements panel to see foreign goals and your own progress.' },
   { id: 'mods', title: 'Mods and Data Validation', text: 'Most content is data-driven: technologies, focuses, events, decisions, buildings, army templates and map modes can be added by validated JSON mod packs. A bad pack is rejected as a whole and cannot damage a campaign. See MODDING.md in the repository for the bundle format.' },
+  { id: 'civ_stage', title: 'Civilisation and Institutions', text: 'Every realm develops through historical stages: tribal organisation, early and feudal kingdoms, centralised monarchy, administrative state, industrialising state and modernising civilisation. Progress follows real institutions, literacy, output and industry, so the path differs by realm. The stage shapes government, trade and reform choices.' },
+  { id: 'industry', title: 'Industry, Coal and Railways', text: 'Industrialisation appears only when infrastructure, coal, factories, workers and technology are present. Build coal mines, factories and railways; research industrial technologies; watch pollution, inequality and workers’ unrest. Factories and rails raise output and supply, but crowded towns bring disease and labour trouble.' },
+  { id: 'reforms', title: 'Reforms and Councils', text: 'Each government has its own council: royal council, parliament, city senate, clan assembly, synod or war council. Reforms are real choices with costs, requirements and estate opposition. Only one reform of each category is in force, so every path has trade-offs.' },
 ];

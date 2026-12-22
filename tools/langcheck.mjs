@@ -171,6 +171,30 @@ async function registryKeys() {
     for (const v of Object.values(gsUI.UI_KEYS?.effectLabels || {})) add(v, 'gs-ui');
     for (const v of Object.values(gsUI.UI_KEYS?.costLabels || {})) add(v, 'gs-ui');
     for (const v of gsUI.UI_KEYS?.extra || []) add(v, 'gs-ui');
+    // 2.0.0 The Age of Empires registries.
+    const gsE = await import('../src/grandstrategy/data_empires.js');
+    list(gsE.GS_CIV_STAGES, ['name', 'desc'], 'gs-empires');
+    list(gsE.GS_PROFESSIONS, ['name'], 'gs-empires');
+    dict(gsE.GS_REGIONS, ['name', 'desc'], 'gs-empires');
+    dict(gsE.GS_LANGUAGES, ['name'], 'gs-empires');
+    dict(gsE.GS_TRADITIONS, ['name', 'desc'], 'gs-empires');
+    list(gsE.GS_REFORM_CATEGORIES, ['name'], 'gs-empires');
+    list(gsE.GS_REFORMS, ['name', 'desc'], 'gs-empires');
+    dict(gsE.GS_FACTIONS, ['name', 'desc'], 'gs-empires');
+    dict(gsE.GS_COUNCILS, ['name', 'desc', 'legitimacySource'], 'gs-empires');
+    for (const sec of gsE.GS_INDUSTRY?.sectors || []) fields(sec, ['name', 'desc'], 'gs-empires');
+    list(gsE.GS_INDUSTRY?.goods || [], ['name', 'desc'], 'gs-empires');
+    dict(gsE.GS_ORGANIZATION_TYPES, ['name', 'desc'], 'gs-empires');
+    dict(gsE.GS_POLITICAL_MOVEMENTS, ['name', 'desc'], 'gs-empires');
+    dict(gsE.GS_AMBITIONS, ['name', 'desc'], 'gs-empires');
+    list(gsE.GS_TUTORIALS, ['title', 'text'], 'gs-empires');
+    dict(gsE.GS_WORLD_DETAILS, ['name', 'desc'], 'gs-empires');
+    list(gsE.GS_TARIFFS, ['name', 'desc'], 'gs-empires');
+    for (const k of ['administration', 'military', 'economy', 'education', 'religion', 'law', 'infrastructure', 'government']) add(k, 'gs-empires-ui');
+    for (const k of gsP.GS_ESTATE_KEYS || []) add(k, 'gs-empires-ui');
+    for (const s of ['Marriage claim', 'Claim', 'until', 'married', 'Serve the dynasty', 'Stage', 'Next stage', 'Ruler ambition', 'Reign since', 'Regency', 'Succession law', 'Heir', 'Family', 'Dynastic claims', 'Personal relations', 'Selected province', 'Embargoed', 'Active', 'Inactive', 'Leader', 'Cohesion', 'Entry fee', 'Minimum members', 'Province effect', 'Civilisation stage', 'Needs', 'In force']) add(s, 'gs-empires-ui');
+    // Labels used by dynamic modifier and institution lookups in ui_empires.js.
+    for (const k of ['armyAtk', 'armyDef', 'orgMult', 'supplyMult', 'navalCap', 'popGrowth', 'recruitment', 'marchSpeed', 'goldUpkeep', 'goldUpkeepDown', 'prestigePerTurn', 'legitimacyPerTurn', 'production', 'armyRecovery', 'armyEquip', 'corruptionDown', 'stability', 'legitimacy', 'unity', 'cultureInfluence', 'tolerance', 'research', 'diploMult', 'buildSpeed', 'researchMult', 'adminMult', 'foodMult', 'taxMult', 'tradeMult', 'stabilityBonus']) add(k, 'gs-empires-ui');
     const gsH = await import('../src/grandstrategy/data_history.js');
     const gsSo = await import('../src/grandstrategy/society.js');
     const gsCr = await import('../src/grandstrategy/crisis.js');

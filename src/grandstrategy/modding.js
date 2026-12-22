@@ -28,8 +28,10 @@ const MODIFIER_KEYS = new Set([
   'goldUpkeep', 'goldUpkeepDown', 'prestigePerTurn', 'legitimacyPerTurn', 'corruptionDown', 'ironUp', 'stability',
   'legitimacy', 'unity', 'cultureInfluence', 'religiousInfluence', 'population', 'prestige', 'taxRate',
   'stabilityBonus', 'tax', 'admin', 'recruit', 'research', 'diplo', 'army', 'build', 'supply', 'food', 'trade',
-  'approval', 'unrest', 'discount', 'upkeep', 'speed', 'cost', 'costMult',
+  'approval', 'unrest', 'discount', 'upkeep', 'speed', 'cost', 'costMult', 'armyEquip',
 ]);
+const MOD_OBJECTIVE_KINDS = ['growth', 'prosperity', 'development', 'research', 'diplomacy', 'military', 'stability', 'dynasty'];
+const OBJECTIVE_REWARD_KEYS = new Set(['gold', 'prestige', 'influence']);
 const SCALAR_EFFECT_KEYS = new Set(['gold', 'stability', 'legitimacy', 'prestige', 'influence', 'population']);
 const LAW_EFFECT_KEYS = new Set([...MODIFIER_KEYS, 'stability', 'legitimacy', 'taxRate', 'stabilityBonus']);
 const BUILDING_EFFECT_KEYS = new Set([
@@ -49,16 +51,17 @@ const COUNTRY_PERSONALITIES = new Set([
 const GOVERNMENT_MOD_KEYS = new Set(['tax', 'stability', 'admin', 'recruit', 'research', 'diplo', 'legitimacy']);
 
 // Sections applied immediately to the registries used by the simulation.
-const RUNTIME_SECTIONS = ['techs', 'focuses', 'events', 'decisions', 'buildings', 'templates', 'mapModes'];
+const RUNTIME_SECTIONS = ['techs', 'focuses', 'events', 'decisions', 'buildings', 'templates', 'mapModes', 'doctrines', 'countryIdentities'];
 // Content packs applied to registries before a new campaign starts (warned when loaded mid-game).
 const BOOT_SECTIONS = ['terrains', 'governments', 'estates', 'laws', 'victories'];
 // Heavy content packs: fully validated and stored, but not patched into fixed world/economy pipelines at runtime.
-const STORED_SECTIONS = ['countries', 'provinces', 'scenarios', 'resources', 'policies'];
+const STORED_SECTIONS = ['countries', 'provinces', 'scenarios', 'resources', 'policies', 'nationalObjectives'];
 const ALL_SECTIONS = [...RUNTIME_SECTIONS, ...BOOT_SECTIONS, ...STORED_SECTIONS];
 const SECTION_SHAPE = {
   techs: 'list', focuses: 'list', events: 'list', decisions: 'list', buildings: 'list', templates: 'list',
   mapModes: 'list', laws: 'list', victories: 'list', scenarios: 'list', provinces: 'list', countries: 'list',
   terrains: 'map', governments: 'map', estates: 'map', resources: 'list', policies: 'policy',
+  doctrines: 'map', countryIdentities: 'map', nationalObjectives: 'list',
 };
 
 const runtimeContext = () => ({
@@ -104,6 +107,9 @@ function existingIdSet(section) {
     case 'estates': return new Set(Object.keys(P.GS_ESTATES || {}));
     case 'laws': return new Set((P.GS_LAWS || []).map(x => x.id));
     case 'victories': return new Set((W.GS_VICTORIES || []).map(x => x.id));
+    case 'doctrines': return new Set(Object.keys(P.GS_DOCTRINES || {}));
+    case 'countryIdentities': return new Set(Object.keys(P.GS_TRAITS || {}));
+    case 'nationalObjectives': return new Set();
     case 'countries': return new Set((C.GS_COUNTRIES || []).map(x => x.id));
     case 'provinces': return new Set((C.GS_PROVINCE_SEEDS || []).map(x => x.id));
     case 'scenarios': return new Set((W.GS_SCENARIOS || []).map(x => x.id));
@@ -458,7 +464,7 @@ function validateCountry(entry, path, add, ctx) {
   if (typeof entry.personality !== 'string' || !COUNTRY_PERSONALITIES.has(entry.personality)) add(`${path}.personality`, `unsupported personality '${entry.personality ?? ''}'.`);
   if (!Array.isArray(entry.traits)) add(`${path}.traits`, 'must be an array of national trait ids.');
   else for (const [i, tr] of entry.traits.entries()) {
-    if (typeof tr !== 'string' || !politicsData.GS_TRAITS?.[tr]) add(`${path}.traits[${i}]`, `unknown national trait '${tr}'.`);
+    if (typeof tr !== 'string' || !(ctx.traits ? ctx.traits.has(tr) : politicsData.GS_TRAITS?.[tr])) add(`${path}.traits[${i}]`, `unknown national trait '${tr}'.`);
   }
   for (const role of ['ruler', 'heir']) {
     const r = entry[role], rp = `${path}.${role}`;
@@ -550,11 +556,58 @@ function validateVictory(entry, path, add) {
   validateString(entry.desc, `${path}.desc`, add, 600, 'description');
 }
 
+function validateDoctrine(entry, path, add, ctx) {
+  if (!isPlainObject(entry)) { add(path, 'must be an object.'); return; }
+  validateString(entry.name, `${path}.name`, add, 120, 'name');
+  validateString(entry.desc, `${path}.desc`, add, 1000, 'description');
+  if (!isPlainObject(entry.effects)) add(`${path}.effects`, 'must be an object of doctrine modifiers.');
+  else {
+    if (Object.keys(entry.effects).length === 0) add(`${path}.effects`, 'must contain at least one modifier.');
+    validateEffects(entry.effects, `${path}.effects`, add, ctx, { allowMods: false, modifierOnly: true, fractionalKeys: true });
+  }
+  if (entry.cost === undefined) add(`${path}.cost`, 'is required (for example { "influence": 15 }).');
+  else validateCost(entry.cost, `${path}.cost`, add, ctx);
+}
+
+function validateCountryIdentity(entry, path, add) {
+  if (!isPlainObject(entry)) { add(path, 'must be an object.'); return; }
+  validateString(entry.name, `${path}.name`, add, 120, 'name');
+  validateString(entry.desc, `${path}.desc`, add, 1000, 'description');
+  if (!isPlainObject(entry.mods)) { add(`${path}.mods`, 'must be an object of national trait modifiers.'); return; }
+  const keys = ownKeys(entry.mods);
+  if (keys.length === 0) add(`${path}.mods`, 'must contain at least one modifier.');
+  if (keys.length > 20) add(`${path}.mods`, 'has too many modifiers (max 20).');
+  for (const mk of keys) {
+    const mp = `${path}.mods.${mk}`;
+    if (!safeIdentifier(mk)) { add(mp, 'unsafe modifier key.'); continue; }
+    if (!MODIFIER_KEYS.has(mk)) { add(mp, `unknown modifier '${mk}'.`); continue; }
+    validateModifierValue(mk, entry.mods[mk], mp, add, true);
+  }
+}
+
+function validateNationalObjective(entry, path, add) {
+  if (!isPlainObject(entry)) { add(path, 'must be an object.'); return; }
+  validateString(entry.name, `${path}.name`, add, 140, 'name');
+  validateString(entry.desc, `${path}.desc`, add, 1000, 'description');
+  if (!MOD_OBJECTIVE_KINDS.includes(entry.kind)) add(`${path}.kind`, `must be one of: ${MOD_OBJECTIVE_KINDS.join(', ')}.`);
+  if (!isNumIn(entry.target, 0, 1e6)) add(`${path}.target`, 'must be between 0 and 1,000,000.');
+  if (!isPlainObject(entry.reward)) add(`${path}.reward`, 'must be an object with gold, prestige and/or influence rewards.');
+  else {
+    const keys = ownKeys(entry.reward);
+    if (keys.length === 0) add(`${path}.reward`, 'must contain at least one of gold, prestige or influence.');
+    for (const k of keys) {
+      if (!OBJECTIVE_REWARD_KEYS.has(k)) { add(`${path}.reward.${k}`, `unsupported reward key '${k}' (allowed: gold, prestige, influence).`); continue; }
+      if (!isNumIn(entry.reward[k], 0, 100000)) add(`${path}.reward.${k}`, 'must be between 0 and 100,000.');
+    }
+  }
+}
+
 const SECTION_VALIDATOR = {
   techs: validateTech, focuses: validateFocus, events: validateEvent, decisions: validateDecision, buildings: validateBuilding,
   templates: validateTemplate, mapModes: validateMapMode, scenarios: validateScenario, provinces: validateProvince,
   countries: validateCountry, resources: validateResource, terrains: validateTerrain, governments: validateGovernment,
   estates: validateEstate, laws: validateLaw, policies: validatePolicy, victories: validateVictory,
+  doctrines: validateDoctrine, countryIdentities: validateCountryIdentity, nationalObjectives: validateNationalObjective,
 };
 
 // Build the complete final id sets before validating cross-references inside the bundle.
@@ -573,6 +626,7 @@ function buildFinalSets(rawSections) {
     estates: merged(Object.keys(P.GS_ESTATES || {}).map(id => ({ id })), rawSections.estates || {}),
     laws: merged(P.GS_LAWS, rawSections.laws || {}),
     resources: merged(worldData.GS_RESOURCES, rawSections.resources || {}),
+    traits: merged(Object.keys(P.GS_TRAITS || {}).map(id => ({ id })), rawSections.countryIdentities || {}),
   };
   return ctx;
 }
@@ -741,6 +795,8 @@ const mutableRegistry = () => ({
   estates: politicsData.GS_ESTATES, estateKeys: politicsData.GS_ESTATE_KEYS,
   laws: politicsData.GS_LAWS, lawMap: politicsData.GS_LAW_BY_ID,
   victories: worldData.GS_VICTORIES,
+  doctrines: politicsData.GS_DOCTRINES, doctrineKeys: politicsData.GS_DOCTRINE_KEYS,
+  traits: politicsData.GS_TRAITS,
 });
 // GS_ESTATE_KEYS is a live binding in data_politics.js. When it is missing, fall back to Object.keys of GS_ESTATES.
 function estateKeysArray() {
@@ -781,13 +837,14 @@ function applyListSection(list, map, entries) {
   }
   rebuildListAndMap(list, map);
 }
-function applyMapSection(obj, entries, { estateKeys = null } = {}) {
+function applyMapSection(obj, entries, { estateKeys = null, keyList = null } = {}) {
   if (!isPlainObject(obj)) throw new Error('Registry map is unavailable.');
   for (const entry of [...(entries.add || []), ...(entries.replace || [])]) {
     const { id, ...rest } = entry;
     if (obj[id] !== undefined && (entries.add || []).includes(entry)) throw new Error(`Registry key '${id}' already exists.`);
     obj[id] = rest;
     if (estateKeys && !estateKeys.includes(id)) estateKeys.push(id);
+    if (keyList && !keyList.includes(id)) keyList.push(id);
   }
 }
 function applyLawsSection(entries) {
@@ -822,6 +879,8 @@ function applyPlan(plan, opts = {}) {
       if (sec.buildings) applyListSection(worldData.GS_BUILDINGS, worldData.GS_BUILDING_BY_ID, sec.buildings);
       if (sec.templates) applyListSection(worldData.GS_TEMPLATES, worldData.GS_TEMPLATE_BY_ID, sec.templates);
       if (sec.mapModes) applyListSection(worldData.GS_MAP_MODES, null, sec.mapModes);
+      if (sec.doctrines) applyMapSection(politicsData.GS_DOCTRINES, sec.doctrines, { keyList: politicsData.GS_DOCTRINE_KEYS });
+      if (sec.countryIdentities) applyMapSection(politicsData.GS_TRAITS, sec.countryIdentities);
       // Boot content packs: safe to patch before state creation; mid-game they only affect new campaigns.
       if (sec.terrains) applyMapSection(worldData.GS_TERRAINS, sec.terrains);
       if (sec.governments) applyMapSection(politicsData.GS_GOVERNMENTS, sec.governments);

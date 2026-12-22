@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy Design
 
-Version 1.9.0 · menu entry **Grand Strategy** · one dynamic 2D/3D world map
+Version 2.0.0 — The Age of Empires · menu entry **Grand Strategy** · one dynamic 2D/3D world map
 
 ## 1. Vision
 
@@ -189,3 +189,15 @@ Version 1.9.0 makes the world behave as a continuously evolving historical civil
 - **Diplomacy.** Relationship history records wars, treaties, sweeteners, sanctions, tribute and privileges; refused treaties return a concrete minimal-sweetener counteroffer; vassals can be taxed or granted privileges and can negotiate independence with gold; broken guarantees and treaties have real consequences.
 - **AI overhaul.** Every personality remembers wars and betrayals, recognises dangerous neighbours, reacts to border build-up, plans long-term diplomacy, prepares its economy and army before war, seeks peace when defeat nears, recovers after losing territory and explains each decision in Intelligence.
 - **Unified map.** WebGL context-loss recovery, adaptive quality scaling, selection without terrain rebuilds and readable entrenchment/shaken/fleet markers.
+
+## 2.0.0 — The Age of Empires
+
+Version 2.0.0 turns the living world into a historical civilisation simulator with deeper states, societies and economies:
+
+- **World and identity.** The expanded world has 192 provinces (24 per realm) while the original 96 remain as an optional Classic World. Every province has a region (19), language (12), local tradition (12), religious shares, density and real agricultural, industrial and strategic potential; these feed economy, unrest, culture, industry and AI choices.
+- **Civilisation stages.** Seven stages from Tribal Organisation to Modernising Civilisation, advanced by real institutions (administration, military, economy, education, law, infrastructure, government), literacy, urbanisation, reforms and industry. Realms start at different stages and their stage shapes councils, modifiers, available reforms and standing.
+- **Society and professions.** Ten professions respond monthly to living standards, food, employment, taxation, war, disease, education, religion and infrastructure; industrialisation depends on available workers and skills.
+- **Politics and reform.** Nine reform categories, 18 reforms with costs, requirements, cooldowns, trade-offs and estate reactions; government-specific councils and six political movements answered by concessions or repression. Movements and industrial unrest feed crisis pressure.
+- **Culture, religion and rulers.** Cultural and religious influence, local traditions, tolerance and reform movements diffuse gradually across borders; ruler ambitions and dynastic claims shape court and succession politics.
+- **Industry and trade.** Coal and steel, coal mines, factories, steelworks, railroads, supply depots, hospitals, industrial technologies, tariffs, embargoes and five international organisations with rules, dues and effects. Industry brings pollution, inequality and urban unrest as well as wealth.
+- **History, UI and access.** Eight new events, three new scenarios, 28 map modes, 25 panels, a searchable tutorial with eight topics, notification filters, expanded modding and full EN/DE/PL text. See `docs/RELEASE_NOTES_2.0.0.md`.

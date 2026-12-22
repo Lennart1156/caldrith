@@ -17,15 +17,20 @@ import { processCrisisMonth } from './crisis.js';
 import { processSocietyMonth } from './society.js';
 import { processLivingWorldMonth } from './livingworld.js';
 import { processEspionageDay, processEspionageMonth } from './espionage.js';
+import { initializeEmpires, processEmpiresMonth, processEmpiresLateMonth } from './empires.js';
 
 // Rebuild non-serialised world links and fill fields on older saves.
 export function initializeState(state, worldOverride = null) {
   if (!state || typeof state !== 'object') throw new Error('Invalid Grand Strategy state.');
   if (state.schema === undefined) state.schema = 1;
+  // Saves made before 2.0.0 keep their original 96-province world; new games default to the expanded world.
+  const provCount = Object.keys(state.provinces || {}).length;
+  const worldDetail = state.settings?.worldDetail || (provCount > 0 && provCount <= 96 ? 'classic' : 'expanded');
   if (!state.world || worldOverride) {
-    const world = worldOverride || getWorld(state.seed || 1066);
+    const world = worldOverride || getWorld(state.seed || 1066, worldDetail);
     Object.defineProperty(state, 'world', { value: world, enumerable: false, writable: true, configurable: true });
   }
+  if (state.settings) state.settings.worldDetail = state.world?.detail || worldDetail;
   if (!state.seed) state.seed = state.world?.seed || 1066;
   if (!state.rng) state.rng = 1;
   state.diplomacy = state.diplomacy || {};
@@ -82,6 +87,7 @@ export function initializeState(state, worldOverride = null) {
   state.settings = state.settings || { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false };
   if (state.settings.historyYear === undefined) state.settings.historyYear = null;
   state.settings.difficulty = normalizeDifficulty(state.settings.difficulty);
+  state.settings.worldDetail = state.world?.detail || worldDetail;
   if (state.worldTension === undefined) state.worldTension = 0;
   state.observer = state.observer || state.playerId === null;
   if (state.scenarioId && !GS_SCENARIO_BY_ID[state.scenarioId]) state.scenarioId = GS_SCENARIOS[0].id;
@@ -216,6 +222,7 @@ export function initializeState(state, worldOverride = null) {
   for (const a of state.armies || []) { if (a.equipment === undefined) a.equipment = 70; if (a.supplyNeed === undefined) a.supplyNeed = a.strength * 0.8; }
   for (const f of state.frontlines || []) f.armies = f.armies || [];
   for (const c of Object.values(state.countries || {})) initializeObjectives(state, c);
+  initializeEmpires(state);
   // Saves from before schema 2 have no yearly map history yet: record a baseline snapshot for the current year.
   if (state.mapHistory.length === 0 && state.provinces && state.countries && Object.keys(state.provinces).length) {
     state.stats = state.stats || { yearly: [] }; state.stats.yearly = state.stats.yearly || [];
@@ -250,11 +257,13 @@ export function advanceDay(state) {
   const d = state.date;
   // --- monthly budget and politics on the first day of each month
   if (d.day === 1) {
+    processEmpiresMonth(state);
     processMonth(state);
     processSocietyMonth(state);
     processLivingWorldMonth(state);
     processCrisisMonth(state);
     processPoliticsMonth(state);
+    processEmpiresLateMonth(state);
     processRulerLifecycle(state);
     processDiplomacyMonth(state);
     processEspionageMonth(state);
@@ -350,7 +359,7 @@ export function checkVictory(state) {
     // Victory conditions follow the GS_VICTORIES descriptions: each needs a leading position, not one raw number.
     const allyIds = new Set(state.diplomacy.treaties.filter(t => (t.type === 'alliance' || t.type === 'federation') && (t.a === c.id || t.b === c.id)).map(t => t.a === c.id ? t.b : t.a));
     const sideControl = Object.values(state.provinces).filter(p => p.controller === c.id || allyIds.has(p.controller)).length;
-    const totalProvs = Object.keys(state.provinces).length || 96;
+    const totalProvs = Object.keys(state.provinces).length || 192;
     const others = active.filter(o => o.id !== c.id);
     const maxOf = (fn) => others.reduce((m, o) => Math.max(m, fn(o)), -1e9);
     const econOf = (o) => countryProvinces(state, o.id).reduce((n, p) => n + (p.economy * (p.population / 1000) * 0.045 + (p.buildings.market || 0) * 2.2), 0);

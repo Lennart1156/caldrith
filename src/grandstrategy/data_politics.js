@@ -34,6 +34,14 @@ export const GS_TECHS = [
   { id: 'royal_post', name: 'Royal Post', branch: 'Communication', era: 1, cost: 140, days: 320, prereq: [], effects: { adminMult: 0.08, diploMult: 0.08, marchSpeed: 0.05, tradeMult: 0.04 }, desc: 'Relay stations carry royal orders, envoys and dispatches across the realm.' },
   { id: 'printing_workshops', name: 'Printing Workshops', branch: 'Communication', era: 2, cost: 260, days: 540, prereq: ['royal_post'], effects: { researchMult: 0.12, prestigePerTurn: 0.15, cultureInfluence: 0.1 }, desc: 'Printed books and gazettes spread learning, fame and culture.' },
   { id: 'banking_houses', name: 'Banking Houses', branch: 'Trade', era: 2, cost: 250, days: 520, prereq: ['bill_of_exchange'], effects: { interestDown: 0.35, tradeMult: 0.08, taxMult: 0.04 }, desc: 'Bankers discount crown debt and lend at lower interest, cutting the cost of borrowing.' },
+  { id: 'coke_bloomeries', name: 'Coke Bloomeries', branch: 'Industry', era: 2, cost: 260, days: 540, prereq: ['blast_forges'], effects: { production: 0.06, ironUp: 0.1, buildSpeed: 0.04 }, desc: 'Coke-fired furnaces smelt stronger iron and steel with far less charcoal.' },
+  { id: 'coal_steam_engines', name: 'Coal and Steam Engines', branch: 'Industry', era: 3, cost: 300, days: 600, prereq: ['watermills'], effects: { production: 0.08, buildSpeed: 0.06, tradeMult: 0.04 }, desc: 'Pumping engines drain deep mines and turn the first factories.' },
+  { id: 'textile_mills', name: 'Textile Mills', branch: 'Industry', era: 3, cost: 280, days: 560, prereq: ['chartered_companies'], effects: { tradeMult: 0.08, production: 0.06 }, desc: 'Mechanised looms turn wool and cotton into cloth for distant markets.' },
+  { id: 'railways_tech', name: 'Railways', branch: 'Industry', era: 3, cost: 360, days: 700, prereq: ['coal_steam_engines'], effects: { marchSpeed: 0.12, supplyMult: 0.1, tradeMult: 0.08, buildSpeed: 0.04 }, desc: 'Iron roads move grain, coal, goods and troops at unheard speed.' },
+  { id: 'steel_process', name: 'Mass Steel Process', branch: 'Industry', era: 3, cost: 380, days: 720, prereq: ['coke_bloomeries'], effects: { production: 0.06, armyEquip: 0.1, buildSpeed: 0.04 }, desc: 'Bessemer-style converters pour cheap steel for rails, tools and guns.' },
+  { id: 'mechanized_agriculture', name: 'Mechanised Agriculture', branch: 'Agriculture', era: 3, cost: 300, days: 620, prereq: ['land_reclamation'], effects: { foodMult: 0.1, popGrowth: 0.0005 }, desc: 'Seed drills, threshing machines and drained fields feed growing towns.' },
+  { id: 'public_instruction', name: 'Public Instruction', branch: 'Education', era: 2, cost: 280, days: 560, prereq: ['printing_workshops'], effects: { researchMult: 0.1, cultureInfluence: 0.08, adminMult: 0.04 }, desc: 'State schools and printed primers teach letters far beyond the old schools.' },
+  { id: 'limited_liability', name: 'Limited Liability', branch: 'Trade', era: 3, cost: 340, days: 660, prereq: ['chartered_companies', 'banking_houses'], effects: { tradeMult: 0.1, taxMult: 0.04 }, desc: 'Share companies with limited liability can raise capital for canals, mines and factories.' },
 ];
 export const GS_TECH_BY_ID = Object.fromEntries(GS_TECHS.map(x => [x.id, x]));
 // Risk tolerance of each AI personality (0 = very cautious, 1 = reckless). Used by war and treaty evaluation.
@@ -69,6 +77,10 @@ export const GS_DOCTRINES = {
   standing_army: { name: 'Standing Army', desc: 'Paid regiments drill all year. Better organisation and attack, higher upkeep.', effects: { orgMult: 0.1, armyAtk: 0.05, goldUpkeep: 0.03 }, cost: { influence: 15 } },
   cavalry_shock: { name: 'Cavalry Shock', desc: 'Heavy horse break lines on open ground. Strong attack and speed, weaker defence.', effects: { armyAtk: 0.12, marchSpeed: 0.08, armyDef: -0.03 }, cost: { influence: 15 } },
   defensive_war: { name: 'Defensive Warfare', desc: 'Forts, musters and local garrisons wear down invaders.', effects: { armyDef: 0.14, fortMult: 0.12, armyAtk: -0.02 }, cost: { influence: 10 } },
+  combined_arms: { name: 'Combined Arms', desc: 'Infantry, horse and artillery train to support each other on the march and in battle.', effects: { armyAtk: 0.08, armyDef: 0.04, orgMult: 0.06, marchSpeed: 0.04 }, cost: { influence: 18 } },
+  professional_corps: { name: 'Professional Officer Corps', desc: 'Long-service officers, staff work and regular pay make a small army steady and well equipped.', effects: { orgMult: 0.1, armyEquip: 0.08, recruitment: 0.06, goldUpkeep: 0.025 }, cost: { influence: 20 } },
+  bastion_defence: { name: 'Bastion Defence', desc: 'Angular forts, depots and interlocking fire cover the frontiers and break sieges.', effects: { armyDef: 0.16, fortMult: 0.16, supplyMult: 0.04, armyAtk: -0.03 }, cost: { influence: 15 } },
+  irregular_levies: { name: 'Irregular Levies', desc: 'Local companies fight on their own ground with little drill and cheap upkeep.', effects: { recruitment: 0.16, armyDef: 0.06, supplyMult: 0.06, armyAtk: -0.04, orgMult: -0.04 }, cost: { influence: 10 } },
 };
 export const GS_DOCTRINE_KEYS = Object.keys(GS_DOCTRINES);
 
@@ -333,6 +345,38 @@ export const GS_EVENTS = [
   { id: 'grand_conference', category: 'Diplomatic', title: 'A Grand Conference of Realms', desc: 'With tension high across the continent, envoys propose a grand conference to settle borders, trade and peace.', trigger: 'high_tension', weight: 8, cooldownDays: 400, choices: [
     { text: 'Host the conference in your capital.', effects: { gold: -90, prestige: 7, influence: 8, relationAll: 5, estate: { merchants: 5, officials: 4, nobility: 3 } } },
     { text: 'Send only a modest embassy.', effects: { gold: -20, prestige: 2, relationAll: 2, estate: { officials: 3 } } },
+  ] },
+  { id: 'scientific_society', category: 'Technological', title: 'A Society of Natural Philosophers', desc: 'Teachers, physicians and instrument makers ask to meet under a royal charter to share experiments and journals.', trigger: 'always', weight: 5, cooldownDays: 420, choices: [
+    { text: 'Charter the society and fund its journal.', effects: { gold: -90, prestige: 3, mods: { researchMult: 0.05 }, estate: { burghers: 5, clergy: -2, officials: 3 } } },
+    { text: 'Let the scholars meet privately with a small gift.', effects: { gold: -25, prestige: 1, estate: { burghers: 2, officials: 2 } } },
+  ] },
+  { id: 'factory_opening', category: 'Economic', title: 'Smoke over the Valley', desc: 'A new manufactory with water frames and coal fires opens outside the walls, drawing workers from the fields.', trigger: 'economic_boom', weight: 7, cooldownDays: 360, choices: [
+    { text: 'Grant a charter, a road and tax relief.', effects: { gold: -70, mods: { production: 0.04, tradeMult: 0.03 }, estate: { merchants: 7, guilds: -5, burghers: 4 } } },
+    { text: 'Let the guilds inspect the machinery and set rules.', effects: { gold: 30, stability: 1, estate: { guilds: 7, merchants: -3 } } },
+  ] },
+  { id: 'industrial_unrest', category: 'Industrial', title: 'Strike in the Mills', desc: 'Long hours, low pay and cold hearths have brought mill hands and miners together to demand a wage and safer works.', trigger: 'urban_crowding', weight: 10, cooldownDays: 300, choices: [
+    { text: 'Meet the workers and pass a factory regulation.', effects: { gold: -80, stability: 3, unrest: -3, estate: { burghers: 6, peasantry: 4, merchants: -4, guilds: -2 } } },
+    { text: 'Send the guard and protect the mill owners.', effects: { gold: -20, stability: -2, unrest: 4, estate: { merchants: 6, military: 4, burghers: -8, peasantry: -4 } } },
+  ] },
+  { id: 'regional_awakening', category: 'Cultural', title: 'A Tongue Awakens', desc: 'Writers and local notables in a border province have begun to print its old language and demand courts and schools in it.', trigger: 'cultural_tension_high', weight: 9, cooldownDays: 400, choices: [
+    { text: 'Recognise the language in courts and schools.', effects: { gold: -60, stability: 2, legitimacy: 1, estate: { burghers: 4, officials: 3, peasantry: 4, nobility: -3 }, mods: { cultureInfluence: 0.04 } } },
+    { text: 'Insist on one common tongue and one law.', effects: { stability: -2, legitimacy: 2, estate: { officials: 5, military: 3, burghers: -4, peasantry: -3 } } },
+  ] },
+  { id: 'charter_demands', category: 'Political', title: 'A Demand for a Charter', desc: 'Town deputies and reform-minded nobles present a draft charter for a permanent assembly and consent to new taxes.', trigger: 'crisis_tension', weight: 10, cooldownDays: 360, choices: [
+    { text: 'Receive the deputies and promise a charter.', effects: { gold: -60, stability: 3, legitimacy: -1, estate: { burghers: 7, merchants: 4, peasantry: 3, nobility: -4, officials: 2 }, mods: { stability: 1 } } },
+    { text: 'Dismiss the deputies and rule by old right.', effects: { stability: -3, unrest: 4, legitimacy: 1, estate: { nobility: 4, military: 3, burghers: -8, merchants: -3 } } },
+  ] },
+  { id: 'railway_inauguration', category: 'Infrastructure', title: 'The First Railway Opens', desc: 'A line of iron road now links a coal field with a market town. Crowds gather as the first engine steams into the station.', trigger: 'trade_boom', weight: 6, cooldownDays: 500, choices: [
+    { text: 'Celebrate the opening and plan a royal network.', effects: { gold: -100, prestige: 5, mods: { tradeMult: 0.04, buildSpeed: 0.04 }, estate: { merchants: 6, burghers: 5, guilds: -3 } } },
+    { text: 'Sell shares to repay the crown’s costs.', effects: { gold: 70, prestige: 1, estate: { merchants: 6, guilds: -1 } } },
+  ] },
+  { id: 'great_frost', category: 'Natural Disaster', title: 'The Great Frost', desc: 'Rivers freeze from bank to bank and snow lies over the fields for months. Villages run short of fuel and bread.', trigger: 'food_low', weight: 10, cooldownDays: 330, choices: [
+    { text: 'Open granaries and buy foreign grain.', effects: { gold: -100, food: 80, stability: 2, estate: { peasantry: 7, burghers: 3 } } },
+    { text: 'Trust the lords and abbeys to relieve their own.', effects: { population: -1800, stability: -3, estate: { peasantry: -6, nobility: 2, clergy: 2 } } },
+  ] },
+  { id: 'royal_marriage_court', category: 'Dynastic', title: 'A Foreign Marriage', desc: 'A neighbouring dynasty offers a marriage that would bring a dowry, a claim and a friend at court.', trigger: 'dynasty_age', weight: 7, cooldownDays: 480, choices: [
+    { text: 'Conclude the marriage and record the claim.', effects: { gold: 60, prestige: 4, legitimacy: 2, relationAll: 2, estate: { nobility: 6, clergy: 2 } } },
+    { text: 'Marry within the realm instead.', effects: { gold: -30, stability: 2, legitimacy: 1, estate: { nobility: 2, peasantry: 2 } } },
   ] },
 ];
 export const GS_EVENT_BY_ID = Object.fromEntries(GS_EVENTS.map(e => [e.id, e]));

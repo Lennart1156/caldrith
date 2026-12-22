@@ -663,7 +663,9 @@ function aiResearch(state, c, p) {
     if (areAtWar(state, c.id, Object.keys(state.countries).find(id => areAtWar(state, c.id, id)) || '') && /military|logistics|metallurgy/.test(br)) s += 10;
     if (goalIds.has('research_lead') && /education|science|medicine|administration/.test(br)) s += 14;
     if ((goalIds.has('war_economy') || goalIds.has('survive')) && /military|logistics|metallurgy/.test(br)) s += 10;
-    if (goalIds.has('industrialize') && /metallurgy|construction|trade/.test(br)) s += 10;
+    if (goalIds.has('industrialize') && /metallurgy|construction|trade|energy|industry/.test(br)) s += 16;
+    if ((t.era || 1) >= 2 && /metallurgy|energy|industry/.test(br) && (c.techs.stone_architecture || c.techs.blast_forges || c.techs.watermills || c.techs.chancery)) s += 9;
+    if ((t.era || 1) >= 3 && /industry/.test(br)) s += 5;
     if (goalIds.has('diplomatic_network') && /diplomacy|government/.test(br)) s += 10;
     if (goalIds.has('self_sufficiency') && /agriculture|construction|medicine/.test(br)) s += 8;
     if (goalIds.has('naval_dominance') && /maritime|navigation/.test(br)) s += 10;

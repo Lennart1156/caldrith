@@ -226,6 +226,8 @@ export function computeTradePriceTargets(state) {
     else if (r === 'timber' || r === 'stone') demand += 0.25 + Object.keys(state.provinces).length * 0.003;
     else if (r === 'iron' || r === 'horses' || r === 'tools') demand += 0.3 + armyTotal * 0.012;
     else if (r === 'cloth' || r === 'salt' || r === 'luxury') demand += 0.35 + popTotal / 1.2e7;
+    else if (r === 'coal') { const industrial = Object.values(state.provinces).reduce((n, p) => n + (p.buildings?.factory || 0) + (p.buildings?.steelworks || 0) * 2, 0); demand += 0.25 + industrial * 0.05 + armyTotal * 0.002; }
+    else if (r === 'steel') { const rails = Object.values(state.provinces).reduce((n, p) => n + (p.buildings?.railroad || 0), 0); demand += 0.2 + rails * 0.04 + armyTotal * 0.004; }
     const supply = 240 + totals[r] * 0.5 + Object.keys(state.countries).length * 30;
     const scarcity = clampNum((supply < 300 ? (300 - supply) / 500 : 0) - (supply > 900 ? (supply - 900) / 3000 : 0), -0.35, 0.65);
     targets[r] = Math.max(0.35, base * (1 + scarcity) * (0.9 + demand * 0.12));
@@ -306,6 +308,7 @@ export function processMonth(state) {
     if (state.wars.some(w => !w.ended && ((w.attackers.includes(ag.a) && w.defenders.includes(ag.b)) || (w.attackers.includes(ag.b) && w.defenders.includes(ag.a))))) continue;
     // Sanctions block trade between the sender and the target: the route stops until the sanctions are lifted.
     if ((state.diplomacy.sanctions || []).some(s => (s.from === ag.a && s.target === ag.b) || (s.from === ag.b && s.target === ag.a))) { ag.blocked = state.dayCount; continue; }
+    if ((state.trade.embargoes || []).some(e => (e.from === ag.a && e.target === ag.b) || (e.from === ag.b && e.target === ag.a))) { ag.blocked = state.dayCount; continue; }
     // The buyer pays its own local market price; scarcity abroad makes a route more valuable to the seller.
     const price = marketPrice(state, ag.resource) * regionalPrice(state, ag.b, ag.resource);
     const avail = Math.min(ag.amount, Math.floor(seller.resources[ag.resource] || 0));
@@ -383,18 +386,23 @@ export function processMonth(state) {
     const ownedProvs = ownedControlled;
     const workshops = ownedProvs.reduce((n, p) => n + (p.buildings?.workshop || 0), 0);
     const ownedPop = ownedProvs.reduce((n, p) => n + p.population, 0);
+    const factoryCount = ownedProvs.reduce((n, p) => n + (p.buildings?.factory || 0), 0);
+    const steelCount = ownedProvs.reduce((n, p) => n + (p.buildings?.steelworks || 0), 0);
+    const railCount = ownedProvs.reduce((n, p) => n + (p.buildings?.railroad || 0), 0);
     const demand = {
       tools: armyStrength * 0.05 + workshops * 0.12 + controlled.length * 0.025,
-      iron: armyStrength * 0.035 + ownedProvs.reduce((n, p) => n + (p.buildings?.mine || 0), 0) * 0.08 + workshops * 0.05,
+      iron: armyStrength * 0.035 + ownedProvs.reduce((n, p) => n + (p.buildings?.mine || 0), 0) * 0.08 + workshops * 0.05 + steelCount * 0.12,
       horses: armyStrength * 0.03,
       cloth: armyStrength * 0.022 + ownedPop / 140000,
       salt: ownedPop / 110000,
       luxury: ownedPop / 240000 + controlled.length * 0.01,
+      coal: factoryCount * 0.09 + steelCount * 0.28 + railCount * 0.015 + ownedPop / 2200000,
+      steel: railCount * 0.02 + factoryCount * 0.008 + armyStrength * 0.002,
     };
     const prevShort = new Set(c.shortages || []);
     const shortageList = [];
     const balance = {};
-    for (const r of ['tools', 'iron', 'horses', 'cloth', 'salt', 'luxury']) {
+    for (const r of ['tools', 'iron', 'horses', 'cloth', 'salt', 'luxury', 'coal', 'steel']) {
       const need = Math.max(0, demand[r] || 0);
       const stock = c.resources[r] || 0;
       let shortage = 0;
@@ -411,6 +419,7 @@ export function processMonth(state) {
     c.equipmentShortage = shortageList.includes('tools') || shortageList.includes('iron');
     c.cavalryShortage = shortageList.includes('horses');
     c.buildSpeedShortage = shortageList.includes('tools') || shortageList.includes('iron');
+    c.industrialShortage = shortageList.includes('coal') || shortageList.includes('steel');
     c.researchPenalty = c.buildSpeedShortage ? 1 - GS_TRADE.shortageTaxSlowdown : 1;
     if (shortageList.length) {
       // Shortages now carry real consequences: tools and iron slow building and research, missing horses weaken cavalry,
@@ -566,15 +575,16 @@ export function processPopulationMonth(state) {
     const out = provinceOutput(state, p);
     // Society values drift toward what the local economy and institutions can support.
     const hub = provinceTradeHubLevel(p);
-    const lsTarget = clampNum(30 + out.economy * 8 + p.urbanShare * 18 + (p.buildings.market || 0) * 4 + (p.buildings.exchange || 0) * 5 + (p.buildings.school || 0) * 3 + (p.buildings.granary || 0) * 3 + hub * 2.5 + ((owner?.stability || 55) - 50) * 0.25 - (p.devastation || 0) * 0.15 + (p.climate === 'Mediterranean' ? 3 : p.climate === 'Subarctic' ? -4 : 0), 10, 95);
+    const bld = p.buildings || {};
+    const lsTarget = clampNum(30 + out.economy * 8 + p.urbanShare * 18 + (bld.market || 0) * 4 + (bld.exchange || 0) * 5 + (bld.school || 0) * 3 + (bld.granary || 0) * 3 + (bld.factory || 0) * 2.2 + (bld.railroad || 0) * 2 + (bld.hospital || 0) * 4 + hub * 2.5 + ((owner?.stability || 55) - 50) * 0.25 - (p.devastation || 0) * 0.15 - (p.pollution || 0) * 0.07 + (p.climate === 'Mediterranean' ? 3 : p.climate === 'Subarctic' ? -4 : 0), 10, 95);
     p.livingStandard = clampNum((p.livingStandard ?? 45) + (lsTarget - (p.livingStandard ?? 45)) * 0.04, 10, 95);
-    const unTarget = clampNum(0.05 + p.urbanShare * 0.12 - out.economy * 0.028 - (p.buildings.workshop || 0) * 0.025 - (p.buildings.market || 0) * 0.012 - hub * 0.008 - (p.buildings.exchange || 0) * 0.02 + (owner?.warExhaustion || 0) * 0.0006, 0.01, 0.4);
+    const unTarget = clampNum(0.05 + p.urbanShare * 0.12 - out.economy * 0.028 - (bld.workshop || 0) * 0.025 - (bld.market || 0) * 0.012 - hub * 0.008 - (bld.exchange || 0) * 0.02 - (bld.factory || 0) * 0.045 - (bld.coal_mine || 0) * 0.012 - (bld.hospital || 0) * 0.005 + (owner?.warExhaustion || 0) * 0.0006 + (owner?.industrialShortage ? 0.012 : 0), 0.01, 0.4);
     p.unemployment = clampNum((p.unemployment ?? 0.06) + (unTarget - (p.unemployment ?? 0.06)) * 0.05, 0.01, 0.4);
-    const litTarget = clampNum(0.06 + (p.buildings.school || 0) * 0.11 + (p.buildings.university || 0) * 0.22 + p.urbanShare * 0.22 + (p.livingStandard - 40) * 0.002 + (p.buildings.church || 0) * 0.02, 0.02, 0.85);
+    const litTarget = clampNum(0.06 + (bld.school || 0) * 0.11 + (bld.university || 0) * 0.22 + (bld.hospital || 0) * 0.04 + p.urbanShare * 0.22 + (p.livingStandard - 40) * 0.002 + (bld.church || 0) * 0.02, 0.02, 0.85);
     p.literacy = clampNum((p.literacy ?? 0.12) + (litTarget - (p.literacy ?? 0.12)) * 0.02, 0.02, 0.85);
     // 1.9.0: births, deaths and migration live in livingworld.js. Here society values and urbanisation drift.
-    // Urbanisation responds to prosperity, markets, trade hubs and schools; unemployment and hardship slow it.
-    const urbanTarget = clampNum(0.12 + (p.buildings.market || 0) * 0.035 + (p.buildings.exchange || 0) * 0.035 + (p.buildings.school || 0) * 0.015 + (p.buildings.port || 0) * 0.02 + (p.buildings.workshop || 0) * 0.012 + hub * 0.01 + (p.terrain === 'coast' ? 0.04 : 0) + ((p.livingStandard || 45) - 45) * 0.0025 - ((p.unemployment || 0.06) - 0.06) * 0.9 + (p.investment || 0) * 0.012, 0.08, 0.55);
+    // Urbanisation responds to prosperity, markets, trade hubs, schools and industrial jobs; unemployment, pollution and hardship slow it.
+    const urbanTarget = clampNum(0.12 + (bld.market || 0) * 0.035 + (bld.exchange || 0) * 0.035 + (bld.school || 0) * 0.015 + (bld.port || 0) * 0.02 + (bld.workshop || 0) * 0.012 + (bld.factory || 0) * 0.035 + (bld.railroad || 0) * 0.01 + hub * 0.01 + (p.terrain === 'coast' ? 0.04 : 0) + ((p.livingStandard || 45) - 45) * 0.0025 - ((p.unemployment || 0.06) - 0.06) * 0.9 - (p.pollution || 0) * 0.0008 + (p.investment || 0) * 0.012, 0.08, 0.62);
     p.urbanShare += (urbanTarget - p.urbanShare) * 0.02;
     p.ruralShare = 1 - p.urbanShare;
   }
@@ -711,9 +721,13 @@ export function applyBuildingEffects(state, p, def) {
   if (e.infrastructure) p.infrastructure = Math.min(6, p.infrastructure + e.infrastructure);
   if (e.fortification) p.fortification += e.fortification;
   if (e.education) p.education = (p.education || 0) + e.education;
-  if (def.id === 'workshop') p.industry = Math.min(4, (p.industry || 0) + 0.25);
-  else if (def.id === 'mine') p.industry = Math.min(4, (p.industry || 0) + 0.15);
-  else if (def.id === 'market' || def.id === 'port') p.industry = Math.min(4, (p.industry || 0) + 0.08);
+  if (def.id === 'workshop') p.industry = Math.min(6, (p.industry || 0) + 0.25);
+  else if (def.id === 'mine') p.industry = Math.min(6, (p.industry || 0) + 0.15);
+  else if (def.id === 'market' || def.id === 'port') p.industry = Math.min(6, (p.industry || 0) + 0.08);
+  else if (def.id === 'factory') p.industry = Math.min(6, (p.industry || 0) + 0.35);
+  else if (def.id === 'coal_mine') p.industry = Math.min(6, (p.industry || 0) + 0.15);
+  else if (def.id === 'steelworks') p.industry = Math.min(6, (p.industry || 0) + 0.3);
+  else if (def.id === 'railroad') p.industry = Math.min(6, (p.industry || 0) + 0.12);
   if (e.supplyCapacity) p.supplyCapacity += e.supplyCapacity;
   if (e.stability) p.stability = clampNum(p.stability + e.stability, 0, 100);
   if (e.defense) p.defenseBonus = (p.defenseBonus || 0) + e.defense;

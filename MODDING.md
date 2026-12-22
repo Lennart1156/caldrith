@@ -68,8 +68,10 @@ Content ids must match `^[a-z][a-z0-9_]{1,63}$`. User-visible names and descript
 | `events` | `id, title, desc, category?, trigger, weight (1–100), cooldownDays?, choices[1–6]` | Each choice is `{ text, effects }`. See the trigger list below. |
 | `decisions` | `id, name, desc, cost{}, req?, effects{}, cooldownDays (0–36500)` | Supported `req` keys: `admin`, `stability`, `prestige`, `goldLt`, `stabilityLt`. |
 | `buildings` | `id, name, desc, cost{}, days (1–3650), maxLevel (1–20), requires{}, requiresCoast?, requiresTech?, effects{}, icon?` | `requires` maps existing building ids to level 1–20. `effects` keys are limited to supported building effects. |
-| `templates` | `id, name, desc, units{ infantry, cavalry, artillery }, speed/attack/defense (0.1–5), costPerReg (1–1000), requiresTech?, upkeepMult?` | Unit counts are integers 0–200 and total 1–300. |
+| `templates` (units) | `id, name, desc, units{ infantry, cavalry, artillery }, speed/attack/defense (0.1–5), costPerReg (1–1000), requiresTech?, upkeepMult?` | Army unit category: unit counts are integers 0–200 and total 1–300; unit type keys must exist in the base templates. |
 | `mapModes` | `id, name, desc, legend?[]` | `legend` entries are `{ color, label }` (hex colour or CSS `rgb()`). A new mode appears in the map-mode selector; the current renderer falls back to default province colours for modes it does not know. |
+| `doctrines` | `id, name, desc, effects{ modifier keys }, cost{ gold?/influence?/prestige? }` | Military doctrines patched into `GS_DOCTRINES` and `GS_DOCTRINE_KEYS`. `effects` accepts known simulation modifier keys only (including `armyEquip`), at least one modifier; `cost` is required. Replacements keep key order. |
+| `countryIdentities` | `id, name, desc, mods{ modifier keys }` | National identity traits patched into `GS_TRAITS`. `mods` accepts 1–20 known modifier keys. A country content pack in the same bundle can use a new identity in its `traits` list. |
 
 ### Boot content packs (patched, affect new campaigns)
 
@@ -92,6 +94,7 @@ Boot packs are applied by the module, but a running campaign has already created
 | `scenarios` | `id, name, desc, startDate, endDate, bonus, playerTreasury, objective` | Dates must be valid `YYYY-MM-DD` (years 500–2500) and `endDate` must be after `startDate`. Validated and stored. |
 | `resources` | `id, name, color, basePrice (0.01–1000)` | Economy output tables use fixed channels; validated and stored. |
 | `policies` | `{ area, id, name, desc, effects }` | Validated and stored; each entry is one policy option. |
+| `nationalObjectives` | `id, name, desc, kind (growth/prosperity/development/research/diplomacy/military/stability/dynasty), target (0–1,000,000), reward{ gold?, prestige?, influence? }` | Validated and stored as a content pack. At least one reward key is required; each reward is 0–100,000. The base objectives engine currently creates objectives from its built-in kinds, so stored objectives are forward-compatible data until a campaign consumes them. |
 
 Cross-references in stored packs are checked as one combined final world: a new country must have a capital province that exists and belongs to it, every province's `country` must exist, and province terrain/resource ids must exist (resources may be added in the same bundle). Stored packs appear in `listLoadedMods().storedSections`; they are re-validated on each boot, but this layer does not mutate the live world/economy registries for them.
 
@@ -111,11 +114,15 @@ Checks include:
 
 Supported event triggers in this build:
 
-`always`, `none`, `food_low`, `food_surplus`, `stability_low`, `stability_mid`, `prestige_high`, `war_exhaustion`, `trade_boom`, `stability_high`, `low_legitimacy`, `high_corruption`, `unrest`, `at_war`, `peace`, `urban_crowding`, `migration_pressure`, `dynasty`, `low_military_loyalty`, `plague_risk`, `low_approval`, `economic_crisis`, `famine`
+`always`, `none`, `food_low`, `food_surplus`, `stability_low`, `stability_mid`, `prestige_high`, `war_exhaustion`, `trade_boom`, `stability_high`, `low_legitimacy`, `high_corruption`, `unrest`, `at_war`, `peace`, `urban_crowding`, `migration_pressure`, `dynasty`, `low_military_loyalty`, `plague_risk`, `low_approval`, `economic_crisis`, `famine`, `urban_disease`, `dynasty_age`, `military_unrest`
 
 Unknown triggers are rejected.
 
-Effect keys accepted in event/decision choices: `gold`, `stability`, `legitimacy`, `prestige`, `influence`, `population`, existing resource ids, `mods` (known modifiers), `estate` (known estates), and `relationAll` (event choices only). Modifier keys are the ones used by `effectiveModifiers` in `state.js`, for example `foodMult`, `taxMult`, `tradeMult`, `buildSpeed`, `researchMult`, `adminMult`, `armyAtk`, `armyDef`, `orgMult`, `supplyMult`, `navalCap`, `popGrowth`, `stability`, `prestigePerTurn`, `corruptionDown`.
+Effect keys accepted in event/decision choices: `gold`, `stability`, `legitimacy`, `prestige`, `influence`, `population`, existing resource ids, `mods` (known modifiers), `estate` (known estates), and `relationAll` (event choices only). Modifier keys are the ones used by `effectiveModifiers` in `state.js`, for example `foodMult`, `taxMult`, `tradeMult`, `buildSpeed`, `researchMult`, `adminMult`, `armyAtk`, `armyDef`, `armyEquip`, `orgMult`, `supplyMult`, `navalCap`, `popGrowth`, `stability`, `prestigePerTurn`, `corruptionDown`.
+
+### Category coverage
+
+All requested 2.0.0 data categories have a validated section: **countries** (`countries`), **country identities** (`countryIdentities`), **scenarios** (`scenarios`), **buildings** (`buildings`), **units** (`templates`), **technologies** (`techs`), **governments** (`governments`), **events** (`events`), **decisions** (`decisions`), **laws** (`laws`), **national objectives** (`nationalObjectives`), **victory conditions** (`victories`), **map modes** (`mapModes`), **military doctrines** (`doctrines`). Existing sections `focuses`, `provinces`, `terrain`, `estates`, `resources` and `policies` remain supported.
 
 ## 4. Applying, listing and removing mods
 
@@ -133,7 +140,7 @@ removeMods();                            // restores every patched registry to i
 
 - `applyModBundle(bundle, opts)` validates first. If anything fails, it returns `{ ok: false, errors }` and changes nothing. `opts.dryRun` validates and reports the sections without mutating or registering the mod.
 - A mod id can only be loaded once at a time. A new mod may reference content added by an already loaded mod because validation runs against the live registries plus the new bundle.
-- `removeMods()` restores all registries in place (arrays, maps, `GS_ESTATE_KEYS`, and `*_BY_ID` maps) to the state before the first loaded mod, clears the loaded-mod list and stored packs, and returns `{ ok: true, removed }`.
+- `removeMods()` restores all registries in place (arrays, maps, `GS_ESTATE_KEYS`, `GS_DOCTRINE_KEYS`, and `*_BY_ID` maps) to the state before the first loaded mod, clears the loaded-mod list and stored packs, and returns `{ ok: true, removed }`.
 - `listLoadedMods()` returns defensive copies with metadata, applied sections, stored sections and warnings.
 
 ## 5. Safe boot hook
@@ -170,7 +177,7 @@ For tests or non-browser hosts, pass explicit sources: `loadBootMods({ window: f
 - `validateModBundle` runs every check before `applyModBundle` mutates anything; `applyModBundle` additionally snapshots all mutable registries and restores them if a mutation throws.
 - Mods cannot remove base content; only `add` and `replace` are supported.
 - A replaced entry is validated as a complete entry; it does not inherit missing fields from the original.
-- Stored content packs (countries, provinces, scenarios, resources, policies) are validated and stored for future boot integration, not patched into the live world generator or fixed economy channels. Treat them as forward-compatible data packs, not complete new-world support.
+- Stored content packs (countries, provinces, scenarios, resources, policies, nationalObjectives) are validated and stored for future boot integration, not patched into the live world generator or fixed economy channels. Treat them as forward-compatible data packs, not complete new-world support. Runtime doctrine and country-identity entries are patched immediately and rolled back with `removeMods()`.
 - Boot content packs (terrains, governments, estates, laws, victories) mutate registries immediately; use `loadBootMods()` before starting a campaign so state creation sees them. Loading them into an existing campaign requires a new campaign for full effect.
 - Added map modes are selectable but render with the default political colour scheme until a renderer understands the mode; legend data is preserved for future UI support.
 - The mod API lives in `src/grandstrategy/modding.js`. Existing save keys (`gs_save_*`, `gs_settings`) and Classic RTS files are never touched by this layer.
@@ -181,4 +188,14 @@ For tests or non-browser hosts, pass explicit sources: `loadBootMods({ window: f
 node tools/modtest.mjs
 ```
 
-`tools/modtest.mjs` is a dependency-free Node test suite covering valid runtime additions, `*_BY_ID` updates, order-preserving replacements, rollback on rejection, `removeMods` restoration, stacked mods, duplicate mod ids, malformed JSON handling, boot-source loading, stored content packs, boot content packs, cross-reference validation and id safety. Current result: **244 passed, 0 failed**.
+`tools/modtest.mjs` is a dependency-free Node test suite covering valid runtime additions, `*_BY_ID` updates, order-preserving replacements, rollback on rejection, `removeMods` restoration, stacked mods, duplicate mod ids, malformed JSON handling, boot-source loading, stored content packs, boot content packs, cross-reference validation, doctrine/country-identity/national-objective validation, transactional rejection of partly valid bundles, and id safety. Current result: **299 passed, 0 failed**.
+
+## 8. 2.0.0 expanded categories
+
+Version 2.0.0 adds validated categories while keeping the `caldrith-gs-mod/1` schema and transactional apply/rollback:
+
+- **`doctrines`**: add or replace military doctrines (`id`, `name`, `desc`, `effects`, branch/requirements as supported by the runtime list), with `GS_DOCTRINES` / `GS_DOCTRINE_KEYS` updated and rollback restored on failure.
+- **`countryIdentities`**: add or replace realm identity blocks in the country-identity registry (`data_countries.js` refs), so mod realms can carry traits, advantages, drawbacks, laws, starting resources and objectives.
+- **`nationalObjectives`**: validated and stored proposals for national objectives (id, name, desc, goal type, target, rewards). They are kept for future boot/objectives integration and are not yet consumed by `objectives.js`; existing built-in objectives are unchanged.
+
+Cross-reference validation covers new categories (for example doctrines referenced by country identities and objective goal types), duplicate IDs are rejected, and any failure leaves every registry byte-identical to before the pack was applied. Boot content packs for terrains, governments, estates, laws and victories retain their earlier behaviour. `tools/modtest.mjs`: 299 passed, 0 failed.

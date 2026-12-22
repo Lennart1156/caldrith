@@ -18,6 +18,7 @@ function spawn(g, pid, type, n, ox = 0, oy = 0, radius = 70) {
 function give(g, pid, res) { const p = g.players[pid]; for (const k of Object.keys(res)) p.resources[k] = (p.resources[k] || 0) + res[k]; }
 function tcs(g, pid) { return g.buildings.filter(b => b.owner === pid && b.type === 'town_center').length; }
 function count(g, pid, type) { return g.buildings.filter(b => b.owner === pid && b.type === type).length; }
+function doneCount(g, pid) { return g.buildings.filter(b => b.owner === pid && b.done).length; }
 function unitsOf(g, pid, cls) { return g.units.filter(u => u.owner === pid && UNITS[u.type].cls === cls); }
 function armyOf(g, pid) { return g.units.filter(u => u.owner === pid && ['infantry', 'archer', 'cavalry', 'siege'].includes(UNITS[u.type].cls) && !UNITS[u.type].worker); }
 function enemyTcLeft(g, pid) {
@@ -136,6 +137,47 @@ export const CAMPAIGNS = [
       { id: 'castle', text: 'Build a Castle', check: (g) => count(g, 0, 'castle') >= 1 },
       { id: 'wonder', text: 'Build a Wonder', check: (g) => count(g, 0, 'wonder') >= 1 },
       { id: 'win', text: 'Win the match (conquest or wonder victory)', check: (g) => g.finished && g.winner && g.winner.pid === 0 },
+    ],
+  },
+  {
+    id: 'verdant_compact', chapter: 'Chapter VII', title: 'The Verdant Compact', civ: 'edenmoor', mapType: 'lakes', mapSize: 'medium', difficulty: 'normal',
+    desc: 'The free towns of Edenmoor have sworn a compact. Grow a balanced commonwealth of farms, markets and schools before the mountain lords grow jealous.',
+    intro: 'Chancellor Alden trusts you to bind the free towns into one prosperous league. Raise two Markets, carry your people into the Third Age, study five technologies and complete twelve buildings. The Grimhold watch the lakes from their hills; keep a garrison ready while you build.',
+    hint: 'Edenmoor has no single weakness. Balance farms with markets and schools, and keep soldiers at home. Every completed building counts towards the compact.',
+    cfg: { mapType: 'lakes', mapSize: 'medium', victory: ['conquest'], startResources: 'high', startAge: 0, players: [
+      { name: 'Edenmoor', civ: 'edenmoor', team: 0, isAI: false }, { name: 'Grimhold Envoys', civ: 'grimhold', team: 1, isAI: true, difficulty: 'easy', personality: 'defensive' } ] },
+    setup(g) {
+      spawn(g, 0, 'villager', 6, 0, 70, 80);
+      spawn(g, 0, 'archer', 2, 0, 70, 80);
+      give(g, 0, { food: 300, wood: 300, gold: 150 });
+    },
+    objectives: [
+      { id: 'markets', text: 'Build 2 Markets', check: (g) => count(g, 0, 'market') >= 2 },
+      { id: 'age3', text: 'Advance to Age III', check: (g) => g.players[0].age >= 2 },
+      { id: 'techs', text: 'Research 5 technologies', check: (g) => g.players[0].researched.length >= 5 },
+      { id: 'buildings', text: 'Complete 12 buildings', check: (g) => doneCount(g, 0) >= 12 },
+    ],
+  },
+  {
+    id: 'raven_road', chapter: 'Chapter VIII', title: 'The Raven Road', civ: 'ravengard', mapType: 'steppe', mapSize: 'medium', difficulty: 'hard',
+    desc: 'Khan Soran\'s riders hold the open steppe. Kaldmark and the Grimhold march on the grasslands from two sides.',
+    intro: 'The tribes have united beneath the Raven Banner, and the open steppe is yours to defend. Raise two Stables, muster twelve horsemen, build a Castle and break both enemy hosts. Strike before their siege camps close around you.',
+    hint: 'Cavalry rules the open grass. Raid enemy villagers with light riders, then bring siege weapons to break their walls and towers.',
+    cfg: { mapType: 'steppe', mapSize: 'medium', victory: ['conquest'], startResources: 'high', startAge: 1, players: [
+      { name: 'Ravengard', civ: 'ravengard', team: 0, isAI: false },
+      { name: 'Kaldmark Host', civ: 'kaldmark', team: 1, isAI: true, difficulty: 'normal', personality: 'aggressive' },
+      { name: 'Grimhold Watch', civ: 'grimhold', team: 1, isAI: true, difficulty: 'normal', personality: 'defensive' } ] },
+    setup(g) {
+      spawn(g, 0, 'villager', 6, 0, 75, 85);
+      spawn(g, 0, 'light_cavalry', 3, 0, 75, 85);
+      spawn(g, 0, 'spearman', 2, 0, 75, 85);
+      give(g, 0, { food: 400, wood: 300, gold: 150 });
+    },
+    objectives: [
+      { id: 'stables', text: 'Build 2 Stables', check: (g) => count(g, 0, 'stable') >= 2 },
+      { id: 'cavalry', text: 'Muster 12 cavalry', check: (g) => unitsOf(g, 0, 'cavalry').length >= 12 },
+      { id: 'castle', text: 'Build a Castle', check: (g) => count(g, 0, 'castle') >= 1 },
+      { id: 'tc', text: 'Destroy both enemy Town Centers', check: (g) => !enemyTcLeft(g, 0) },
     ],
   },
 ];

@@ -1,6 +1,7 @@
 // Grand Strategy 2D political map: cached raster base, 21 map modes, borders, markers, labels, pan/zoom, picking and minimap.
 import { t } from '../i18n.js';
 import { GS_TERRAINS, GS_RESOURCE_BY_ID, GS_CULTURES, GS_RELIGIONS, GS_MAP_MODES } from './data_world.js';
+import { GS_LANGUAGES, GS_CIV_STAGE_BY_ID } from './data_empires.js';
 import { provinceOutput, provinceWeather, seasonOf, getRelation, areAtWar, hasTreaty, getCountry, pairKey, seasonIndex, effectiveMapOwner } from './state.js';
 import { areRivals } from './diplomacy.js';
 import { getRiverNetwork } from '../renderer3d/province3d.js';
@@ -15,6 +16,7 @@ const RES_COLORS = {
 const TERRAIN_COLORS = {
   plains: '#8aa05a', coast: '#78a58a', hills: '#9a8f5a', forest: '#4f7d4f', mountains: '#8a7e70', marsh: '#667f63', highland: '#8c8664',
 };
+const STAGE_COLORS = ['#7c6a56', '#9a7a52', '#8b8a5a', '#5f8a86', '#5d7ba3', '#9a6c8f', '#c7a050'];
 
 function hexToRgb(h) {
   if (!h) return [128, 128, 128];
@@ -39,7 +41,7 @@ function ramp(v, stops) {
 export function buildProvinceStyles(state, mode, playerId, colorblind = false) {
   const styles = {};
   const provs = Object.values(state.provinces);
-  let maxPop = 1, maxEco = 1, maxInf = 1, maxStrat = 1, maxDev = 1, maxTrade = 1;
+  let maxPop = 1, maxEco = 1, maxInf = 1, maxStrat = 1, maxDev = 1, maxTrade = 1, maxWealth = 1;
   const outputs = {};
   const maxTech = Math.max(1, ...Object.values(state.countries).map(c => Object.keys(c.techs || {}).length));
   const mapView = {};
@@ -52,6 +54,7 @@ export function buildProvinceStyles(state, mode, playerId, colorblind = false) {
     maxDev = Math.max(maxDev, p.development);
     const out = provinceOutput(state, p); outputs[p.id] = out;
     maxTrade = Math.max(maxTrade, out.trade || 1);
+    maxWealth = Math.max(maxWealth, p.regionalWealth ?? ((p.livingStandard ?? 45) * 0.65 + (p.economy || 1) * 8));
   }
   const ownerColor = (cid) => {
     const c = state.countries[cid];
@@ -113,6 +116,10 @@ export function buildProvinceStyles(state, mode, playerId, colorblind = false) {
         else col = '#7c7f86';
         break;
       }
+      case 'industrialization': col = ramp((p.industrialization || 0) / 100, ['#2f3538', '#5f6d67', '#c29a56', '#e9d49a']); break;
+      case 'language': col = GS_LANGUAGES[p.language]?.color || '#9a9380'; break;
+      case 'wealth': col = ramp((p.regionalWealth ?? ((p.livingStandard ?? 45) * 0.65 + (p.economy || 1) * 8)) / maxWealth, ['#2a2f33', '#5f5849', '#b99a5c', '#f1e2b0']); break;
+      case 'civ_stage': { const oc = state.countries[mOwner]; const stage = GS_CIV_STAGE_BY_ID[oc?.civStage]; col = STAGE_COLORS[Math.max(0, Math.min(STAGE_COLORS.length - 1, stage?.tier ?? 0))]; break; }
       case 'research': {
         const ownerC = state.countries[mOwner];
         const techShare = ownerC ? Math.min(1, Object.keys(ownerC.techs || {}).length / maxTech) : 0;
@@ -180,6 +187,10 @@ export function mapLegend(mode, state) {
     case 'diplomatic': push('#b33a2e', t('At war')); push('#2f7f7a', t('Federation')); push('#3a9a63', t('Alliance')); push('#6fae7a', t('Defensive pact')); push('#3d86b8', t('Trade agreement')); push('#d7b54a', t('Non-aggression pact')); push('#a76bb5', t('Royal marriage')); push('#57a6a0', t('Military access')); push('#a85a34', t('Rival')); push('#7c7f86', t('Neutral')); break;
     case 'influence': push('#b33a2e', t('At war')); push('#2f7f7a', t('Federation')); push('#3a9a63', t('Alliance')); push('#6fae7a', t('Defensive pact')); push('#8a5fb0', t('Vassal')); push('#4d8cba', t('Guarantee')); push('#3d86b8', t('Trade agreement')); push('#a85a34', t('Rival')); push('#7c7f86', t('Neutral')); break;
     case 'research': push('#2a2f4a', t('Low')); push('#6f9a86', t('Medium')); push('#e6d48a', t('High')); break;
+    case 'industrialization': push('#2f3538', t('Low')); push('#c29a56', t('Medium')); push('#e9d49a', t('High')); break;
+    case 'wealth': push('#2a2f33', t('Low')); push('#b99a5c', t('Medium')); push('#f1e2b0', t('High')); break;
+    case 'language': for (const [k, v] of Object.entries(GS_LANGUAGES)) push(v.color, t(v.name)); break;
+    case 'civ_stage': for (const [id, def] of Object.entries(GS_CIV_STAGE_BY_ID)) push(STAGE_COLORS[def.tier] || '#9a9380', t(def.name)); break;
     case 'unrest': push('#4d8f55', t('Calm')); push('#d5bd5c', t('Tense')); push('#cf7a3d', t('Unrest')); push('#9c2f2b', t('Revolt or crisis')); break;
     case 'population': case 'economy': case 'trade': case 'stability': case 'war_exhaustion': case 'strategic': case 'development': case 'infrastructure': case 'supply':
       push('#27364a', t('Low')); push('#d5bd5c', t('Medium')); push('#9c2f2b', t('High'));

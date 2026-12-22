@@ -38,6 +38,10 @@ export function crisisPressure(state, c) {
   p += Math.min(18, Math.max(0, c.overextension || 0) * 0.18);
   p += Math.min(10, Math.max(0, c.corruption || 0) * 0.12);
   p += Math.max(0, 48 - (c.approval ?? 55)) * 0.22;
+  // 2.0.0: movements, council deadlock and industrial unrest are real grievances, not decorative numbers.
+  p += Math.min(14, (c.movementPressure || 0) * 0.2);
+  p += Math.max(0, 46 - (c.council?.supportAvg ?? 46)) * 0.22;
+  p += Math.min(10, (c.industrialization?.unrest || 0) * 0.18);
   if (c.lastSuccessionDay != null && state.dayCount - c.lastSuccessionDay <= 365) p += 9;
   const est = (k) => c.estates?.[k]?.loyalty ?? 55;
   p += Math.max(0, 45 - est('nobility')) * 0.55;
