@@ -117,6 +117,8 @@ export class Game {
     this.pathReqSeq = 0;
     this.events = []; this.eventSeq = 0;
     this.alerts = [];
+    this.pings = [];
+    this.timeline = [];
     this.aiStates = {};
     this.campaignState = null;
     this.fogEnabled = this.cfg.fog !== false;
@@ -220,7 +222,7 @@ export class Game {
       diplo: {}, relScore: {}, shareVision: {}, proposals: [],
       market: { pressure: { food: 0, wood: 0, gold: 0, stone: 0 } },
       stats: newPlayerStats(),
-      defeated: false, wonderT: 0, relicT: 0, autoAssign: false,
+      defeated: false, wonderT: 0, relicT: 0, autoAssign: false, bellOn: false, autoScout: false,
       startX: 0, startY: 0, attackGroup: [], lastAlertT: -99, ai: null,
       ageAdvancingTo: null,
     };
@@ -674,7 +676,7 @@ export class Game {
       armorM: st.armorM, armorR: st.armorR, atk: st.atk, range: st.range, reload: st.reload, cd: 0,
       done: complete, progress: complete ? 1 : 0, buildWork: complete ? def.time : 0,
       queue: [], research: null, advance: null, targetId: 0, food: 0, dead: false, hitT: 0, rally: null,
-      age: def.age, capacity: def.farm ? def.farm.food : 0,
+      cargo: [], age: def.age, capacity: def.farm ? def.farm.food : 0,
     };
     if (def.farm) {
       // farm yield scales with age and farmRate at the moment of construction is applied while gathering
@@ -714,6 +716,15 @@ export class Game {
     const def = BUILDINGS[b.type];
     this._blockBuilding(b, false);
     const p = this.players[b.owner];
+    // Villagers sheltering inside a Town Center die with it.
+    if (Array.isArray(b.cargo) && b.cargo.length) {
+      for (const cid of b.cargo.slice()) {
+        const cu = this.byId.get(cid);
+        if (cu && !cu.dead) { cu.garrison = 0; this.removeUnit(cu, { silent: true }); }
+      }
+      b.cargo.length = 0;
+    }
+    if (b.type === 'town_center' && p.bellOn && !this.buildings.some(o => o.type === 'town_center' && o.owner === b.owner && o.done && !o.dead)) p.bellOn = false;
     if (b.queue) for (const q of b.queue) p.popQueued -= UNITS[q.type].pop;
     this._splice(this.buildings, b);
     this.byId.delete(b.id);
@@ -963,14 +974,133 @@ export class Game {
     this.pathQueue.push({ u, reqId, sx: start ? start.x : stx, sy: start ? start.y : sty, gx: goal.x, gy: goal.y, ship, owner: u.owner, cls: this.pathClassFor(u), finalX: gx, finalY: gy });
   }
 
+  // ---------------------------------------------------------------- Town Center shelter (Town Bell, garrison orders)
+  shelterReach(u, b) { return dist(u.x, u.y, b.x, b.y) <= (b.size * TS / 2) + 26; }
+  canShelter(b, u) {
+    return !!(b && !b.dead && b.kind === 'building' && b.done && b.type === 'town_center' && u && u.kind === 'unit'
+      && u.type === 'villager' && !u.isShip && u.owner === b.owner && !u.garrison
+      && (Array.isArray(b.cargo) ? b.cargo.length : 0) < BALANCE.tcShelter);
+  }
+  enterShelter(u, b) {
+    if (!this.canShelter(b, u)) return false;
+    if (!Array.isArray(b.cargo)) b.cargo = [];
+    u.garrison = b.id; u.path = []; u.pathIdx = 0; u.pathPending = false; u.pathReqId = 0;
+    u.order = { type: 'idle' }; u.combatTarget = 0; u.targetId = 0; u.taskPhase = null; u.working = false; u.huntId = 0; u.fleeT = 0; u.resType = null;
+    b.cargo.push(u.id);
+    return true;
+  }
+  _ejectUnitFromBuilding(b, u, idx = 0) {
+    if (!Array.isArray(b.cargo)) b.cargo = [];
+    const i = b.cargo.indexOf(u.id); if (i >= 0) b.cargo.splice(i, 1);
+    const ang = (idx * 2.39996) + 0.7;
+    const px = b.x + Math.cos(ang) * (b.size * TS / 2 + 26), py = b.y + Math.sin(ang) * (b.size * TS / 2 + 26);
+    const pos = this.findFreeSpotNear(px, py, false, 12, u.owner);
+    u.x = pos.x; u.y = pos.y; u.garrison = 0;
+    u.path = []; u.pathIdx = 0; u.pathPending = false; u.pathReqId = 0; u.combatTarget = 0;
+    u.repathT = 0; u.noPathT = 0; u.stuckT = 0; u.lastX = u.x; u.lastY = u.y;
+  }
+  // Send a villager back to the work it had before the Town Bell rang (or make it idle).
+  restoreBellOrder(u) {
+    const bp = u.bellPrev; u.bellPrev = null;
+    u.path = []; u.pathIdx = 0; u.pathPending = false; u.pathReqId = 0; u.combatTarget = 0; u.targetId = 0;
+    u.taskPhase = null; u.working = false; u.huntId = 0; u.repathT = 0; u.noPathT = 0; u.fleeT = 0;
+    if (bp && bp.order) {
+      u.order = { ...bp.order };
+      u.resType = bp.resType != null ? bp.resType : null;
+      u.taskPhase = bp.taskPhase != null ? bp.taskPhase : null;
+      u.targetId = bp.targetId || 0;
+      u.huntId = bp.huntId || 0;
+      if (bp.carry) u.carry = { ...bp.carry };
+      if (u.order.type === 'gather' && u.order.targetId) { u.taskPhase = u.taskPhase || 'toRes'; }
+    } else u.order = { type: 'idle' };
+  }
+  ungarrisonBuilding(b) {
+    if (!b || b.dead || !Array.isArray(b.cargo) || !b.cargo.length) return 0;
+    let n = 0;
+    for (const cid of b.cargo.slice()) {
+      const u = this.byId.get(cid);
+      if (!u || u.dead) { b.cargo = b.cargo.filter(x => x !== cid); continue; }
+      this._ejectUnitFromBuilding(b, u, n);
+      u.order = { type: 'idle' };
+      n++;
+    }
+    return n;
+  }
+  // Ring the Town Bell: every villager takes shelter in the nearest completed Town Center; ringing it again sends them back to work.
+  townBell(pid) {
+    const p = this.players[pid]; if (!p) return false;
+    const tcs = this.buildings.filter(b => b.owner === pid && b.type === 'town_center' && b.done && !b.dead);
+    if (!tcs.length) { this.msg(pid, t('You need a completed Town Center to ring the Town Bell.'), 'warn'); return false; }
+    if (!p.bellOn) {
+      p.bellOn = true;
+      let n = 0;
+      for (const u of this.units.slice()) {
+        if (u.owner !== pid || u.type !== 'villager' || u.garrison || u.dead) continue;
+        let best = null, bd = Infinity;
+        for (const tc of tcs) { const d = dist2(u.x, u.y, tc.x, tc.y); if (d < bd) { bd = d; best = tc; } }
+        if (!best) continue;
+        if (!u.bellPrev) u.bellPrev = { order: { ...u.order }, resType: u.resType, taskPhase: u.taskPhase, targetId: u.targetId, huntId: u.huntId, carry: { ...u.carry } };
+        if (this.shelterReach(u, best)) { if (this.enterShelter(u, best)) n++; continue; }
+        u.order = { type: 'enter', targetId: best.id };
+        u.combatTarget = 0; u.taskPhase = null; u.working = false; u.path = []; u.pathIdx = 0; u.pathPending = false; u.pathReqId = 0; u.repathT = 0; u.noPathT = 0; u.fleeT = 0;
+        this.requestPath(u, best.x, best.y);
+        n++;
+      }
+      this.msg(pid, t('The Town Bell rings — villagers take shelter.'), 'info');
+      return true;
+    }
+    p.bellOn = false;
+    let n = 0;
+    for (const tc of tcs) {
+      for (const cid of (tc.cargo || []).slice()) {
+        const u = this.byId.get(cid);
+        if (!u || u.dead) continue;
+        this._ejectUnitFromBuilding(tc, u, n);
+        this.restoreBellOrder(u);
+        n++;
+      }
+    }
+    for (const u of this.units.slice()) {
+      if (u.owner !== pid || u.dead || u.type !== 'villager' || u.garrison || !u.bellPrev) continue;
+      this.restoreBellOrder(u);
+      n++;
+    }
+    this.msg(pid, t('The Town Bell rings — villagers return to work.'), 'info');
+    return true;
+  }
+
   applyOrder(pid, ids, order) {
+    const type = order && order.type;
+    if (type === 'ungarrison') {
+      const b = this.byId.get(order.targetId);
+      if (!b || b.dead || b.kind !== 'building' || b.owner !== pid) return false;
+      const n = this.ungarrisonBuilding(b);
+      if (n) this.msg(pid, t('{n} villagers left the Town Center.', { n }), 'info');
+      return n > 0;
+    }
     const units = [];
     for (const id of ids) {
       const u = this.byId.get(id);
       if (u && u.kind === 'unit' && u.owner === pid && !u.garrison) units.push(u);
     }
     if (!units.length) return false;
-    const type = order.type;
+    if (type === 'garrison') {
+      const b = this.byId.get(order.targetId != null ? order.targetId : order.target);
+      if (!b || b.dead || b.kind !== 'building' || b.owner !== pid || !b.done || b.type !== 'town_center') return false;
+      if (!Array.isArray(b.cargo)) b.cargo = [];
+      let ok = false;
+      for (const u of units) {
+        if (u.type !== 'villager' || u.isShip || u.garrison) continue;
+        if (b.cargo.length >= BALANCE.tcShelter) break;
+        if (this.shelterReach(u, b)) { ok = this.enterShelter(u, b) || ok; continue; }
+        u.order = { type: 'enter', targetId: b.id };
+        u.resType = null; u.taskPhase = null; u.targetId = 0; u.combatTarget = 0; u.working = false; u.huntId = 0;
+        u.path = []; u.pathIdx = 0; u.pathPending = false; u.pathReqId = 0; u.repathT = 0; u.noPathT = 0;
+        this.requestPath(u, b.x, b.y);
+        ok = true;
+      }
+      return ok;
+    }
     if (type === 'move' || type === 'attackMove') {
       const dx = clamp(order.x, TS * 0.5, (this.w - 0.5) * TS), dy = clamp(order.y, TS * 0.5, (this.h - 0.5) * TS);
       let cx = 0, cy = 0;
@@ -1304,8 +1434,21 @@ export class Game {
       case 'rally': return this.setRally(pid, action);
       case 'armyCreate': return this.armyCreate(pid, action.units);
       case 'diplomacy': return this.diplomacy(pid, action);
+      case 'bell': return this.townBell(pid);
+      case 'ping': {
+        const x = action.x, y = action.y;
+        if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+        this.pings.push({ pid, x: clamp(x, 0, this.w * TS), y: clamp(y, 0, this.h * TS), t: this.time });
+        if (this.pings.length > 12) this.pings.splice(0, this.pings.length - 12);
+        return true;
+      }
       case 'autoAssign': {
         p.autoAssign = !!action.value;
+        return true;
+      }
+      case 'autoScout': {
+        p.autoScout = !!action.value;
+        p.scoutT = 0;
         return true;
       }
       default: return false;
@@ -1533,7 +1676,7 @@ export class Game {
       researched: p.researched.slice(), diplo: { ...p.diplo }, relScore: { ...p.relScore }, shareVision: { ...p.shareVision },
       market: { pressure: { ...p.market.pressure } }, stats: JSON.parse(JSON.stringify(p.stats)),
       popUsed: p.popUsed, popQueued: p.popQueued, popCap: p.popCap, defeated: p.defeated,
-      wonderT: p.wonderT, relicT: p.relicT, autoAssign: p.autoAssign, startX: p.startX, startY: p.startY,
+      wonderT: p.wonderT, relicT: p.relicT, autoAssign: p.autoAssign, bellOn: !!p.bellOn, autoScout: !!p.autoScout, startX: p.startX, startY: p.startY,
       proposals: p.proposals.slice(), ageAdvancingTo: p.ageAdvancingTo, ai: p.ai || null,
     });
     const uj = (u) => {
@@ -1541,7 +1684,7 @@ export class Game {
       o.path = []; o.pathPending = false; o.pathReqId = 0;
       return o;
     };
-    const bj = (b) => ({ ...b, rally: b.rally ? { ...b.rally } : null, targetId: 0, hitT: 0 });
+    const bj = (b) => ({ ...b, rally: b.rally ? { ...b.rally } : null, targetId: 0, hitT: 0, cargo: Array.isArray(b.cargo) ? b.cargo.slice() : [] });
     return {
       v: 1, cfg: this.cfg, seed: this.seed, rng: this.rng.getState(), time: this.time, tick: this.tick, speed: this.speed,
       nextId: this.nextId, finished: this.finished, winner: this.winner, victory: this.victory.slice(),
@@ -1551,6 +1694,8 @@ export class Game {
       units: this.units.map(uj), buildings: this.buildings.map(bj),
       resources: this.resources.map(e => ({ ...e })), animals: this.animals.map(e => ({ ...e })),
       relics: this.relics.map(e => ({ ...e })),
+      pings: (this.pings || []).slice(),
+      timeline: Array.isArray(this.timeline) ? this.timeline.map(s => ({ t: s.t, p: (s.p || []).map(x => x.slice()) })) : [],
       fog: this.fog.map(f => b64enc(f)),
       aiStates: JSON.parse(JSON.stringify(this.aiStates || {})),
       campaignState: this.campaignState ? JSON.parse(JSON.stringify(this.campaignState)) : null,
@@ -1576,6 +1721,9 @@ export class Game {
       p.bonus = defaultBonus();
       p.stats = ensurePlayerStats(p.stats);
       p.proposals = src.proposals || [];
+      p.bellOn = !!src.bellOn;
+      p.autoScout = !!src.autoScout;
+      p.scoutT = 0;
       p.ai = src.ai || null;
       this.players.push(p);
     }
@@ -1594,6 +1742,7 @@ export class Game {
     for (const src of (d.buildings || [])) {
       const b = { ...src, rally: src.rally ? { ...src.rally } : null, dead: false, targetId: 0, hitT: 0 };
       if (!b.queue) b.queue = [];
+      b.cargo = Array.isArray(src.cargo) ? src.cargo.slice() : [];
       this._blockBuilding(b, true);
       this.buildings.push(b); this.byId.set(b.id, b);
     }
@@ -1614,6 +1763,8 @@ export class Game {
     if (!this.fog.length || this.fog.length !== this.players.length) this.fog = this.players.map(() => new Uint8Array(this.w * this.h));
     this.aiStates = d.aiStates || {};
     this.campaignState = d.campaignState || null;
+    this.pings = Array.isArray(d.pings) ? d.pings.filter(q => q && Number.isFinite(q.x) && Number.isFinite(q.y)).map(q => ({ pid: q.pid | 0, x: q.x, y: q.y, t: Number(q.t) || 0 })) : [];
+    this.timeline = Array.isArray(d.timeline) ? d.timeline.filter(s => s && Number.isFinite(s.t) && Array.isArray(s.p)).map(s => ({ t: s.t, p: s.p.map(x => Array.isArray(x) ? x.slice(0, 5) : [0, 0, 0, 0, 0]) })) : [];
     this.recalcPop();
     for (const p of this.players) { this.recomputePopCap(p.id); }
     if (this.winner) this.winner = d.winner;

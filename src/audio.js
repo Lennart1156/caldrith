@@ -88,6 +88,7 @@ export class Sound {
       case 'alert': this.tone(740, 0.1, 'square', 0.09, 620); this.tone(740, 0.12, 'square', 0.09, 620, 0.14); break;
       case 'place': this.noise(0.09, 0.13, 500, 1.2); this.tone(196, 0.1, 'triangle', 0.1, 147); break;
       case 'horn': this.tone(196, 0.5, 'sawtooth', 0.07, 220); this.tone(294, 0.5, 'sawtooth', 0.05, 330, 0.05); break;
+      case 'bell': this.tone(784, 0.55, 'sine', 0.16, 740); this.tone(1175, 0.45, 'triangle', 0.07, 1120, 0.01); this.tone(1568, 0.32, 'sine', 0.045, 1500, 0.02); break;
       case 'victory': [523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(f, 0.45, 'triangle', 0.13, null, i * 0.16)); break;
       case 'defeat': [392, 330, 262, 196].forEach((f, i) => this.tone(f, 0.5, 'sine', 0.13, null, i * 0.2)); break;
       case 'diplo': this.tone(660, 0.1, 'sine', 0.1); this.tone(880, 0.14, 'sine', 0.1, null, 0.1); break;

@@ -16,11 +16,13 @@ const BRAND_TITLE = 'Caldrith: The Ages of Civilization';
 export const DEFAULT_KEYS = {
   home: 'KeyH', buildMenu: 'KeyB', attackMove: 'KeyQ', stop: 'KeyX', guard: 'KeyG', stance: 'KeyC',
   formation: 'KeyV', delete: 'Delete', idle: 'Period', pause: 'KeyP', fullscreen: 'KeyF', waypoint: 'KeyT',
+  bell: 'KeyR', idleMilitary: 'Comma',
 };
 export const KEY_LABELS = {
   home: 'Go to Town Center', buildMenu: 'Open building menu', attackMove: 'Attack-move cursor', stop: 'Stop',
   guard: 'Guard position', stance: 'Cycle unit stance', formation: 'Cycle formation', delete: 'Delete selected',
   idle: 'Select idle villager', pause: 'Pause / resume', fullscreen: 'Toggle fullscreen', waypoint: 'Move / attack-move',
+  bell: 'Ring the Town Bell', idleMilitary: 'Select idle soldier',
 };
 export const DEFAULT_SETTINGS = {
   sound: true, vol: 0.7, music: 0.35, amb: 0.4, edgeScroll: true, dayNight: true, showHp: true, autosave: true,
@@ -34,7 +36,7 @@ const BUILD_TABS = [
   ['mil', 'Military', ['barracks', 'archery_range', 'stable', 'siege_workshop', 'blacksmith', 'castle']],
   ['def', 'Defense', ['watchtower', 'fortified_tower', 'palisade', 'stone_wall', 'gate', 'wonder']],
 ];
-const KEYNAME = (code) => (code || '').replace(/^Key/, '').replace(/^Digit/, '').replace('Arrow', 'Arrow ').replace('Period', '.').toUpperCase();
+const KEYNAME = (code) => (code || '').replace(/^Key/, '').replace(/^Digit/, '').replace('Arrow', 'Arrow ').replace('Period', '.').replace('Comma', ',').toUpperCase();
 
 export function costHtml(cost, p) {
   return RES_IDS.filter(r => cost[r]).map(r => {
@@ -437,8 +439,10 @@ export class UI {
     let lastHtml = `<div class="hint">${t('No match finished in this session yet.')}</div>`;
     if (last) {
       const rows = last.players.map(p => `<tr class="${p.id === last.pid ? 'me' : ''}"><td>${p.name}</td><td>${p.civ}</td><td>${AGES[p.age].short}</td><td>${Math.round(p.stats.gatheredTotal)}</td><td>${p.stats.trained}</td><td>${p.stats.killed}</td><td>${p.stats.razed}</td><td>${p.stats.lost}</td><td>${p.stats.built}</td><td>${p.stats.research}</td></tr>`).join('');
+      const lt = Array.isArray(last.timeline) ? last.timeline : [];
+      const chart = lt.length >= 2 ? `<div class="hint" style="margin-top:8px"><b>${t('Battle timeline')}</b> — ${t('Resources gathered over time for each realm.')}</div><div class="hint" style="display:flex;flex-wrap:wrap;gap:10px;margin:4px 0">${last.players.map(p => `<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${(PLAYER_COLORS[p.id % PLAYER_COLORS.length] || {}).main || '#e8b84a'};margin-right:4px"></i>${escapeHtml(p.name)}</span>`).join('')}</div><canvas id="statsChart" width="760" height="170" style="width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:4px"></canvas>` : '';
       lastHtml = `<div class="hint">${t('Map: {map} · Duration {time} · Winner: {winner} ({reason})', { map: last.mapName || last.mapType, time: fmtTime(last.time), winner: last.winnerName || '—', reason: last.reason || '—' })}</div>
-        <table class="stat-table" style="margin-top:6px"><thead><tr><th>${t('Player')}</th><th>${t('Civ')}</th><th>${t('Age')}</th><th>${t('Gathered')}</th><th>${t('Trained')}</th><th>${t('Kills')}</th><th>${t('Razed')}</th><th>${t('Lost')}</th><th>${t('Built')}</th><th>${t('Techs')}</th></tr></thead><tbody>${rows}</tbody></table>`;
+        <table class="stat-table" style="margin-top:6px"><thead><tr><th>${t('Player')}</th><th>${t('Civ')}</th><th>${t('Age')}</th><th>${t('Gathered')}</th><th>${t('Trained')}</th><th>${t('Kills')}</th><th>${t('Razed')}</th><th>${t('Lost')}</th><th>${t('Built')}</th><th>${t('Techs')}</th></tr></thead><tbody>${rows}</tbody></table>${chart}`;
     }
     const profCards = `<div class="victory-stats">
       <div class="vs-card"><div class="v">${prof.games || 0}</div><div class="l">${t('Matches played')}</div></div>
@@ -453,6 +457,7 @@ export class UI {
       <div class="panel-box" style="margin-bottom:12px"><h3 style="margin:0 0 6px;color:var(--gold2);font-family:Georgia,serif">${t('Last Match')}</h3>${lastHtml}</div>
       <div class="panel-box"><h3 style="margin:0 0 6px;color:var(--gold2);font-family:Georgia,serif">${t('Saved Games')}</h3>
         ${saveRows ? `<table class="stat-table"><thead><tr><th>${t('Slot')}</th><th>${t('Details')}</th><th>${t('Actions')}</th></tr></thead><tbody>${saveRows}</tbody></table>` : `<div class="hint">${t('No saved games yet. Use the menu inside a match to save.')}</div>`}</div></div>`);
+    if (last && Array.isArray(last.timeline) && last.timeline.length >= 2) this.drawTimeline('statsChart', last.timeline, last.players.map(p => (PLAYER_COLORS[p.id % PLAYER_COLORS.length] || {}).main || '#e8b84a'));
   }
 
   // ============================================================ SETTINGS
@@ -480,6 +485,7 @@ export class UI {
         <div class="panel-box"><h3 style="margin:0 0 8px;color:var(--gold2);font-family:Georgia,serif">${t('Keyboard Controls')}</h3>
           <div class="hint" style="margin-bottom:6px">${t('Click a key button, then press the new key. Camera: W A S D or arrow keys, mouse wheel = zoom, middle mouse = drag map. Group hotkeys: Ctrl+1…9 saves a group, 1…9 selects it. Note: A, S, W and D move the camera, so attack-move and stop use Q and X.')}</div>
           ${keyRows}
+          <div class="hint" style="margin-top:6px">${t('Town Bell: {bell}. Idle soldier: {mil}. Hold Alt and click the minimap to send a map ping to all players.', { bell: KEYNAME(s.keys.bell), mil: KEYNAME(s.keys.idleMilitary) })}</div>
           <div class="actions"><button class="btn small" data-act="key-reset">${t('Reset to defaults')}</button></div>
           <h3 style="margin:14px 0 8px;color:var(--gold2);font-family:Georgia,serif">${t('Touch Controls')}</h3>
           <div class="hint">${t('Drag with one finger to move the camera. Tap a unit or building to select it. Tap the map to move, gather, build or attack with your selected units. Pinch with two fingers to zoom. Tap the minimap to jump there. Use the buttons to open the build menu and commands.')}</div>
@@ -522,6 +528,8 @@ export class UI {
     const won = g.winner.allies.includes(a.pid);
     const reason = victoryReason(g.winner.reason);
     const rows = g.players.map(p => `<tr class="${p.id === a.pid ? 'me' : ''}"><td>${p.name}</td><td>${CIV_BY_ID[p.civ].name}</td><td>${AGES[p.age].short}</td><td>${Math.round(p.stats.gatheredTotal)}</td><td>${p.stats.trained}</td><td>${p.stats.killed}</td><td>${p.stats.razed}</td><td>${p.stats.lost}</td></tr>`).join('');
+    const tl = Array.isArray(g.timeline) ? g.timeline : [];
+    const tlHtml = tl.length >= 2 ? `<div class="panel-box" style="margin:10px 0"><h3 style="margin:0 0 4px;color:var(--gold2);font-family:Georgia,serif">${t('Battle timeline')}</h3><div class="hint">${t('Resources gathered over time for each realm.')}</div><div class="hint" style="display:flex;flex-wrap:wrap;gap:10px;margin:5px 0 2px">${g.players.map(p => `<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${p.color.main};margin-right:4px"></i>${escapeHtml(p.name)}</span>`).join('')}</div><canvas id="victoryChart" width="760" height="180" style="width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:4px;margin-top:4px"></canvas></div>` : '';
     this.overlay(`<div class="screen" style="width:min(860px,96vw)"><div class="panel-box">
       <div class="title-block" style="margin-top:0"><h1 style="font-size:34px">${g.winner.reason === 'draw' ? t('Draw') : won ? t('Victory!') : t('Defeat')}</h1>
       <div class="tag">${reason} · ${fmtTime(g.time)}</div></div>
@@ -531,9 +539,39 @@ export class UI {
         <div class="vs-card"><div class="v">${g.players[a.pid].stats.razed}</div><div class="l">${t('Buildings razed')}</div></div>
         <div class="vs-card"><div class="v">${g.players[a.pid].stats.built}</div><div class="l">${t('Buildings built')}</div></div>
       </div>
+      ${tlHtml}
       <table class="stat-table"><thead><tr><th>${t('Player')}</th><th>${t('Civilization')}</th><th>${t('Age')}</th><th>${t('Gathered')}</th><th>${t('Trained')}</th><th>${t('Kills')}</th><th>${t('Razed')}</th><th>${t('Lost')}</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="actions"><button class="btn" data-act="victory-menu">${t('Main Menu')}</button><button class="btn primary" data-act="victory-continue">${t('Continue Playing')}</button></div>
     </div></div>`, true);
+    if (tl.length >= 2) this.drawTimeline('victoryChart', tl, g.players.map(p => p.color.main));
+  }
+  // Line chart for the battle timeline: index 0 of every player row is the total resources gathered.
+  drawTimeline(canvasId, timeline, colors) {
+    const cv = document.getElementById(canvasId); if (!cv || !timeline || timeline.length < 2) return;
+    const ctx = cv.getContext && cv.getContext('2d'); if (!ctx) return;
+    const w = cv.width, h = cv.height;
+    ctx.fillStyle = '#1b1610'; ctx.fillRect(0, 0, w, h);
+    const padL = 56, padR = 16, padT = 14, padB = 24;
+    const t0 = timeline[0].t, t1 = Math.max(timeline[timeline.length - 1].t, t0 + 1);
+    let max = 1; for (const s of timeline) for (const p of (s.p || [])) max = Math.max(max, (p && p[0]) || 0);
+    const step = max > 8000 ? 2000 : max > 4000 ? 1000 : max > 1000 ? 500 : 100; max = Math.ceil(max / step) * step || step;
+    ctx.strokeStyle = 'rgba(217,179,95,0.2)'; ctx.lineWidth = 1; ctx.font = '11px Georgia'; ctx.fillStyle = '#c9b98f';
+    for (let i = 0; i <= 4; i++) {
+      const y = padT + (h - padT - padB) * i / 4; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+      ctx.textAlign = 'right'; ctx.fillText(String(Math.round(max * (1 - i / 4))), padL - 6, y + 4);
+    }
+    const fmtT = (v) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
+    ctx.textAlign = 'left'; ctx.fillText(fmtT(t0), padL, h - 7);
+    ctx.textAlign = 'right'; ctx.fillText(fmtT(t1), w - padR, h - 7); ctx.textAlign = 'left';
+    (timeline[0].p || []).forEach((_, idx) => {
+      ctx.strokeStyle = colors[idx] || '#e8b84a'; ctx.lineWidth = 2.2; ctx.beginPath();
+      timeline.forEach((s, i) => {
+        const x = padL + ((s.t - t0) / (t1 - t0)) * (w - padL - padR);
+        const y = padT + (1 - (((s.p[idx] || [])[0] || 0) / max)) * (h - padT - padB);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    });
   }
   showCampaignResult(won, c) {
     const a = this.app, g = a.g;
@@ -551,6 +589,7 @@ export class UI {
     const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = (e) => { a.main.audio.play('click'); fn(e); }; };
     on('btnIdle', () => a.main.selectIdle());
     on('btnAuto', () => a.main.toggleAutoAssign());
+    on('btnScout', () => a.main.toggleAutoScout());
     on('btnSpeed', () => a.main.cycleSpeed());
     on('btnPause', () => a.main.togglePause());
     on('btnMenu', () => a.main.openPause());
@@ -570,6 +609,7 @@ export class UI {
     set('btnMenu', t('Menu'), t('Game menu (Esc)'));
     set('btnIdle', null, t('Select an idle villager (.)'));
     set('btnAuto', null, t('Toggle automatic worker assignment for idle villagers'));
+    set('btnScout', null, t('Auto-scout: an idle scout explores the map automatically'));
     set('btnSpeed', null, t('Game speed (Pause = P, +/- = speed)'));
     set('btnPause', null, t('Pause / resume (P)'));
     set('mmHome', t('Home'), t('Go to Town Center (H)'));
@@ -633,6 +673,7 @@ export class UI {
     document.getElementById('timeBadge').title = t('Map: {map} · Seed {seed}', { map: g.mapName, seed: g.seed });
     document.getElementById('btnIdle').textContent = t('Idle: {n}', { n: a.idleVillagers });
     const autoBtn = document.getElementById('btnAuto'); autoBtn.textContent = t('Auto: {state}', { state: p.autoAssign ? t('On') : t('Off') }); autoBtn.classList.toggle('on', !!p.autoAssign);
+    const scoutBtn = document.getElementById('btnScout'); if (scoutBtn) { scoutBtn.textContent = t('Scout: {state}', { state: p.autoScout ? t('On') : t('Off') }); scoutBtn.classList.toggle('on', !!p.autoScout); }
     document.getElementById('btnSpeed').textContent = a.paused ? t('Paused') : g.speed + '×';
     document.getElementById('btnPause').innerHTML = a.paused ? ic('play') + ' ' + t('Resume') : ic('pause') + ' ' + t('Pause');
     this.updateSel(); this.updateEcon(); this.updateObjectives(); this.updateCmd();
@@ -674,6 +715,7 @@ export class UI {
       const hpPct = Math.round(100 * b.hp / b.maxHp);
       let extra = '';
       if (b.type === 'farm') extra += `<span><b>${t('Food left:')}</b> ${Math.max(0, Math.ceil(b.food))}</span>`;
+      if (b.type === 'town_center') extra += `<span><b>${t('Sheltered:')}</b> ${(b.cargo || []).length} / ${BALANCE.tcShelter}</span>`;
       if (def.pop) extra += `<span><b>${t('Population bonus:')}</b> +${def.pop}</span>`;
       if (!b.done) extra += `<span><b>${t('Building:')}</b> ${Math.round(b.progress * 100)}%</span>`;
       if (own && g.isRallyBuilding(b.type)) extra += `<span><b>${t('Rally:')}</b> ${this.rallyText(g, b)}</span>`;
@@ -682,10 +724,11 @@ export class UI {
       el.innerHTML = `<div class="title">${ic(def.icon)} ${city || def.name}</div><div class="sub">${city ? def.name + ' · ' : ''}${p.name} · ${rel}</div>
         <div class="hpbar ${own ? '' : 'blue'} ${hpPct < 35 ? 'bad' : ''}"><i style="width:${hpPct}%"></i></div>
         <div class="stats"><span><b>${t('Health:')}</b> ${Math.ceil(b.hp)} / ${b.maxHp}</span>${def.attack ? `<span><b>${t('Attack:')}</b> ${b.atk} · ${t('Range:')} ${(b.range / 32).toFixed(1)}</span>` : ''}${extra}</div>`;
+        if (b.type === 'town_center' && own && b.done && (b.cargo || []).length) el.innerHTML += `<div class="small" style="margin-top:5px">${t('{n} villagers are sheltering in this Town Center.', { n: (b.cargo || []).length })}</div>`;
     } else if (this.isTouchUI()) {
       el.innerHTML = `<h4>${t('Selection')}</h4><div class="hint">${t('Tap one of your units or buildings to select it. Drag with one finger to move the camera. Pinch with two fingers to zoom. Tap the map to give orders.')}<br><br>${t('Use the add button to add units to the selection, and the cancel button to cancel.')}</div>`;
     } else {
-      el.innerHTML = `<h4>${t('Selection')}</h4><div class="hint">${t('Left-click a unit or building, or drag a box around your units. Right-click to give orders.')}<br><br><em>H</em> ${t('Town Center')} · <em>B</em> ${t('Build')} · <em>Q</em> ${t('Attack-move')} · <em>X</em> ${t('Stop')} · <em>.</em> ${t('Idle villager')} · <em>Esc</em> ${t('Cancel')}</div>`;
+      el.innerHTML = `<h4>${t('Selection')}</h4><div class="hint">${t('Left-click a unit or building, or drag a box around your units. Right-click to give orders.')}<br><br><em>H</em> ${t('Town Center')} · <em>B</em> ${t('Build')} · <em>Q</em> ${t('Attack-move')} · <em>X</em> ${t('Stop')} · <em>.</em> ${t('Idle villager')} · <em>,</em> ${t('Idle soldier')} · <em>R</em> ${t('Town Bell')} · <em>Esc</em> ${t('Cancel')}</div>`;
     }
   }
   // City name for a Town Center: the civ's city list in order of founding (matches the banner on the map).
@@ -787,7 +830,7 @@ export class UI {
     const b = a.sel.bId ? g.byId.get(a.sel.bId) : null;
     const p = g.players[pid];
     const touch = this.isTouchUI();
-    const sig = [a.sel.units.join(','), a.sel.bId || '', a.buildMenu || '', this.buildTab, a.place ? a.place.btype : '', p.age, p.researched.length, Math.round(g.time * 2), a.sel.units.length, b ? Math.round((b.queue ? b.queue.length : 0)) + ':' + (b.research ? 1 : 0) + (b.advance ? 1 : 0) + (b.done ? 1 : 0) + (b.rally ? ':' + b.rally.type + (b.rally.resType || '') + (b.rally.targetId || '') + (b.rally.armyId || '') + Math.round(b.rally.x || 0) + ',' + Math.round(b.rally.y || 0) : '') : '', a.rallyPick ? a.rallyPick.bId + ':' + a.rallyPick.mode : '', (g.armies || []).map(x => x.id + ':' + x.owner + ':' + x.units.length + ':' + x.num).join(','), a.attackCursor ? 1 : 0, touch ? 'T' : 'M'].join('|');
+    const sig = [a.sel.units.join(','), a.sel.bId || '', a.buildMenu || '', this.buildTab, a.place ? a.place.btype : '', p.age, p.researched.length, Math.round(g.time * 2), a.sel.units.length, b ? Math.round((b.queue ? b.queue.length : 0)) + ':' + (b.research ? 1 : 0) + (b.advance ? 1 : 0) + (b.done ? 1 : 0) + (b.rally ? ':' + b.rally.type + (b.rally.resType || '') + (b.rally.targetId || '') + (b.rally.armyId || '') + Math.round(b.rally.x || 0) + ',' + Math.round(b.rally.y || 0) : '') + ':' + (Array.isArray(b.cargo) ? b.cargo.length : 0) : '', p.bellOn ? 'B' : '', a.rallyPick ? a.rallyPick.bId + ':' + a.rallyPick.mode : '', (g.armies || []).map(x => x.id + ':' + x.owner + ':' + x.units.length + ':' + x.num).join(','), a.attackCursor ? 1 : 0, touch ? 'T' : 'M'].join('|');
     if (sig === this.lastSig) return; this.lastSig = sig;
     const parts = [];
     const btn = (o) => `<button class="cbtn ${o.disabled ? 'disabled' : ''}" ${o.disabled ? 'disabled' : ''} data-act="${o.act}" ${o.data || ''} ${this.componentTip({ title: o.title, desc: o.desc, stats: o.stats, cost: o.cost })}>${ic(o.icon, 'ci')}<span class="cn">${o.name}</span>${o.hot ? `<span class="hot">${o.hot}</span>` : ''}${o.count ? `<span class="cnt">${o.count}</span>` : ''}</button>`;
@@ -824,6 +867,15 @@ export class UI {
           const unlockB = Object.keys(BUILDINGS).filter(k => BUILDINGS[k].age === nx).map(k => BUILDINGS[k].name);
           const unlockU = Object.keys(UNITS).filter(k => UNITS[k].age === nx && !UNITS[k].civ).map(k => UNITS[k].name);
           parts.push(`<div class="cmd-col"><h4>${t('Advance Age')}</h4><div class="cmd-grid">${btn({ act: 'age', icon: 'ageup', name: AGES[nx].short, hot: '', title: t('Advance to {age}', { age: AGES[nx].name }), desc: t('Requires the Town Center. Takes {time} seconds.', { time: AGE_TIME[nx] }), stats: t('Unlocks buildings: {b}. Unlocks units: {u}.', { b: unlockB.join(', '), u: unlockU.join(', ') }), cost: this.costLine(cost), disabled: !can })}</div>${b.advance ? `<div class="info-box">${t('Advancing to')} <b>${AGES[b.advance.to].short}</b> · ${Math.round((b.advance.progress || 0) * 100)}%</div>` : `<div class="info-box">${t('Next age:')} <b>${AGES[nx].short}</b>. ${t('New buildings: {list}', { list: unlockB.slice(0, 4).join(', ') + (unlockB.length > 4 ? '…' : '') })}</div>`}</div>`);
+        }
+        // town bell & shelter
+        if (b.type === 'town_center') {
+          const shel = (b.cargo || []).length, bellOn = !!p.bellOn;
+          const shStats = t('Sheltered: {n} / {cap}', { n: shel, cap: BALANCE.tcShelter });
+          parts.push(`<div class="cmd-col" style="min-width:170px"><h4>${t('Town Center')}</h4><div class="cmd-grid">
+            ${btn({ act: 'bell', icon: 'bell', name: bellOn ? t('Release villagers') : t('Town Bell'), hot: KEYNAME(a.settings.keys.bell), title: bellOn ? t('Release villagers') : t('Town Bell'), desc: bellOn ? t('Sends the sheltered villagers back to the work they had before.') : t('Calls every villager into the nearest Town Center. Ring it again to send them back to work.'), stats: shStats })}
+            ${shel ? btn({ act: 'ungarrison', icon: 'quit', name: t('Ungarrison'), title: t('Ungarrison'), desc: t('Sends the sheltered villagers outside.'), stats: shStats }) : ''}
+          </div></div>`);
         }
         // market
         if (b.type === 'market') {
@@ -1156,6 +1208,8 @@ export class UI {
       case 'army-create': m.formArmy(); break;
       case 'sel-army': m.selectArmy(Number(d.army)); break;
       case 'cmd': m.commandHotkey(d.cmd); break;
+      case 'bell': m.toggleBell(); break;
+      case 'ungarrison': { const b = a.g.byId.get(a.sel.bId); if (b) { m.sendCommand({ type: 'order', units: [], order: { type: 'ungarrison', targetId: b.id } }); this.lastSig = ''; } break; }
       case 'stance': m.commandHotkey('stance'); break;
       case 'formation': m.commandHotkey('formation'); break;
       case 'delete-sel': m.commandHotkey('delete'); break;

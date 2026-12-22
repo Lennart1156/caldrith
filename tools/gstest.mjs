@@ -7,7 +7,7 @@ import { grantCulturalAutonomy, OCCUPATION_POLICIES, SETTLEMENT_TIER_NAMES } fro
 import { crisisPressure, crisisStageFor, startCivilWar, endCivilWar, factionSupport, negotiateRebellion, suppressRebellion, CRISIS_STAGE_LABELS, CIVIL_WAR_ACTION_COSTS } from '../src/grandstrategy/crisis.js';
 import { startMission, missionAvailable, setNetwork, networkOf, isIntelFresh, SECRET_TTL_DAYS } from '../src/grandstrategy/espionage.js';
 import { startSiege, setOccupationPolicy, planNavalInvasion, cancelInvasionPlan, generalAbilities } from '../src/grandstrategy/military.js';
-import { signSecretTreaty, getSecretTreaties, inviteToWar, sendUltimatum, validateUltimatumTerms, imposeSanctions, hasSanctionBetween, sanctionsOn, openPeaceCongress } from '../src/grandstrategy/diplomacy.js';
+import { signSecretTreaty, getSecretTreaties, inviteToWar, sendUltimatum, validateUltimatumTerms, imposeSanctions, hasSanctionBetween, sanctionsOn, openPeaceCongress, aiDiplomacyAdvanced } from '../src/grandstrategy/diplomacy.js';
 import { setLang, registerDict, t } from '../src/i18n.js';
 import deDict from '../src/lang/de.js';
 import plDict from '../src/lang/pl.js';
@@ -873,7 +873,7 @@ section('Save, load, shared state and 3D modules');
   s.settings.historyYear = 1066; s.settings.mapMode = 'terrain';
   const saveRes = saveToSlot(storage, 1, s);
   check('save slot writes a preview with schema and metadata', saveRes.ok && saveRes.meta.schema === GS_SCHEMA && saveRes.meta.gameVersion === GS_GAME_VERSION && saveRes.meta.country === 'Iberia' && saveRes.meta.date === formatDate(s.date));
-  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 6 && GS_GAME_VERSION === '2.1.0' && saveRes.meta.worldDetail === 'expanded');
+  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 6 && GS_GAME_VERSION === '2.2.0' && saveRes.meta.worldDetail === 'expanded');
   check('Classic RTS save keys are untouched by GS saves', !storage.getItem('ec_save_0') && Object.keys(Object.fromEntries(storage.m)).every(k => k.startsWith('gs_save_')));
   const listed = listSaves(storage);
   check('save list contains slot 1 and other slots empty', listed.length === 8 && listed.find(x => x.slot === 1)?.empty === false && listed.find(x => x.slot === 2)?.empty === true);
@@ -1817,6 +1817,79 @@ section('2.0.0 The Age of Empires: world, civilizations, society, industry, trad
       const victim = fo.organization?.members.find(id => id !== 'iberia' && s2.armies.some(a => a.country === id && a.strength > 0.5));
       if (fo.ok && victim) { declareWar(s2, 'rus', victim); const w = s2.wars.find(x => !x.ended && x.attackers.includes('rus') && x.defenders.includes(victim)); processEmpiresMonth(s2); check('a defensive alliance organisation calls its members to defend an attacked member', !!w && fo.organization.members.some(id => id !== victim && id !== 'rus' && w.defenders.includes(id))); } else check('a defensive alliance organisation calls its members to defend an attacked member', false, fo.reason || 'no victim');
     }
+  }
+
+  // --- 2.2.0: AI statecraft for international organisations
+  { const gO = newGame({ seed: 2201 }); const sO = gO.state;
+    const ids = ['italia', 'francia', 'byzantium'];
+    sO.organizations = [];
+    for (const a of ids) for (const b of ids) if (a !== b) sO.diplomacy.relations[pairKey(a, b)] = 35;
+    for (const c of Object.values(sO.countries)) { c.ai = c.ai || {}; c.ai.lastOrgDay = -999; c.ai.decisions = []; }
+    for (const id of ids) { const c = sO.countries[id]; c.treasury = 5000; c.prestige = Math.max(c.prestige || 0, 30); c.influence = Math.max(c.influence || 0, 30); c.stability = 70; c.crisis = { pressure: 0 }; }
+    const goldBeforeAI = Object.fromEntries(ids.map(id => [id, sO.countries[id].treasury]));
+    for (const id of ids) { const c = sO.countries[id]; c.ai.lastOrgDay = -999; aiThink(sO, c); }
+    const orgsAfter = sO.organizations || [];
+    const aiOrgDecisions = ids.flatMap(id => (sO.countries[id].ai.decisions || []).filter(d => /^org_/.test(d.id)).map(d => ({ id, decision: d })));
+    check('2.2.0 AI: AI realms found or join international organisations and record the decision', orgsAfter.length >= 1 && orgsAfter.every(o => o.active && o.members.length >= 3) && aiOrgDecisions.length >= 1, `orgs=${orgsAfter.map(o => o.type + ':' + o.members.length).join(',')} decisions=${aiOrgDecisions.map(x => x.id + ':' + x.decision.id).join(',')}`);
+    check('2.2.0 AI: the AI pays the real founding or entry fee in gold', aiOrgDecisions.some(x => sO.countries[x.id].treasury < goldBeforeAI[x.id]), aiOrgDecisions.map(x => `${x.id} ${goldBeforeAI[x.id]}->${sO.countries[x.id].treasury}`).join(' '));
+    gO.simulateDays(31);
+    check('2.2.0 AI: organisation membership pays out real shared modifiers after the first monthly dues', (() => { const o = orgsAfter.find(x => x.active && x.members.length); if (!o) return false; const def = GS_ORGANIZATION_TYPES[o.type]; const m = sO.countries[o.members[0]]; if (!def || m.orgDuesPaidDay == null) return false; const withOrg = { ...effectiveModifiers(sO, m.id) }; const savedOrgs = sO.organizations; sO.organizations = []; const without = { ...effectiveModifiers(sO, m.id) }; sO.organizations = savedOrgs; const key = Object.keys(def.effects)[0]; const restored = effectiveModifiers(sO, m.id); return typeof withOrg[key] === 'number' && Math.abs(withOrg[key] - (without[key] || 0) - def.effects[key]) < 1e-6 && Math.abs(restored[key] - withOrg[key]) < 1e-9; })(), `orgs=${orgsAfter.map(o => o.type + ':' + o.members.length).join(',')}`);
+    // A member that goes to war with a fellow member leaves the organisation on its next AI turn.
+    const firstOrg = orgsAfter[0];
+    if (firstOrg && firstOrg.members.length >= 2) {
+      const leaver = firstOrg.members[0], lc = sO.countries[leaver];
+      // Drop any alliance between the two realms so the war can be declared cleanly.
+      let foe = null;
+      for (const m of firstOrg.members.slice(1)) {
+        if (areAtWar(sO, leaver, m)) { foe = m; break; }
+        sO.diplomacy.treaties = (sO.diplomacy.treaties || []).filter(t => !((t.a === leaver && t.b === m) || (t.a === m && t.b === leaver)));
+        const d = declareWar(sO, leaver, m, { reason: 'Test war', warGoal: 'conquest' });
+        if (d && d.ok) { foe = m; break; }
+      }
+      if (foe) {
+        lc.ai.lastOrgDay = -999; lc.civilWar = null;
+        aiThink(sO, lc);
+        check('2.2.0 AI: an AI realm at war with a fellow member leaves the organisation', !firstOrg.members.includes(leaver) && (lc.ai.decisions || []).some(d => d.id === 'org_left'), `members=${firstOrg.members.join(',')}`);
+      } else check('2.2.0 AI: an AI realm at war with a fellow member leaves the organisation', false, 'no war could be declared between the members');
+    } else check('2.2.0 AI: an AI realm at war with a fellow member leaves the organisation', false, 'no organisation with two members was created');
+    const histOrg = (sO.history || []).filter(h => /organization/i.test(h.key || '')).length;
+    check('2.2.0 AI: organisation founding and joining appear in world history', histOrg >= 1, `entries=${histOrg}`);
+    check('2.2.0 AI: ultimatum and peace-congress decisions are registered in the AI decision log', ['ultimatum_sent', 'ultimatum_defied', 'congress_hosted'].every(id => { const d = GS_AI_DECISIONS[id]; return !!(d && d.label && d.text && /\{\w+\}/.test(d.text)); }));
+  }
+
+  // --- 2.2.0: AI ultimatums and peace congresses write their entries to the AI decision log
+  { const gU = newGame({ seed: 2202 }); const sU = gU.state; const cU = sU.countries.iberia;
+    sU.dayCount = 300;
+    const othersU = Object.values(sU.countries).filter(o => o.id !== cU.id && !o.defeated);
+    const foeU = othersU.find(x => borderPair(sU, cU.id, x.id) && !areAtWar(sU, cU.id, x.id));
+    if (foeU) {
+      sU.diplomacy.treaties = []; sU.diplomacy.rivals = [];
+      for (const x of othersU) sU.diplomacy.relations[pairKey(cU.id, x.id)] = x.id === foeU.id ? -5 : 40;
+      sU.diplomacy.trust[pairKey(cU.id, foeU.id)] = 50;
+      for (const a of sU.armies) { if (a.country === cU.id) a.strength = 2000; else if (a.country === foeU.id) a.strength = 1; }
+      cU.personality = 'expansionist'; cU.influence = 60; cU.stability = 70; cU.warExhaustion = 0; cU.civilWar = null;
+      cU.lastUltimatumSentDay = -999; cU.lastUltimatumDay = null;
+      foeU.stability = 40; foeU.warExhaustion = 0;
+      cU.ai = cU.ai || {}; cU.ai.decisions = [];
+      aiDiplomacyAdvanced(sU, cU);
+      const dU = (cU.ai.decisions || []).find(d => d.id === 'ultimatum_sent');
+      const uU = (sU.diplomacy.ultimatums || []).find(u => u.from === cU.id && u.to === foeU.id);
+      check('2.2.0 AI: an AI ultimatum is recorded in the AI decision log with the target name', !!uU && uU.status === 'accepted' && !!dU && dU.vars.target === foeU.name && dU.text.includes(foeU.name) && dU.key === GS_AI_DECISIONS.ultimatum_sent.text, `foe=${foeU.id} ult=${uU?.status} decisions=${(cU.ai.decisions || []).map(d => d.id).join(',')}`);
+    } else check('2.2.0 AI: an AI ultimatum is recorded in the AI decision log with the target name', false, 'no bordering neighbour without war');
+  }
+  { const gH = newGame({ seed: 2203 }); const sH = gH.state; const hH = sH.countries.italia;
+    hH.treasury = 500; hH.influence = 60; hH.lastCongressHostDay = -999; hH.civilWar = null;
+    hH.ai = hH.ai || {}; hH.ai.decisions = [];
+    const idsH = Object.keys(sH.countries).filter(id => id !== hH.id && !sH.countries[id].defeated);
+    let warH = null;
+    outerH: for (const a of idsH) for (const b of idsH) {
+      if (a === b || areAtWar(sH, a, b)) continue;
+      const r = declareWar(sH, a, b, { reason: 'Test war', objective: sH.countries[b].capital });
+      if (r && r.ok) { warH = r; break outerH; }
+    }
+    if (warH) aiDiplomacyAdvanced(sH, hH);
+    const dH = (hH.ai.decisions || []).find(d => d.id === 'congress_hosted');
+    check('2.2.0 AI: a hosted peace congress is recorded in the AI decision log with participants and settlements', !!warH && (sH.diplomacy.congresses || []).length === 1 && hH.lastCongressHostDay === sH.dayCount && !!dH && Number.isInteger(dH.vars.participants) && dH.vars.participants >= 1 && Number.isInteger(dH.vars.settled) && dH.vars.settled >= 0 && dH.key === GS_AI_DECISIONS.congress_hosted.text, `war=${!!warH} congresses=${(sH.diplomacy.congresses || []).length} decisions=${(hH.ai.decisions || []).map(d => d.id).join(',')}`);
   }
 
   // --- save migration and old-save compatibility

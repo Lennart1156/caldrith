@@ -95,6 +95,8 @@ export class Input {
       else if (act === 'stance') this.main.commandHotkey('stance');
       else if (act === 'formation') this.main.commandHotkey('formation');
       else if (act === 'waypoint') this.main.commandHotkey('waypoint');
+      else if (act === 'bell') this.main.toggleBell();
+      else if (act === 'idleMilitary') this.main.selectIdleMilitary();
     }
   }
   _mousedown(e) {
@@ -234,7 +236,8 @@ export class Input {
     const rect = this.minimap.getBoundingClientRect();
     const fx = (e.clientX - rect.left) / rect.width, fy = (e.clientY - rect.top) / rect.height;
     const wx = fx * app.g.w * TS, wy = fy * app.g.h * TS;
-    if (e.button === 0) { app.cam.x = wx; app.cam.y = wy; this.mmDown = true; this.main.clampCamera && this.main.clampCamera(); }
+    if (e.button === 0 && e.altKey) { this.main.sendPing(wx, wy); }
+    else if (e.button === 0) { app.cam.x = wx; app.cam.y = wy; this.mmDown = true; this.main.clampCamera && this.main.clampCamera(); }
     else if (e.button === 2) { this.main.minimapCommand(wx, wy); }
     e.preventDefault();
   }

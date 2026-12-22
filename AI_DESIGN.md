@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy AI Design
 
-Version 2.1.0 (The Stability & Multiplayer Update; AI logic from The Age of Empires unchanged) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
+Version 2.2.0 (The Command & Chronicle Update; AI organisations and tuned ultimatum/congress gates added, AI logic from The Age of Empires unchanged) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
 
 ## 1. Goals
 

@@ -1,4 +1,4 @@
-// Caldrith 2.1.0 multiplayer integration tests.
+// Caldrith 2.2.0 multiplayer integration tests.
 // Runs the real tools/server.mjs relay, the real src/net.js transport, real src/game.js
 // simulation and the shared src/mp_protocol.js session validation. No mock game logic.
 // Usage: node tools/multiplayer-test.mjs
@@ -255,6 +255,8 @@ section('Protocol validation (DOM-free)');
   check('sanitizeAction rejects malformed diplomacy', sanitizeAction({ type: 'diplomacy', target: 1, proposal: 'betray' }) === null && sanitizeAction({ type: 'diplomacy', target: 1, proposal: 'gift', res: 'gold', amount: -5 }) === null);
   check('sanitizeAction rejects oversized unit lists and unknown order types', sanitizeAction({ type: 'order', units: new Array(401).fill(1), order: { type: 'move', x: 1, y: 1 } }) === null && sanitizeAction({ type: 'order', units: [1], order: { type: 'teleport', x: 1, y: 1 } }) === null);
   check('sanitizeAction keeps valid orders, rallies and army orders', !!sanitizeAction({ type: 'order', units: [1, 2], order: { type: 'move', x: 100, y: 200, form: 'box' } }) && sanitizeAction({ type: 'rally', building: 3, rally: { type: 'gather', targetId: 9 } })?.rally?.targetId === 9 && !!sanitizeAction({ type: 'armyCreate', units: [1, 2] }));
+  check('sanitizeAction accepts bell, ping and shelter orders and rejects bad pings', sanitizeAction({ type: 'bell' })?.type === 'bell' && sanitizeAction({ type: 'ping', x: 120, y: 80 })?.x === 120 && sanitizeAction({ type: 'ping', x: NaN, y: 80 }) === null && sanitizeAction({ type: 'ping', x: 'a', y: 80 }) === null && sanitizeAction({ type: 'order', units: [1], order: { type: 'garrison', targetId: 7 } })?.order?.targetId === 7 && sanitizeAction({ type: 'order', units: [], order: { type: 'ungarrison', targetId: 7 } })?.order?.type === 'ungarrison');
+  check('sanitizeAction accepts the auto-scout toggle as a boolean', sanitizeAction({ type: 'autoScout', value: true })?.value === true && sanitizeAction({ type: 'autoScout' })?.value === false && sanitizeAction({ type: 'autoScout', value: 'yes' })?.value === true);
   const roster = [
     { id: 'host_test', name: 'Host', inGame: true, spectator: false },
     { id: 'guest_01', name: 'Guest 1', inGame: true, spectator: false },
@@ -332,6 +334,33 @@ section('Two-player session with spectator: commands, diplomacy, match end');
   const moved = Math.hypot(host.game.byId.get(gv.id).x - x0, host.game.byId.get(gv.id).y - y0);
   check('Moved guest unit position agrees across host, guest and spectator', moved > 1 && sameDigest(guest.game, host.game) && sameDigest(spec.game, host.game), `moved=${moved.toFixed(1)}px`);
   check('Snapshot digests from guest and spectator match the host hash', guest.lastHash === spec.lastHash && spec.lastHash === guest.lastHash && sameDigest(host.game, guest.game));
+
+  // 2.2.0: map pings and the Town Bell travel through the real command path and snapshots.
+  seqBefore = host.cmdResults.length;
+  check('Guest map ping is sent through the real client transport', guest.net.sendCommand(guest.pid, { type: 'ping', x: 320, y: 480 }) === true);
+  await waitFor(() => host.cmdResults.length === seqBefore + 1, 2500, 'guest ping');
+  cr = host.cmdResults[host.cmdResults.length - 1];
+  check('Host accepts the guest ping and tags it with the guest player id', cr.ok === true && cr.simOk === true && host.game.pings.some(p => p.pid === 1 && p.x === 320 && p.y === 480), `reason=${cr.reason}`);
+  seqBefore = host.cmdResults.length;
+  guest.net.sendCommand(guest.pid, { type: 'bell' });
+  await waitFor(() => host.cmdResults.length === seqBefore + 1, 2500, 'guest bell');
+  cr = host.cmdResults[host.cmdResults.length - 1];
+  check('Host accepts the guest Town Bell and sets only the guest bell state', cr.ok === true && cr.simOk === true && host.game.players[1].bellOn === true && host.game.players[0].bellOn === false, `reason=${cr.reason}`);
+  await syncAll(host, clients, 45, 15);
+  check('Pings and bell state reach guest and spectator with matching digests', guest.game.pings.some(p => p.pid === 1) && spec.game.pings.some(p => p.pid === 1) && guest.game.players[1].bellOn === true && spec.game.players[1].bellOn === true && sameDigest(guest.game, host.game) && sameDigest(spec.game, host.game));
+  seqBefore = host.cmdResults.length;
+  guest.net.sendCommand(guest.pid, { type: 'bell' });
+  await waitFor(() => host.cmdResults.length === seqBefore + 1, 2500, 'guest second bell');
+  cr = host.cmdResults[host.cmdResults.length - 1];
+  check('Second guest Town Bell is accepted and clears the bell state', cr.ok === true && host.game.players[1].bellOn === false);
+  await syncAll(host, clients, 30, 10);
+  seqBefore = host.cmdResults.length;
+  guest.net.sendCommand(guest.pid, { type: 'autoScout', value: true });
+  await waitFor(() => host.cmdResults.length === seqBefore + 1, 2500, 'guest auto-scout');
+  cr = host.cmdResults[host.cmdResults.length - 1];
+  check('Host accepts the guest auto-scout toggle', cr.ok === true && cr.simOk === true && host.game.players[1].autoScout === true && host.game.players[0].autoScout !== true, `reason=${cr.reason}`);
+  await syncAll(host, clients, 30, 10);
+  check('Auto-scout state reaches guest and spectator with matching digests', guest.game.players[1].autoScout === true && spec.game.players[1].autoScout === true && sameDigest(guest.game, host.game) && sameDigest(spec.game, host.game));
 
   // Forged player id.
   seqBefore = host.cmdResults.length;

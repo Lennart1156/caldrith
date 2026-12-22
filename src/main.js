@@ -8,7 +8,7 @@ import de from './lang/de.js';
 import pl from './lang/pl.js';
 registerDict('de', de); registerDict('pl', pl);
 import { fmtTime } from './util.js';
-import { Game } from './game.js';
+import { Game, isMilitaryUnitType } from './game.js';
 import { updateGame } from './sim.js';
 import { initAllAI, createAIState, updateAI } from './ai.js';
 import { Renderer } from './renderer.js';
@@ -336,6 +336,7 @@ function finishMatch() {
     pid: app.pid, won, draw, time: g.time, mapName: g.mapName, mapType: g.mapType, reason: g.winner ? g.winner.reason : '',
     winnerName: g.winner && g.winner.pid >= 0 && g.players[g.winner.pid] ? g.players[g.winner.pid].name : '—',
     players: g.players.map(p => ({ id: p.id, name: p.name, civ: CIV_BY_ID[p.civ].name, age: p.age, stats: { ...p.stats } })),
+    timeline: Array.isArray(g.timeline) ? g.timeline.map(s => ({ t: s.t, p: s.p.map(x => x.slice()) })) : [],
   };
   if (g.cfg.campaignId && g.campaignState && CAMPAIGN_BY_ID[g.cfg.campaignId]) {
     const c = CAMPAIGN_BY_ID[g.cfg.campaignId];
@@ -459,6 +460,22 @@ const main = {
     app.zmode = (app.zmode + 1) % list.length; const u = list[app.zmode % list.length];
     app.sel = { units: [u.id], bId: null }; app.ui.lastSig = ''; centerOn(u.x, u.y); app.audio.play('select');
   },
+  selectIdleMilitary() {
+    const g = app.g; if (!g || app.screen !== 'game') return;
+    const list = g.units.filter(u => u.owner === app.pid && !u.garrison && isMilitaryUnitType(u.type) && u.order && u.order.type === 'idle' && !u.combatTarget);
+    if (!list.length) { app.ui.toast(t('No idle soldiers.')); return; }
+    app.zmil = ((app.zmil || 0) + 1) % list.length; const u = list[app.zmil % list.length];
+    app.sel = { units: [u.id], bId: null }; app.ui.lastSig = ''; centerOn(u.x, u.y); app.audio.play('select');
+  },
+  toggleBell() {
+    const g = app.g; if (!g || app.screen !== 'game' || app.spectating) return;
+    const ok = sendCommand({ type: 'bell' });
+    if (ok) app.audio.play('bell');
+  },
+  sendPing(wx, wy) {
+    const g = app.g; if (!g || app.screen !== 'game') return;
+    if (Number.isFinite(wx) && Number.isFinite(wy) && sendCommand({ type: 'ping', x: wx, y: wy })) app.audio.play('click');
+  },
   centerHome() {
     const g = app.g; if (!g) return;
     const tc = ownTC(); const p = g.players[app.pid];
@@ -486,8 +503,13 @@ const main = {
   },
   toggleAutoAssign() {
     const g = app.g, p = g && g.players[app.pid]; if (!p) return;
-    sendCommand({ type: 'autoAssign', value: !p.autoAssign });
-    app.ui.toast(!p.autoAssign ? t('Automatic worker assignment: ON. Idle villagers will find work.') : t('Automatic worker assignment: OFF.'));
+    const want = !p.autoAssign;
+    if (sendCommand({ type: 'autoAssign', value: want })) app.ui.toast(want ? t('Automatic worker assignment: ON. Idle villagers will find work.') : t('Automatic worker assignment: OFF.'));
+  },
+  toggleAutoScout() {
+    const g = app.g, p = g && g.players[app.pid]; if (!p) return;
+    const want = !p.autoScout;
+    if (sendCommand({ type: 'autoScout', value: want })) app.ui.toast(want ? t('Auto-scout: ON. An idle scout explores the map.') : t('Auto-scout: OFF.'));
   },
   saveGroup(n) {
     const ids = ownSelectedUnits().map(u => u.id);
@@ -640,6 +662,7 @@ const main = {
       if (ent.kind === 'building' && isOwn && !ent.done && vill.length) { order = { type: 'build', targetId: ent.id }; who = vill.map(u => u.id); }
       else if (ent.kind === 'building' && isOwn && ent.done && ent.hp < ent.maxHp && vill.length) { order = { type: 'repair', targetId: ent.id }; who = vill.map(u => u.id); }
       else if (ent.kind === 'building' && isOwn && ent.done && BUILDINGS[ent.type].farm && vill.length) { order = { type: 'gather', targetId: ent.id }; who = vill.map(u => u.id); }
+      else if (ent.kind === 'building' && isOwn && ent.done && ent.type === 'town_center' && vill.length) { order = { type: 'garrison', targetId: ent.id }; who = vill.map(u => u.id); }
       else if (ent.kind === 'unit' && isOwn && cap && others.length) { order = { type: 'load', targetId: ent.id }; who = others.filter(u => !u.isShip).map(u => u.id); }
       else if (ent.kind === 'resource' && vill.length) { order = { type: 'gather', targetId: ent.id }; who = vill.map(u => u.id); if (!others.length) form = 'box'; }
       else if (ent.kind === 'animal') {

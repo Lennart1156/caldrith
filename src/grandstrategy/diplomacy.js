@@ -1654,7 +1654,7 @@ export function aiDiplomacy(state, c) {
 }
 
 // 1.8.0 AI diplomacy: strategic alliance reviews, secret pacts, war calls, sanctions, ultimatums and peace congresses.
-function aiDiplomacyAdvanced(state, c) {
+export function aiDiplomacyAdvanced(state, c) {
   if (!c || c.defeated) return;
   const others = Object.values(state.countries).filter(o => o.id !== c.id && !o.defeated);
   const isWar = areAtWarAny(state, c.id);
@@ -1752,32 +1752,37 @@ function aiDiplomacyAdvanced(state, c) {
       .sort((a, b) => getRelation(state, c.id, a.id) - getRelation(state, c.id, b.id));
     if (targets.length) { imposeSanctions(state, c.id, targets[0].id, true); c.lastSanctionDay = state.dayCount; }
   }
-  // Ultimatums from stronger aggressive courts.
-  if (state.dayCount - (c.lastUltimatumSentDay || -999) > 540 && state.dayCount > 300 && !isWar && c.influence >= 14 && ['expansionist', 'militaristic', 'opportunistic', 'ambitious'].includes(c.personality) && c.stability > 45 && (c.warExhaustion || 0) < 20) {
+  // Ultimatums from stronger aggressive courts. They may be sent while another war is being fought,
+  // as long as the court can pay the 10 influence cost and the home front is steady.
+  if (state.dayCount - (c.lastUltimatumSentDay || -999) > 300 && state.dayCount > 240 && c.influence >= 10 && ['expansionist', 'militaristic', 'opportunistic', 'ambitious'].includes(c.personality) && c.stability > 35 && (c.warExhaustion || 0) < 35) {
     const neigh = others.filter(o => !areAtWar(state, c.id, o.id) && getRelation(state, c.id, o.id) < 12)
       .filter(o => !['alliance', 'federation', 'defensive_pact', 'guarantee', 'non_aggression'].some(t => hasTreaty(state, t, c.id, o.id)))
       .filter(o => shareBorder(state, c.id, o.id));
-    for (const o of neigh.slice(0, 3)) {
+    for (const o of neigh.slice(0, 4)) {
       const provs = countryProvinces(state, o.id).filter(p => !p.capital && p.controller === o.id).filter(p => {
         const pg = state.world?.provinces?.find(x => x.id === p.id); if (!pg) return false;
         return countryProvinces(state, c.id).some(q => { const g = state.world?.provinces?.find(x => x.id === q.id); return g && (g.neighbors || []).some(ni => state.world.provinces[ni]?.id === p.id); });
       });
-      if (!provs.length) continue;
-      if (evaluateUltimatum(state, c.id, o.id, { type: 'province', provinceId: provs[0].id }).accept) {
+      if (provs.length && evaluateUltimatum(state, c.id, o.id, { type: 'province', provinceId: provs[0].id }).accept) {
         const res = sendUltimatum(state, c.id, o.id, { type: 'province', provinceId: provs[0].id }, true);
-        if (res.ok) { c.lastUltimatumSentDay = state.dayCount; break; }
-      } else if (o.treasury >= 40 && evaluateUltimatum(state, c.id, o.id, { type: 'gold', gold: 60 }).accept) {
+        if (res.ok) { c.lastUltimatumSentDay = state.dayCount; aiNote(state, c, (res.pending || res.accepted) ? 'ultimatum_sent' : 'ultimatum_defied', { target: o.name }); break; }
+      }
+      if (o.treasury >= 40 && evaluateUltimatum(state, c.id, o.id, { type: 'gold', gold: 60 }).accept) {
         const res = sendUltimatum(state, c.id, o.id, { type: 'gold', gold: Math.min(120, Math.round(o.treasury * 0.3)) }, true);
-        if (res.ok) { c.lastUltimatumSentDay = state.dayCount; break; }
+        if (res.ok) { c.lastUltimatumSentDay = state.dayCount; aiNote(state, c, (res.pending || res.accepted) ? 'ultimatum_sent' : 'ultimatum_defied', { target: o.name }); break; }
       }
     }
   }
-  // Respected neutral courts convene multi-party peace congresses when wars rage.
-  if (state.dayCount - (c.lastCongressHostDay || -999) > 800 && !isWar && c.treasury > 380 && c.influence >= 20 && ['diplomatic', 'balanced', 'traditionalist', 'economic'].includes(c.personality)) {
+  // Respected courts convene multi-party peace congresses when foreign wars rage.
+  // The congress costs 100 gold and 14 influence, can meet only once a year and never settles the host's own wars.
+  if (state.dayCount - (c.lastCongressHostDay || -999) > 400 && c.treasury > 200 && c.influence >= 14 && ['diplomatic', 'balanced', 'traditionalist', 'economic', 'stability', 'technological'].includes(c.personality)) {
     const foreignWars = state.wars.filter(w => !w.ended && !w.civil && !w.attackers.includes(c.id) && !w.defenders.includes(c.id));
     if (foreignWars.length >= 1 && state.dayCount - (state.diplomacy.lastCongressDay ?? -999) >= 365) {
-      openPeaceCongress(state, c.id, true);
-      c.lastCongressHostDay = state.dayCount;
+      const res = openPeaceCongress(state, c.id, true);
+      if (res && res.ok) {
+        c.lastCongressHostDay = state.dayCount;
+        aiNote(state, c, 'congress_hosted', { participants: Math.max(0, (res.congress?.participants?.length || 1) - 1), settled: res.settled || 0 });
+      }
     }
   }
 }

@@ -235,6 +235,19 @@ export class Renderer {
         this._rally(ctx, app, rb, time, z, rb === selB);
       }
     }
+    // map pings: expanding rings in the sender's colour for six seconds
+    if (g.pings && g.pings.length) {
+      for (const pg of g.pings) {
+        if (!pg || !(pg.pid >= 0) || !g.players[pg.pid]) continue;
+        const age = g.time - pg.t; if (age < 0 || age > 6) continue;
+        const k = age / 6, col = g.players[pg.pid].color.light;
+        ctx.globalAlpha = Math.max(0, 1 - k);
+        ctx.strokeStyle = col; ctx.lineWidth = 3 / z;
+        ctx.beginPath(); ctx.arc(pg.x, pg.y, 14 + k * 46, 0, 6.283); ctx.stroke();
+        ctx.beginPath(); ctx.arc(pg.x, pg.y, 6 + k * 20, 0, 6.283); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
     // hover highlight
     if (app.hover && app.hover.id) {
       const h = app.hover;
@@ -934,6 +947,17 @@ export class Renderer {
       c.fillStyle = '#ffe9a8';
       c.beginPath(); c.arc(px / TS * sx, py / TS * sy, 2.2, 0, 6.283); c.fill();
       c.strokeStyle = g.players[b.owner].color.main; c.lineWidth = 1; c.stroke();
+    }
+    // map pings on the minimap
+    if (g.pings && g.pings.length) {
+      for (const pg of g.pings) {
+        if (!pg || !(pg.pid >= 0) || !g.players[pg.pid]) continue;
+        const age = g.time - pg.t; if (age < 0 || age > 6) continue;
+        const k = age / 6;
+        c.globalAlpha = Math.max(0, 1 - k); c.strokeStyle = g.players[pg.pid].color.light; c.lineWidth = 2;
+        c.beginPath(); c.arc(pg.x / TS * sx, pg.y / TS * sy, 4 + k * 14, 0, 6.283); c.stroke();
+        c.globalAlpha = 1;
+      }
     }
     // camera viewport
     const z = app.cam.zoom;

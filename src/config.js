@@ -58,6 +58,7 @@ export const BALANCE = {
   aggroRange: 170,
   leash: 240,
   garrisonHeal: 0,
+  tcShelter: 15,
   housePop: 5,
   basePop: 10,
   startUnits: { villagers: 3, scout: true },

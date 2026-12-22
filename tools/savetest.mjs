@@ -1,4 +1,4 @@
-// Caldrith 2.1.0 save-system tests for Classic RTS (ec_save_*) and Grand Strategy (gs_save_*).
+// Caldrith 2.2.0 save-system tests for Classic RTS (ec_save_*) and Grand Strategy (gs_save_*).
 // Run: node tools/savetest.mjs
 import { Game } from '../src/game.js';
 import { updateGame } from '../src/sim.js';

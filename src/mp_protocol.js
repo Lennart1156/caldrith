@@ -5,7 +5,7 @@ import { CIVS, DEFAULT_MATCH } from './config.js';
 
 export const MP_MAX_PLAYERS = 8;
 export const MP_MAX_MEMBERS = 12;
-export const MP_CMD_TYPES = new Set(['order', 'train', 'cancelTrain', 'research', 'age', 'place', 'delete', 'trade', 'rally', 'armyCreate', 'diplomacy', 'autoAssign']);
+export const MP_CMD_TYPES = new Set(['order', 'train', 'cancelTrain', 'research', 'age', 'place', 'delete', 'trade', 'rally', 'armyCreate', 'diplomacy', 'autoAssign', 'autoScout', 'bell', 'ping']);
 const ORDER_TYPES = new Set(['move', 'attack', 'attackMove', 'gather', 'build', 'repair', 'stop', 'hold', 'guard', 'defend', 'load', 'unload', 'garrison', 'ungarrison', 'stance', 'patrol']);
 const DIPLO_PROPOSALS = new Set(['war', 'breakAlliance', 'gift', 'peace', 'ally', 'respond', 'shareVision']);
 const MAX_ACTION_BYTES = 8192;
@@ -173,6 +173,16 @@ export function sanitizeAction(action) {
     case 'autoAssign':
       out.value = !!action.value;
       return out;
+    case 'autoScout':
+      out.value = !!action.value;
+      return out;
+    case 'bell':
+      return out;
+    case 'ping': {
+      if (!finite(action.x) || !finite(action.y) || Math.abs(action.x) > 1e9 || Math.abs(action.y) > 1e9) return null;
+      out.x = action.x; out.y = action.y;
+      return out;
+    }
     default: return null;
   }
 }

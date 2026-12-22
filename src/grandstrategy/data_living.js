@@ -93,6 +93,12 @@ export const GS_AI_DECISIONS = {
   entrench: { label: 'Defences prepared', text: 'Prepared defences in {province} (entrenchment {value}%).' },
   naval_invasion: { label: 'Naval invasion planned', text: 'Planned a naval invasion of {province} with {army}.' },
   border_defense: { label: 'Border defence', text: 'Moved {army} to defend the border against {target}.' },
+  org_founded: { label: 'Organisation founded', text: 'Founded the {organization} with {members} partner realm(s) to strengthen the realm.' },
+  org_joined: { label: 'Organisation joined', text: 'Joined the {organization} for closer trade and cooperation.' },
+  org_left: { label: 'Organisation left', text: 'Left the {organization} because it went to war with a fellow member.' },
+  ultimatum_sent: { label: 'Ultimatum accepted', text: 'Sent an ultimatum to {target}; the demand was accepted.' },
+  ultimatum_defied: { label: 'Ultimatum defied', text: 'Sent an ultimatum to {target}; the demand was defied.' },
+  congress_hosted: { label: 'Peace congress hosted', text: 'Hosted a peace congress with {participants} participating realm(s); {settled} war(s) were settled.' },
 };
 
 // Reason phrases used inside AI explanations.

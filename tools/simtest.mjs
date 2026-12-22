@@ -1590,5 +1590,110 @@ const NAVAL_MATCHES = [
   check('regression: valid cancelTrain still removes the queued unit', cancelled === true && tc.queue.length === qlen - 1);
 }
 
+// ---------- Test 15: 2.2.0 Town Bell, Town Center shelter, map pings and battle timeline
+{
+  const cfgT = {
+    seed: 5151, mapType: 'continental', mapSize: 88, gameSpeed: 1, victory: ['conquest', 'wonder', 'relic'],
+    startResources: 200, startingVillagers: 3, startingScout: true, fog: true,
+    players: [{ name: 'Belfry', civ: 'edenmoor', team: 0, isAI: false }, { name: 'Rival', civ: 'kaldmark', team: 1, isAI: false }],
+  };
+  const tb = new Game(cfgT);
+  const tcB = tb.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const villsB = tb.units.filter(u => u.owner === 0 && u.type === 'villager');
+  const vids = villsB.map(u => u.id);
+  let treeB = null, bdT = 1e18;
+  for (const r of tb.resources) { if (r.rtype !== 'tree' || !tb.isExploredPx(0, r.x, r.y)) continue; const d = Math.hypot(r.x - tcB.x, r.y - tcB.y); if (d < bdT) { bdT = d; treeB = r; } }
+  check('2.2.0 bell: villagers start gathering wood', !!treeB && tb.applyOrder(0, vids, { type: 'gather', targetId: treeB.id }) === true);
+  for (let i = 0; i < 30 * 8; i++) updateGame(tb, DT);
+  const woodBefore = tb.players[0].resources.wood;
+  check('2.2.0 bell: first ring is accepted', tb.act(0, { type: 'bell' }) === true && tb.players[0].bellOn === true);
+  for (let i = 0; i < 30 * 10; i++) updateGame(tb, DT);
+  check('2.2.0 bell: every villager takes shelter in the Town Center', tcB.cargo.length === 3 && villsB.every(u => u.garrison === tcB.id), `cargo=${tcB.cargo.length}`);
+  check('2.2.0 bell: sheltered villagers stop gathering', tb.players[0].resources.wood === woodBefore);
+  check('2.2.0 bell: the second ring releases them', tb.act(0, { type: 'bell' }) === true && tb.players[0].bellOn === false && tcB.cargo.length === 0 && villsB.every(u => u.garrison === 0));
+  check('2.2.0 bell: villagers resume the work they had before', villsB.every(u => u.order.type === 'gather' && u.order.targetId === treeB.id));
+  for (let i = 0; i < 30 * 20; i++) updateGame(tb, DT);
+  check('2.2.0 bell: wood keeps coming in after the second ring', tb.players[0].resources.wood > woodBefore, `wood ${woodBefore} -> ${Math.round(tb.players[0].resources.wood)}`);
+  check('2.2.0 timeline: battle timeline samples every 30 s', tb.timeline.length >= 2 && tb.timeline.every((s, i) => Array.isArray(s.p) && s.p.length === 2 && s.p[0].length === 5 && (i === 0 || s.t > tb.timeline[i - 1].t)), `samples=${tb.timeline.length}`);
+  // save/load while the bell is active
+  tb.act(0, { type: 'bell' });
+  for (let i = 0; i < 30 * 10; i++) updateGame(tb, DT);
+  const saveT = JSON.parse(JSON.stringify(tb.serialize()));
+  const tb2 = new Game(cfgT, saveT);
+  const tcB2 = tb2.byId.get(tcB.id);
+  check('2.2.0 bell: save/load keeps sheltered villagers, bell state and timeline', tcB2.cargo.length === 3 && tb2.players[0].bellOn === true && tb2.units.filter(u => u.garrison === tcB.id).length === 3 && tb2.timeline.length === saveT.timeline.length && tb2.timeline.length >= 2, `timeline=${tb2.timeline.length}`);
+  check('2.2.0 bell: ringing again after load releases them safely', tb2.act(0, { type: 'bell' }) === true && tcB2.cargo.length === 0 && tb2.players[0].bellOn === false && tb2.units.filter(u => u.owner === 0 && u.type === 'villager' && !u.garrison).length === 3);
+  // explicit garrison / ungarrison orders
+  check('2.2.0 shelter: a garrison order is accepted for villagers', tb2.applyOrder(0, vids, { type: 'garrison', targetId: tcB2.id }) === true);
+  for (let i = 0; i < 30 * 10; i++) updateGame(tb2, DT);
+  check('2.2.0 shelter: villagers ordered into the Town Center are sheltered', tcB2.cargo.length === 3);
+  check('2.2.0 shelter: ungarrison order sends them outside again', tb2.act(0, { type: 'order', units: [], order: { type: 'ungarrison', targetId: tcB2.id } }) === true && tcB2.cargo.length === 0 && tb2.units.filter(u => u.owner === 0 && u.type === 'villager' && !u.garrison).length === 3);
+  check('2.2.0 shelter: soldiers cannot take shelter in a Town Center', tb2.applyOrder(0, tb2.units.filter(u => u.owner === 0 && u.type === 'scout').map(u => u.id), { type: 'garrison', targetId: tcB2.id }) === false && tcB2.cargo.length === 0);
+  // capacity and Town Center destruction
+  const capG = new Game(cfgT);
+  const tcC = capG.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  for (let i = 0; i < 20; i++) capG.addUnit('villager', 0, tcC.x + 48 + i * 3, tcC.y + 42);
+  const allV = capG.units.filter(u => u.owner === 0 && u.type === 'villager');
+  capG.applyOrder(0, allV.map(u => u.id), { type: 'garrison', targetId: tcC.id });
+  for (let i = 0; i < 30 * 5; i++) updateGame(capG, DT);
+  check('2.2.0 shelter: a Town Center shelters at most 15 villagers', tcC.cargo.length === 15 && capG.units.filter(u => u.owner === 0 && u.type === 'villager' && !u.garrison).length === allV.length - 15, `cargo=${tcC.cargo.length}`);
+  capG.applyOrder(0, allV.map(u => u.id), { type: 'stop' });
+  capG.act(0, { type: 'bell' });
+  for (let i = 0; i < 30 * 6; i++) updateGame(capG, DT);
+  const carryBefore = tcC.cargo.length;
+  capG.removeBuilding(tcC, true);
+  check('2.2.0 shelter: villagers die when their Town Center is destroyed', carryBefore >= 1 && tcC.cargo.length === 0 && capG.units.filter(u => u.owner === 0 && u.type === 'villager' && u.garrison === tcC.id).length === 0, `sheltered=${carryBefore}`);
+  // elimination must not strike a realm whose last villagers are sheltered
+  const elG = new Game(cfgT);
+  const tcE = elG.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const vE = elG.units.filter(u => u.owner === 0 && u.type === 'villager');
+  elG.applyOrder(0, vE.map(u => u.id), { type: 'garrison', targetId: tcE.id });
+  elG.players[0].resources.food = 0;
+  for (let i = 0; i < 30 * 6; i++) updateGame(elG, DT);
+  check('2.2.0 shelter: sheltered villagers still count for elimination', tcE.cargo.length === 3 && elG.players[0].defeated === false, `cargo=${tcE.cargo.length}`);
+  elG.removeBuilding(tcE, true);
+  for (let i = 0; i < 30; i++) updateGame(elG, DT);
+  check('2.2.0 shelter: losing the Town Center and its villagers ends the realm', elG.players[0].defeated === true);
+  // map pings
+  const pg = new Game(cfgT);
+  check('2.2.0 ping: valid map ping is accepted', pg.act(0, { type: 'ping', x: 640, y: 640 }) === true && pg.pings.length === 1 && pg.pings[0].pid === 0);
+  check('2.2.0 ping: invalid coordinates are rejected', pg.act(0, { type: 'ping', x: NaN, y: 10 }) === false && pg.act(0, { type: 'ping', x: '10', y: null }) === false && pg.pings.length === 1);
+  for (let i = 0; i < 20; i++) pg.act(0, { type: 'ping', x: 100 + i, y: 100 });
+  check('2.2.0 ping: the ping list is capped', pg.pings.length <= 12, `pings=${pg.pings.length}`);
+  for (let i = 0; i < 30 * 7; i++) updateGame(pg, DT);
+  check('2.2.0 ping: pings expire after six seconds', pg.pings.length === 0);
+}
+
+// ---------- Test 16: 2.2.0 auto-scout for idle scouts
+{
+  const cfgS = {
+    seed: 6161, mapType: 'continental', mapSize: 88, gameSpeed: 1, victory: ['conquest', 'wonder', 'relic'],
+    startResources: 200, startingVillagers: 3, startingScout: true, fog: true,
+    players: [{ name: 'Scout', civ: 'edenmoor', team: 0, isAI: false }, { name: 'Rival', civ: 'kaldmark', team: 1, isAI: false }],
+  };
+  const gs = new Game(cfgS);
+  const sc = gs.units.find(u => u.owner === 0 && u.type === 'scout');
+  const sx = sc.x, sy = sc.y;
+  check('2.2.0 auto-scout: off by default and the scout starts idle', gs.players[0].autoScout === false && sc.order.type === 'idle');
+  check('2.2.0 auto-scout: the toggle action is accepted', gs.act(0, { type: 'autoScout', value: true }) === true && gs.players[0].autoScout === true);
+  for (let i = 0; i < 15; i++) updateGame(gs, DT);
+  check('2.2.0 auto-scout: an idle scout gets a move order toward unexplored ground', sc.order.type === 'move' && Number.isFinite(sc.order.x) && Number.isFinite(sc.order.y), `order=${sc.order.type}`);
+  for (let i = 0; i < 30 * 15; i++) updateGame(gs, DT);
+  const moved = Math.hypot(sc.x - sx, sc.y - sy);
+  check('2.2.0 auto-scout: the scout keeps moving into unexplored land', moved > 40 && (sc.order.type === 'move' || sc.order.type === 'idle'), `moved=${moved.toFixed(1)}px order=${sc.order.type}`);
+  const saveS = JSON.parse(JSON.stringify(gs.serialize()));
+  const gs2 = new Game(cfgS, saveS);
+  check('2.2.0 auto-scout: the toggle survives save/load', gs2.players[0].autoScout === true);
+  gs.act(0, { type: 'order', units: [sc.id], order: { type: 'stop' } });
+  check('2.2.0 auto-scout: a manual stop leaves the scout idle', sc.order.type === 'idle');
+  for (let i = 0; i < 30 * 3; i++) updateGame(gs, DT);
+  check('2.2.0 auto-scout: auto-scout gives a stopped idle scout a new explore order', sc.order.type === 'move', `order=${sc.order.type}`);
+  gs.act(0, { type: 'autoScout', value: false });
+  gs.act(0, { type: 'order', units: [sc.id], order: { type: 'stop' } });
+  const ox = sc.x, oy = sc.y;
+  for (let i = 0; i < 30 * 4; i++) updateGame(gs, DT);
+  check('2.2.0 auto-scout: switching it off leaves the scout idle', gs.players[0].autoScout === false && sc.order.type === 'idle' && Math.hypot(sc.x - ox, sc.y - oy) < 5, `order=${sc.order.type}`);
+}
+
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

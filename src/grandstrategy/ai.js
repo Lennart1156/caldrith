@@ -4,8 +4,10 @@ import { GS_TECHS, GS_FOCUSES, GS_FOCUS_BY_ID, GS_DECISIONS, GS_DECISION_BY_ID, 
 import { GS_BUILDINGS, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_RESOURCE_IDS, GS_TERRAINS, GS_PROJECTS, GS_RESOURCE_BY_ID } from './data_world.js';
 import {
   getCountry, getProvince, countryProvinces, controlledProvinces, areAtWar, addHistory, notify, effectiveModifiers,
-  clampNum, hashStr, seasonIndex, provinceOutput, provinceSpecialization, getRelation, hasTreaty, areAtWar as stateAtWar,
+  clampNum, hashStr, seasonIndex, provinceOutput, provinceSpecialization, getRelation, hasTreaty, areAtWar as stateAtWar, priceLevel,
 } from './state.js';
+import { GS_ORGANIZATION_TYPES } from './data_empires.js';
+import { foundOrganization, joinOrganization, leaveOrganization, organizationOf } from './empires.js';
 import { canPayCost, payCost, buildingCostFor, doMarketTrade, developProvince, setBudgetPriority, projectCost, projectDays, projectLevel, startNationalProject, issueBond, repayBond, investProvince, crownInvestmentCost, creditRatingOf, tradeRouteProfit } from './economy.js';
 import { chooseAIEvent, resolveEventChoice, changeLaw, reformGovernment, enactDecision, decisionAvailable, appointAdvisor, applyEffects, getEventDef } from './politics.js';
 import { aiDiplomacy, declareWar, militaryStrength, alliancePartners, aiThreatAssessment } from './diplomacy.js';
@@ -232,6 +234,7 @@ export function aiThink(state, c) {
   aiCourt(state, c, p);
   aiMilitary(state, c, p);
   aiDiplomacy(state, c);
+  aiOrganizations(state, c);
   aiEspionage(state, c, p);
   c.ai.lastPlan = aiExplain(state, c);
 }
@@ -769,6 +772,73 @@ function aiCourt(state, c, p) {
       const res = appointAdvisor(state, c, role, pool[0].id);
       if (res.ok) break;
     }
+  }
+}
+
+// 2.2.0: AI statecraft for international organisations. Real gold, real relations, no bonuses.
+const AI_ORG_PREFS = {
+  economic: ['trade_league', 'economic_union', 'permanent_congress'],
+  diplomatic: ['permanent_congress', 'cultural_association', 'trade_league'],
+  naval: ['trade_league', 'economic_union'],
+  industrial: ['economic_union', 'trade_league'],
+  balanced: ['trade_league', 'defensive_alliance', 'cultural_association'],
+  technological: ['cultural_association', 'trade_league'],
+  defensive: ['defensive_alliance', 'permanent_congress', 'cultural_association'],
+  traditionalist: ['cultural_association', 'permanent_congress'],
+  stability: ['defensive_alliance', 'permanent_congress'],
+  militaristic: ['defensive_alliance'],
+  expansionist: ['defensive_alliance'],
+  opportunistic: ['trade_league'],
+  ambitious: ['permanent_congress', 'trade_league'],
+  isolationist: [],
+};
+const AI_ORG_FOUNDERS = new Set(['economic', 'diplomatic', 'balanced', 'defensive', 'traditionalist', 'industrial', 'stability']);
+
+function aiOrganizations(state, c) {
+  if (!c || c.defeated || c.civilWar || c.isRebel) return;
+  if (state.dayCount - (c.ai.lastOrgDay || -999) < 180) return;
+  c.ai.lastOrgDay = state.dayCount;
+  const mine = organizationOf(state, c.id);
+  // A realm that goes to war with another member leaves the organisation first.
+  for (const org of mine) {
+    if ((org.members || []).some(m => m !== c.id && areAtWar(state, m, c.id))) {
+      const name = GS_ORGANIZATION_TYPES[org.type]?.name || org.type;
+      leaveOrganization(state, c, org.id);
+      aiNote(state, c, 'org_left', { organization: name });
+      return;
+    }
+  }
+  const prefs = AI_ORG_PREFS[c.personality] || AI_ORG_PREFS.balanced;
+  if (!prefs.length || mine.length >= 2) return;
+  if ((c.stability ?? 50) < 38 || (c.crisis?.pressure || 0) >= 55) return;
+  const pl = priceLevel(state);
+  const reserve = 150 * Math.max(1, pl);
+  const active = (state.organizations || []).filter(o => o.active && !o.members.includes(c.id));
+  // 1) Join an existing organisation that fits the realm and has a friendly leader.
+  for (const type of prefs) {
+    if (mine.some(o => o.type === type)) continue;
+    const def = GS_ORGANIZATION_TYPES[type]; if (!def) continue;
+    const cost = Math.round((def.joinCost?.gold || 80) * pl);
+    if ((c.treasury || 0) < cost + reserve + 60) continue;
+    for (const org of active) {
+      if (org.type !== type) continue;
+      if (org.members.some(m => areAtWar(state, m, c.id))) continue;
+      const leader = state.countries[org.leader]; if (!leader || leader.defeated) continue;
+      if (getRelation(state, leader.id, c.id) < 12) continue;
+      const res = joinOrganization(state, c, org.id, true);
+      if (res.ok) { aiNote(state, c, 'org_joined', { organization: def.name }); return; }
+    }
+  }
+  // 2) Found a new organisation when the realm has the standing, the money and suitable partners.
+  if (!AI_ORG_FOUNDERS.has(c.personality) || (c.prestige || 0) < 12 || (c.treasury || 0) < 260) return;
+  for (const type of prefs) {
+    if (mine.some(o => o.type === type)) continue;
+    if ((state.organizations || []).some(o => o.active && o.type === type)) continue;
+    const def = GS_ORGANIZATION_TYPES[type]; if (!def) continue;
+    const cost = Math.round((def.joinCost?.gold || 80) * pl);
+    if ((c.treasury || 0) < cost + reserve + 140) continue;
+    const res = foundOrganization(state, c, type, true);
+    if (res.ok) { aiNote(state, c, 'org_founded', { organization: def.name, members: Math.max(0, res.organization.members.length - 1) }); return; }
   }
 }
 

@@ -1,4 +1,4 @@
-// Caldrith 2.1.0 AI and simulation stress test.
+// Caldrith 2.2.0 AI and simulation stress test.
 // Runs Classic RTS AI matches and Grand Strategy campaigns across civilizations, maps, difficulties,
 // personalities, realms, scenarios, world sizes and seeds. Checks for crashes, NaN/negative values,
 // population mismatches, inactive AI, invalid wars and runaway state; writes a compact metrics line.

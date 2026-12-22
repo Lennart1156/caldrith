@@ -6,6 +6,7 @@ import { clamp, dist, dist2 } from './util.js';
 import { SHIP_TYPES } from './game.js';
 import { navalGeo, findMusterSpots } from './ainaval.js';
 import { t } from './i18n.js';
+import { exploreTargetFrom } from './ai.js';
 
 const AGGRO = () => BALANCE.aggroRange;
 
@@ -44,7 +45,10 @@ export function updateGame(g, dt) {
   updateRelics(g, dt);
   updateProjectiles(g, dt);
   updateEffects(g, dt);
+  updatePings(g);
+  updateAutoScout(g);
   updateMarket(g, dt);
+  if ((g.tick - 1) % 900 === 0) sampleTimeline(g);
   separateUnits(g, dt);
 
   g.svgTick += dt;
@@ -971,8 +975,24 @@ function gatherReach(g, u, t) {
   return 46;
 }
 
+// Walking into a Town Center to take shelter (Town Bell or a garrison order).
+function updateEnterShelter(g, u, dt) {
+  const b = g.byId.get(u.order.targetId);
+  if (!b || b.dead || b.kind !== 'building' || b.owner !== u.owner || !b.done || b.type !== 'town_center') {
+    u.working = false; g.restoreBellOrder(u); return;
+  }
+  if (g.shelterReach(u, b)) { u.path = []; u.pathIdx = 0; u.pathPending = false; if (!g.enterShelter(u, b)) g.restoreBellOrder(u); return; }
+  u.working = false;
+  if (!u.path.length && !u.pathPending && u.noPathT > 0) {
+    u.noPathT = 0; g.msg(u.owner, t('A villager cannot reach the Town Center.'), 'warn', u.x, u.y); g.restoreBellOrder(u); return;
+  }
+  if (!u.path.length && !u.pathPending && u.repathT <= 0) { g.requestPath(u, b.x, b.y); u.repathT = 0.5; }
+  if (u.path.length || u.pathPending) advanceAndFollow(g, u, dt, b.x, b.y);
+}
+
 function updateVillager(g, u, dt) {
   const ord = u.order;
+  if (ord.type === 'enter') { updateEnterShelter(g, u, dt); return; }
   // Flee when hurt (unless explicitly fighting)
   if (u.fleeT > 0 && ord.type !== 'attack') {
     u.fleeT -= dt; u.working = false;
@@ -1524,6 +1544,43 @@ function releaseProj(g, p) {
   if (g.projPool.length < 400) g.projPool.push(p);
 }
 
+// A compact battle timeline for the post-game chart: every 30 s one row per player
+// [resources gathered, soldiers, villagers, buildings, enemies defeated]. Deterministic on tick 1, 901, ...
+function sampleTimeline(g) {
+  if (!Array.isArray(g.timeline)) g.timeline = [];
+  const n = g.players.length;
+  const army = new Array(n).fill(0), vill = new Array(n).fill(0), bld = new Array(n).fill(0);
+  for (const u of g.units) {
+    if (u.dead || u.garrison || u.owner == null || u.owner >= n) continue;
+    if (u.type === 'villager') vill[u.owner]++;
+    else { const d = UNITS[u.type]; if (d && d.atk > 0) army[u.owner]++; }
+  }
+  for (const b of g.buildings) if (!b.dead && b.owner != null && b.owner < n) bld[b.owner]++;
+  g.timeline.push({ t: Math.round(g.time), p: g.players.map(p => [Math.round(p.stats.gatheredTotal), army[p.id], vill[p.id], bld[p.id], Math.round(p.stats.killed)]) });
+  if (g.timeline.length > 400) g.timeline.splice(0, g.timeline.length - 400);
+}
+
+// Map pings are visible for six seconds of game time.
+function updatePings(g) {
+  if (!g.pings || !g.pings.length) return;
+  g.pings = g.pings.filter(p => g.time - p.t < 6);
+}
+
+// Auto-scout: an idle scout of a player with auto-scout enabled walks to the nearest unexplored frontier (checked every 2 s).
+// If nothing is left to explore, the toggle turns itself off.
+function updateAutoScout(g) {
+  for (const p of g.players) {
+    if (!p.autoScout || p.defeated) continue;
+    if (g.time < (p.scoutT || 0)) continue;
+    const scout = g.units.find(u => u.owner === p.id && u.type === 'scout' && !u.dead && !u.garrison && u.order && u.order.type === 'idle' && !u.combatTarget);
+    if (!scout) { p.scoutT = g.time + 1; continue; }
+    const t = exploreTargetFrom(g, p.id, scout.x, scout.y);
+    if (!t) { p.autoScout = false; continue; }
+    p.scoutT = g.time + 2;
+    g.act(p.id, { type: 'order', units: [scout.id], order: { type: 'move', x: t.x, y: t.y }, silent: true });
+  }
+}
+
 function updateEffects(g, dt) {
   const arr = g.effects;
   let w = 0;
@@ -1611,10 +1668,16 @@ function updateVictory(g, dt) {
       if (u.type === 'fishing_boat' && u.order && u.order.type === 'gather') hasFoodShip = true;
     }
     for (const b of g.buildings) if (b.owner === p.id && b.type === 'town_center') hasTC = true;
-    // A villager inside a transport ship can still land and rebuild, so check cargo too.
+    // A villager inside a transport ship or a Town Center can still come out and rebuild, so check cargo too.
     if (!hasVillager) {
       for (const sh of g.units) if (sh.owner === p.id && sh.cargo && sh.cargo.length) {
         for (const cid of sh.cargo) { const cu = g.byId.get(cid); if (cu && cu.type === 'villager') { hasVillager = true; break; } }
+        if (hasVillager) break;
+      }
+    }
+    if (!hasVillager) {
+      for (const b of g.buildings) if (b.owner === p.id && b.cargo && b.cargo.length) {
+        for (const cid of b.cargo) { const cu = g.byId.get(cid); if (cu && cu.type === 'villager') { hasVillager = true; break; } }
         if (hasVillager) break;
       }
     }
