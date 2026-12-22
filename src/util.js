@@ -9,7 +9,8 @@ export const TAU = Math.PI * 2;
 export class RNG {
   constructor(seed = 1) { this.s = (seed >>> 0) || 1; }
   next() {
-    let t = (this.s += 0x6D2B79F5);
+    // Keep the state inside 32 bits so save/load preserves it exactly.
+    let t = (this.s = (this.s + 0x6D2B79F5) >>> 0);
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
@@ -25,8 +26,8 @@ export class RNG {
     }
     return arr;
   }
-  getState() { return this.s; }
-  setState(s) { this.s = s >>> 0; }
+  getState() { return this.s >>> 0; }
+  setState(s) { this.s = (Number(s) || 0) >>> 0; }
 }
 
 // Binary min-heap for A*. Entries are plain objects {f, v}. Caller reuses.

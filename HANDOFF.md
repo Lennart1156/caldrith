@@ -1,6 +1,6 @@
 # Caldrith: The Ages of Civilization — developer handoff
 
-Caldrith: The Ages of Civilization is a browser strategy game written in plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step. Made by Lennart1156 and Freebuff 🤞. **Current version: 2.0.0** (The Age of Empires; Grand Strategy save schema 6).
+Caldrith: The Ages of Civilization is a browser strategy game written in plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step. Made by Lennart1156 and Freebuff 🤞. **Current version: 2.1.0** (The Stability & Multiplayer Update; Grand Strategy save schema 6, compatible with 2.0.0 saves).
 
 - Repository: <https://github.com/Lennart1156/caldrith>
 - Project page: <https://lennart1156.github.io/caldrith/>
@@ -11,12 +11,15 @@ Caldrith: The Ages of Civilization is a browser strategy game written in plain J
 
 ```
 node tools/server.mjs 3000      # http://localhost:3000  (landing page; /game.html or /strategy.html)
-node tools/simtest.mjs          # Classic RTS headless checks (ALL CHECKS PASSED, exit 0)
-node tools/gstest.mjs           # Grand Strategy headless checks, 485 passed / 0 failed
-node tools/modtest.mjs          # modding layer checks, 299 passed / 0 failed
-node tools/balancetest.mjs      # Grand Strategy 2.0.0 observer-AI balance matrix (192 provinces, 50y) -> docs/BALANCE_REPORT_2.0.0.md
-node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # Classic RTS 57-match study
-node tools/langcheck.mjs        # English dynamic defaults + German/Polish dictionaries: 4,189 keys each, 0 missing (--emit rebuilds tools/langkeys.json)
+node tools/simtest.mjs          # Classic RTS headless checks — ALL CHECKS PASSED, exit 0 (253 PASS lines, includes 2.1.0 regressions)
+node tools/gstest.mjs           # Grand Strategy headless checks — 487 passed / 0 failed
+node tools/modtest.mjs          # modding layer checks — 299 passed / 0 failed
+node tools/savetest.mjs         # extreme save tests, Classic + GS — 82 passed / 0 failed / 2 skipped
+node tools/multiplayer-test.mjs # real Net/Game/relay multiplayer suite — 111 passed / 0 failed / 8 skipped
+node tools/stresstest.mjs       # AI/simulation stress — 120 passed / 0 failed
+node tools/balancetest.mjs      # Grand Strategy observer-AI balance matrix (192 provinces, 50y) -> docs/BALANCE_REPORT_2.1.0.md (~960 s)
+node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # Classic RTS 57-match study (not re-run in 2.1.0)
+node tools/langcheck.mjs        # English dynamic defaults + German/Polish dictionaries: 4,197 keys each, 0 missing (--emit rebuilds tools/langkeys.json)
 ```
 
 ## Repository layout
@@ -31,6 +34,13 @@ node tools/langcheck.mjs        # English dynamic defaults + German/Polish dicti
 - `tools/` — static server + WebSocket relay, simulation tests (`simtest.mjs`, `gstest.mjs`, `modtest.mjs`), balance study, language check, icon generators (`makeicons.mjs`, `makeuiicons.mjs`, `makeheraldry.mjs`).
 - `BALANCE_REPORT.md` — latest Classic RTS 57-match balance report.
 - `shots/` — local screenshots and test captures. **Not in git** (see `.gitignore`).
+
+## What changed in 2.1.0
+
+- **Bug fixes:** Classic RNG state kept 32-bit on every step (deterministic save/load), `marketTrade` rejects negative/zero/fractional/oversized/non-numeric amounts, `cancelTrain` rejects non-integer indexes; Grand Strategy schema 0/1 migration fills the full schema-2 block, `listSaves` flags structurally invalid saves as corrupt, migration backups are only written for valid-shaped older saves, dead `worldDetail` condition simplified. Classic edge scrolling is suppressed over HUD controls, the narrow top bar no longer clips, the landing nav fits at 768×1024, diplomacy gift buttons have distinct accessible labels, and a dead Classic UI interval was removed. Full list with severity and reproduction: [docs/BUG_AUDIT_2.1.0.md](docs/BUG_AUDIT_2.1.0.md).
+- **Multiplayer hardening (Classic only):** new `src/mp_protocol.js`; strict action/roster validation, host maps commands to real sender pids, rejects spectators/replays/post-end commands; humans start on separate teams unless explicit teams are set; `tools/server.mjs` binds identity, limits authority to the host and validates rooms/messages; `src/net.js` queues connect/create/join, checks strictly increasing snapshot sequences, verifies state digests, reports desyncs and recovers on the next valid snapshot; host loss ends the match with a notice. No host migration, mid-match reconnect, ready flags, AI takeover, multiplayer save/load or Grand Strategy multiplayer. See [docs/MULTIPLAYER_TEST_REPORT_2.1.0.md](docs/MULTIPLAYER_TEST_REPORT_2.1.0.md).
+- **New suites and helpers:** `src/save_slots.js`, `tools/savetest.mjs` (82 passed / 2 skipped), `tools/multiplayer-test.mjs` (111 passed / 8 skipped), `tools/stresstest.mjs` (120 passed), plus new regression checks in `simtest` and `gstest`. `docs/BALANCE_REPORT_2.1.0.md` regenerated. Version is 2.1.0 in `package.json`, `GS_GAME_VERSION`, `index.html`, README and docs; schema stays 6; no new dependencies.
+- **Reports:** [BUG_AUDIT_2.1.0.md](docs/BUG_AUDIT_2.1.0.md), [QA_REPORT_2.1.0.md](docs/QA_REPORT_2.1.0.md), [MULTIPLAYER_TEST_REPORT_2.1.0.md](docs/MULTIPLAYER_TEST_REPORT_2.1.0.md), [PERFORMANCE_REPORT_2.1.0.md](docs/PERFORMANCE_REPORT_2.1.0.md), [RELEASE_NOTES_2.1.0.md](docs/RELEASE_NOTES_2.1.0.md).
 
 ## What is built (2.0.0)
 
@@ -52,9 +62,19 @@ node tools/langcheck.mjs        # English dynamic defaults + German/Polish dicti
 - **AI:** 8 independent realms, 14 personality profiles (including `militaristic`, `technological` and `stability`) with risk tolerance and descriptions, long-term goals kept for two years plus economic recovery goals, doctrine selection, automatic frontline creation and defence, threat-assessed war declarations, situation-based budgets, goal-aware construction/research/war decisions, no free resources. Four competence-only difficulty levels (`state.settings.difficulty`) tune planning frequency, sloppiness, war caution, foresight and reserves; stored `lastPlan` and `aiThreatAssessment` make decisions inspectable in Intelligence.
 - **Modding:** validated JSON mod packs (`caldrith-gs-mod/1`) with transactional apply/rollback. Runtime add/replace for techs, focuses, events, decisions, buildings, templates and map modes; boot sections for terrains, governments, estates, laws and victories. Load/remove in Settings; packs persist in `localStorage.gs_mods` and reload at startup via `loadBootMods()`. See `MODDING.md`.
 - **Saves:** `gs_save_1..6`, `gs_save_auto`, `gs_save_quick`, settings `gs_settings`; schema 5 with migration from every older schema (schema 1 adds construction/frontlines/battle reports/victory/port; schema 2 adds rivals/memories/map history/historyYear; schema 3 adds projects, active project, chains, resource balance/shortages, overextension, loans, coalitions, conferences, landmarks, net migration; schema 4 adds inflation, crisis, civil-war, intel, chronicle, minority, autonomy and siege fields; schema 5 adds demography, regional prices, diplomatic history and guarantees, bonds, credit rating/score, reconstruction, war toll, AI threat and war-preparation state and decision memory, and per-province independence, entrenchment, investment, rebuild progress, migration/refugee flows, demography and specialisation), untouched pre-migration backup `gs_save_backup_<slot>`, JSON export/import with readable errors, camera/map-mode/history/difficulty persistence (old saves load as Standard), corrupt-save reporting; Classic RTS `ec_*` keys untouched.
-- **Localisation:** English, Deutsch, Polski — 3,531 keys per language, 0 missing, 0 placeholder mismatches (unused extractor extras are listed by the checker). New data registries (AI difficulties, country difficulty, achievements, months, identity fields, 1.7.0 projects/roles/hubs/landmarks/chain events, 1.8.0 factions/crisis events/spy missions/general abilities/city identities and 1.9.0 autonomy stages, investment, AI decisions/reasons and grand strategies) are extracted automatically. Dynamic history, notification, province-history and AI-decision entries are stored as `key` + `vars` and rendered by `entryText()`; the 281 dotted dynamic keys have English defaults in `src/lang/en.js` (checked by `langcheck`) and full German and Polish translations. Old plain-text entries still translate as before.
+- **Localisation:** English, Deutsch, Polski — 4,197 keys per language in 2.1.0, 0 missing, 0 placeholder mismatches (unused extractor extras are listed by the checker). New data registries (AI difficulties, country difficulty, achievements, months, identity fields, 1.7.0 projects/roles/hubs/landmarks/chain events, 1.8.0 factions/crisis events/spy missions/general abilities/city identities and 1.9.0 autonomy stages, investment, AI decisions/reasons and grand strategies) are extracted automatically. Dynamic history, notification, province-history and AI-decision entries are stored as `key` + `vars` and rendered by `entryText()`; the 281 dotted dynamic keys have English defaults in `src/lang/en.js` (checked by `langcheck`) and full German and Polish translations. Old plain-text entries still translate as before.
 
-## Verified checks (2.0.0 pass; earlier notes retained)
+## Verified checks (2.1.0 pass; earlier notes retained)
+
+- `node --check` on all `src/*.js`, `src/grandstrategy/*.js`, `src/renderer3d/*.js`, `tools/*.mjs`: clean, exit 0.
+- `node tools/simtest.mjs` (2.1.0): **ALL CHECKS PASSED**, exit 0, 253 PASS lines including RNG save/load determinism, `marketTrade` validation and `cancelTrain` index regressions.
+- `node tools/gstest.mjs` (2.1.0): **487 passed, 0 failed**, exit 0, including schema-0 schema-2 fields and schema-5 world-detail regressions and version 2.1.0 check.
+- `node tools/modtest.mjs` (2.1.0): **299 passed, 0 failed**, exit 0. `node tools/langcheck.mjs`: **LANG CHECK PASSED**; DE 4,197/4,197, PL 4,197/4,197, 0 missing, 0 placeholder mismatches, 46 unused extra; EN dynamic 304/304.
+- `node tools/savetest.mjs` (2.1.0): **82 passed, 0 failed, 2 skipped**, exit 0. Skips: live multiplayer session save/load, GS multiplayer save/load (both unsupported).
+- `node tools/multiplayer-test.mjs` (2.1.0): **111 passed, 0 failed, 8 skipped**, exit 0. Skips: host migration, mid-match reconnect, multiplayer save/load, GS multiplayer, readiness flags, real remote internet/NAT/TURN, manual browser suite (a separate two-tab real Chromium BroadcastChannel match was run and is documented in the QA report), AI takeover of dropped players.
+- `node tools/stresstest.mjs` (2.1.0): **120 passed, 0 failed**, exit 0. Classic 50 matches / 8130 simulated s / 22.3 s wall (earlier loaded run 42.0 s); GS 40 games / 4470 simulated days / 27.5 s wall (earlier loaded run 48.5 s).
+- `node tools/balancetest.mjs` (2.1.0): **13/13 jobs, exit 0**, ~960 s, report `docs/BALANCE_REPORT_2.1.0.md` (report title/default output path changed to 2.1.0 after the run; simulation code unchanged).
+- Browser (2.1.0, Chromium preview): Landing, Classic and Grand Strategy checks at six viewport sizes, Classic touch emulation at 390×844, GS 2D/3D switching, WebGL context-loss fallback and recovery, GS save/load, Classic save/load/corrupt slot, Classic and GS language switching, Classic diplomacy/editor/menu navigation, and a real two-tab Classic multiplayer match (BroadcastChannel) were exercised. Details and limits in `docs/QA_REPORT_2.1.0.md`.
 
 - `node tools/gstest.mjs` (2.0.0): **485 passed, 0 failed**, exit 0. New checks cover 192/96 worlds, all 8 realms, stage diversity and advancement, reform requirements/cooldowns/effects, governments and councils, movements, culture/religion diffusion, organisations, industry and professions, tariffs and embargoes, AI reforms, 3-year 192-province observer run (about 6.9–7.7 s), schema 5→6 migration, 25-panel rendering, tutorial and DE/PL strings.
 - `node tools/modtest.mjs`: **299 passed, 0 failed**, exit 0. `node tools/simtest.mjs`: **ALL CHECKS PASSED**, exit 0. `node --check` on all changed modules and tools: clean.
@@ -94,7 +114,7 @@ node tools/langcheck.mjs        # English dynamic defaults + German/Polish dicti
 - Not every legacy panel state (all diplomacy sub-tabs, every event, late-game war screens, observer mode, full classic editor canvas) was inspected by eye in this pass.
 - 1.9.0 adds real sinks (bonds, credit, crown investment, reconstruction, war toll) to the 1.8.0 inflation and idle-hoard tax; the full 1.9.0 matrix results and remaining gold-hoarding limits are summarised under Verified checks and in GRAND_STRATEGY_BALANCE.md. AI ultimatums and peace congresses still occur rarely in observer runs.
 - Dynamic history, notification, province-history and AI-decision entries are stored as keyed entries with English defaults and DE/PL translations; older plain-text entries still translate as before. DE/PL coverage is machine-checked, not professionally proofread.
-- No Grand Strategy multiplayer exists or is planned yet; Classic RTS multiplayer is unchanged and preserved.
+- No Grand Strategy multiplayer exists. Classic RTS multiplayer is host-authoritative over BroadcastChannel tabs or the bundled WebSocket relay; host migration, mid-match reconnect, ready flags, AI takeover, multiplayer save/load and remote internet/NAT/TURN testing remain unsupported or untested as listed in `docs/MULTIPLAYER_TEST_REPORT_2.1.0.md`.
 - Desktop game layout was measured at 1440×900 through an iframe wrapper and the start screen was reviewed visually; the full desktop game screen was not reviewed by eye at 1440×900 in this pass (only the narrow preview tab was).
 - Diplomatic pressure has two actions (end rivalry, open market); forced military access, coalition threats and AI-to-player land offers do not exist yet. Outstanding favors are a simple 0–60 score rather than itemised obligations.
 - `militaristic` exists as a complete AI profile and matches doctrine/law/ruler logic, but no starting country uses it by default.

@@ -4235,4 +4235,12 @@ export default {
  "Your realm has not reached the required civilisation stage.": "Twoje państwo nie osiągnęło wymaganego etapu cywilizacyjnego.",
  "Your realm is already a member.": "Twoje państwo jest już członkiem.",
  "Your realm is not a member.": "Twoje państwo nie jest członkiem.",
+ "You are watching this match as a spectator.": "Obserwujesz ten mecz jako widz.",
+ "The lobby is full.": "Lobby jest pełne.",
+ "The room has no host yet. Check the room code.": "Pokój nie ma jeszcze gospodarza. Sprawdź kod pokoju.",
+ "The match has already started.": "Mecz już się rozpoczął.",
+ "The host left the match.": "Gospodarz opuścił mecz.",
+ "The connection to the host was lost.": "Połączenie z gospodarzem zostało utracone.",
+ "The host state could not be verified. Waiting for a fresh update.": "Nie można było zweryfikować stanu gospodarza. Czekaj na nową aktualizację.",
+ "Damaged save": "Uszkodzony zapis",
 };

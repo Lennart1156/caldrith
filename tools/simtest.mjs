@@ -1555,5 +1555,40 @@ const NAVAL_MATCHES = [
     `uu=${analysis.uuRows.length}, techs=${analysis.techRows.length}`);
 }
 
+// =================================================================== 2.1.0 REGRESSION TESTS
+{
+  const cfg = { seed: 9101, mapType: 'plains', mapSize: 72, gameSpeed: 1, victory: ['conquest'], startResources: 200, startingVillagers: 3, startingScout: true, fog: false, players: [{ name: 'Alpha', civ: 'edenmoor', team: 100, isAI: false }, { name: 'Beta', civ: 'ironvale', team: 101, isAI: true, difficulty: 'normal', personality: 'balanced' }] };
+  const g = new Game(cfg);
+  for (let i = 0; i < 90; i++) updateGame(g, DT);
+  const saved = JSON.parse(JSON.stringify(g.serialize()));
+  check('regression: Classic RNG state is stored as an unsigned 32-bit integer', Number.isInteger(saved.rng) && saved.rng >= 0 && saved.rng <= 0xffffffff, `rng=${saved.rng}`);
+  const loaded = new Game({ ...cfg }, saved);
+  check('regression: loading a Classic save restores the exact RNG state', loaded.rng.getState() === g.rng.getState() && loaded.rng.getState() === saved.rng);
+  for (let i = 0; i < 180; i++) { updateGame(g, DT); updateGame(loaded, DT); }
+  const sLive = g.serialize(), sLoad = loaded.serialize();
+  check('regression: live and loaded games stay deterministic after load', sLive.rng === sLoad.rng && sLive.time === sLoad.time && sLive.units.length === sLoad.units.length && sLive.units.every((u, i) => u.x === sLoad.units[i].x && u.y === sLoad.units[i].y && u.hp === sLoad.units[i].hp), `rng=${sLive.rng}/${sLoad.rng}`);
+  check('regression: RNG state stays 32-bit after long play', sLive.rng >= 0 && sLive.rng <= 0xffffffff);
+  // marketTrade input validation: negative, zero, fractional, oversized and non-numeric amounts are rejected.
+  const p0 = g.players[0];
+  const tc = g.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const mkt = { ...tc, id: 'reg_market', type: 'market', w: 2, h: 2, tx: tc.tx, ty: tc.ty, queue: [], buildProgress: 0, rally: null, done: true, hp: 600, maxHp: 600 };
+  g.buildings.push(mkt); g.byId.set(mkt.id, mkt);
+  const tcQueueBefore = tc.queue.length;
+  p0.resources.food = 500; p0.resources.gold = 0;
+  const snapRes = JSON.stringify(p0.resources);
+  const badResults = [-10, 0, 2.5, 100001, Infinity, NaN, '10'].map(a => g.marketTrade(0, 'food', 'sell', a));
+  check('regression: marketTrade rejects negative, zero, fractional, oversized and non-numeric amounts', badResults.every(r => r === false) && JSON.stringify(p0.resources) === snapRes);
+  const okTrade = g.marketTrade(0, 'food', 'sell', 10);
+  check('regression: valid marketTrade still sells the requested amount', okTrade === true && p0.resources.food === 490 && p0.resources.gold > 0);
+  // cancelTrain index validation.
+  const trained = g.act(0, { type: 'train', building: tc.id, unit: 'villager', silent: true });
+  const qlen = tc.queue.length;
+  let threw = false; const badCancel = [];
+  try { for (const idx of [1.5, '0', 99, -1, NaN]) badCancel.push(g.act(0, { type: 'cancelTrain', building: tc.id, index: idx })); } catch (e) { threw = true; }
+  check('regression: cancelTrain rejects non-integer and out-of-range indexes without throwing', trained === true && qlen === tcQueueBefore + 1 && !threw && badCancel.every(r => r === false) && tc.queue.length === qlen);
+  const cancelled = g.act(0, { type: 'cancelTrain', building: tc.id, index: 0 });
+  check('regression: valid cancelTrain still removes the queued unit', cancelled === true && tc.queue.length === qlen - 1);
+}
+
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

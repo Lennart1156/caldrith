@@ -919,8 +919,8 @@ export class UI {
           ${rel === 'war' ? `<button class="btn small" data-act="diplo" data-target="${p.id}" data-prop="peace">${t('Offer Peace')}</button>` : ''}
           ${rel === 'peace' ? `<button class="btn small" data-act="diplo" data-target="${p.id}" data-prop="ally">${t('Propose Alliance')}</button>` : ''}
           ${ally ? `<button class="btn small" data-act="diplo" data-target="${p.id}" data-prop="breakAlliance">${t('Break Alliance')}</button>${g.players[pid].shareVision[p.id] ? '' : `<button class="btn small" data-act="diplo" data-target="${p.id}" data-prop="shareVision">${t('Share Vision')}</button>`}` : ''}
-          <button class="btn small" data-act="diplo" data-target="${p.id}" data-prop="gift" data-res="gold">${t('Gift')} 100 ${ic(RES_ICON.gold)}</button>
-          <button class="btn small" data-act="diplo" data-target="${p.id}" data-prop="gift" data-res="food">${t('Gift')} 100 ${ic(RES_ICON.food)}</button>`}</div></div>`;
+          <button class="btn small" data-act="diplo" data-target="${p.id}" data-prop="gift" data-res="gold" aria-label="${t('Gift')} 100 ${resName('gold')}">${t('Gift')} 100 ${ic(RES_ICON.gold)}</button>
+          <button class="btn small" data-act="diplo" data-target="${p.id}" data-prop="gift" data-res="food" aria-label="${t('Gift')} 100 ${resName('food')}">${t('Gift')} 100 ${ic(RES_ICON.food)}</button>`}</div></div>`;
     }).join('');
     const incoming = (g.players[pid].proposals || []).map(q => `<div class="save-item"><div class="si"><b>${g.players[q.from].name}</b> ${t('offers')} <b>${t(q.proposal)}</b></div><div class="two-btns"><button class="btn small primary" data-act="diplo-respond" data-from="${q.from}" data-prop="${q.proposal}" data-yes="1">${t('Accept')}</button><button class="btn small danger" data-act="diplo-respond" data-from="${q.from}" data-prop="${q.proposal}" data-yes="0">${t('Decline')}</button></div></div>`).join('');
     this.modal(`<h3>${t('Diplomacy')}</h3>${incoming ? `<h4 style="color:var(--gold);margin:0 0 6px">${t('Offers for you')}</h4><div class="save-list" style="margin-bottom:10px">${incoming}</div>` : ''}
@@ -1037,11 +1037,6 @@ export class UI {
       if (e.code === 'Enter' && document.getElementById('mpChatInput') === document.activeElement) { this.act('mp-send-chat', null, {}, e); }
       if (e.code === 'Escape' && !document.getElementById('modal').classList.contains('hidden')) { this.closeModal(); }
     }, true);
-    // rebuild diplomacy modal when offers arrive
-    setInterval(() => {
-      const m = document.getElementById('modal');
-      if (!m.classList.contains('hidden') && m.dataset.kind === 'diplo') { /* keep simple */ }
-    }, 3000);
   }
   act(act, el, d, e) {
     const a = this.app, m = a.main;
@@ -1098,7 +1093,7 @@ export class UI {
         const spec = document.getElementById('mpSpectate').checked;
         if (mode === 'ws') a.net.connectOnline(room, name, document.getElementById('mpUrl').value.trim() || null);
         else a.net.connectLocal(room, name);
-        setTimeout(() => { if (a.net.connected) a.net.createRoom({ ...a.lastCfg, players: 2 }, spec); }, mode === 'ws' ? 450 : 60);
+        a.net.createRoom({ ...a.lastCfg, players: 2 }, spec);
         break;
       }
       case 'mp-join': {
@@ -1109,7 +1104,7 @@ export class UI {
         const spec = document.getElementById('mpSpectate').checked;
         if (mode === 'ws') a.net.connectOnline(room, name, document.getElementById('mpUrl').value.trim() || null);
         else a.net.connectLocal(room, name);
-        setTimeout(() => { a.net.joinRoom(spec); }, mode === 'ws' ? 500 : 80);
+        a.net.joinRoom(spec);
         break;
       }
       case 'mp-leave': a.net.close(); this.setMpStatus(t('Disconnected.'), false); this.refreshLobby(); break;

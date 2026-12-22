@@ -873,7 +873,7 @@ section('Save, load, shared state and 3D modules');
   s.settings.historyYear = 1066; s.settings.mapMode = 'terrain';
   const saveRes = saveToSlot(storage, 1, s);
   check('save slot writes a preview with schema and metadata', saveRes.ok && saveRes.meta.schema === GS_SCHEMA && saveRes.meta.gameVersion === GS_GAME_VERSION && saveRes.meta.country === 'Iberia' && saveRes.meta.date === formatDate(s.date));
-  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 6 && GS_GAME_VERSION === '2.0.0' && saveRes.meta.worldDetail === 'expanded');
+  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 6 && GS_GAME_VERSION === '2.1.0' && saveRes.meta.worldDetail === 'expanded');
   check('Classic RTS save keys are untouched by GS saves', !storage.getItem('ec_save_0') && Object.keys(Object.fromEntries(storage.m)).every(k => k.startsWith('gs_save_')));
   const listed = listSaves(storage);
   check('save list contains slot 1 and other slots empty', listed.length === 8 && listed.find(x => x.slot === 1)?.empty === false && listed.find(x => x.slot === 2)?.empty === true);
@@ -900,6 +900,11 @@ section('Save, load, shared state and 3D modules');
   raw.meta.schema = 0; delete raw.state.schema; delete raw.state.construction; delete raw.state.frontlines; delete raw.state.victory; raw.state.gameVersion = '0.1.0';
   const migrated = migrateSave(raw);
   check('old schema 0 save migrates to current schema', migrated.fromSchema === 0 && migrated.state.schema >= 1 && Array.isArray(migrated.state.construction) && Array.isArray(migrated.state.frontlines));
+  check('schema 0 save also receives the schema-2 history, rivalry and memory fields (regression)', Array.isArray(migrated.state.mapHistory) && Array.isArray(migrated.state.diplomacy.rivals) && Array.isArray(migrated.state.diplomacy.memories) && migrated.state.settings.historyYear === null && migrated.state.victory && typeof migrated.state.victory === 'object');
+  const raw5w = JSON.parse(serializeState(s)); raw5w.meta.schema = 5; raw5w.state.schema = 5; delete raw5w.state.settings.worldDetail;
+  const provCount5 = Object.keys(raw5w.state.provinces).length;
+  const mig5w = migrateSave(raw5w);
+  check('schema 5 save without worldDetail gets its world size from the province count (regression)', mig5w.fromSchema === 5 && mig5w.state.settings.worldDetail === (provCount5 > 96 ? 'expanded' : 'classic') && mig5w.state.settings.worldDetail === (provCount5 === 192 ? 'expanded' : 'classic'), `provinces=${provCount5} detail=${mig5w.state.settings.worldDetail}`);
   const oldLoaded = deserializeState(raw);
   check('migrated old save loads and runs', oldLoaded.provinces && oldLoaded.world && oldLoaded.countries.iberia && (simulateDays(oldLoaded, 5).dayCount === oldLoaded.dayCount));
   // migration of a schema 1 save (before society values, dynasties, doctrines and historical maps)
@@ -1404,7 +1409,7 @@ section('1.9.0 living world, AI intelligence, economy, diplomacy and warfare');
 {
   // --- state, demography and migration
   const g = newGame({ seed: 1900 }); const s = g.state; const c = s.countries.iberia;
-  check('1.9.0 state is schema 6 / 2.0.0 with living-world, credit and AI fields',
+  check('1.9.0 state keeps schema 6 and the current version with living-world, credit and AI fields',
     s.schema === GS_SCHEMA && s.gameVersion === GS_GAME_VERSION && !!c.creditRating && Array.isArray(c.bonds) && !!c.reconstruction && !!c.warToll &&
     Object.values(s.countries).every(co => Array.isArray(co.ai.decisions) && Array.isArray(co.ai.threats)) &&
     Object.values(s.provinces).every(p => Number.isFinite(p.independence) && Number.isFinite(p.entrenchment) && Number.isFinite(p.investment) && Number.isFinite(p.rebuildProgress)) &&

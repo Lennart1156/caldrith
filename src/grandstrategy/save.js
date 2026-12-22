@@ -49,14 +49,11 @@ export function migrateSave(raw) {
     }
     schema = 1;
   }
-  if (schema === 1) {
+  if (schema < 2) {
+    // Schema 2: ports, estates, doctrines, society values, ruler lineage and historical maps (the latter are filled in by initializeState).
     for (const p of Object.values(state.provinces || {})) {
       if (p.port === undefined) p.port = (p.buildings?.port || 0) > 0;
     }
-    schema = 2;
-  }
-  if (schema < 2) {
-    // Schema 2: estates, doctrines, society values, ruler lineage and historical maps are filled in by initializeState.
     state.diplomacy = state.diplomacy || {};
     state.diplomacy.rivals = state.diplomacy.rivals || [];
     state.diplomacy.memories = state.diplomacy.memories || [];
@@ -170,7 +167,7 @@ export function migrateSave(raw) {
     if (!state.nextId.organization) state.nextId.organization = 1;
     state.settings = state.settings || {};
     const provCountOld = Object.keys(state.provinces || {}).length;
-    if (!state.settings.worldDetail) state.settings.worldDetail = state.settings.worldDetail === 'expanded' || provCountOld > 96 ? 'expanded' : 'classic';
+    if (!state.settings.worldDetail) state.settings.worldDetail = provCountOld > 96 ? 'expanded' : 'classic';
     for (const c of Object.values(state.countries || {})) {
       c.tradePolicy = c.tradePolicy || { tariff: 1 };
       if (!Number.isFinite(c.tradePolicy.tariff)) c.tradePolicy.tariff = 1;
@@ -233,10 +230,13 @@ export function loadFromSlot(storage, slot) {
     if (!text) return { ok: false, reason: 'Save slot is empty.' };
     let parsed;
     try { parsed = JSON.parse(text); } catch { return { ok: false, reason: 'Could not load save: the save file is damaged (invalid JSON).' }; }
-    const oldSchema = Number(parsed?.meta?.schema ?? parsed?.state?.schema ?? 0);
+    const obj = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    const hasStateShape = !!obj && !!obj.state && typeof obj.state === 'object' && !Array.isArray(obj.state) && !!obj.state.countries && typeof obj.state.countries === 'object' && !!obj.state.provinces && typeof obj.state.provinces === 'object';
+    const oldSchema = Number(obj?.meta?.schema ?? obj?.state?.schema ?? 0);
     let backupKey = null;
     // Before a migration changes the save format, keep the untouched original data as a safety copy.
-    if (oldSchema < GS_SCHEMA) {
+    // Only backup files that actually look like saves; corrupt files stay exactly as they are.
+    if (hasStateShape && oldSchema < GS_SCHEMA) {
       try { backupKey = 'gs_save_backup_' + slot; st.setItem(backupKey, text); } catch { backupKey = null; }
     }
     const state = deserializeState(text);
@@ -264,8 +264,13 @@ export function listSaves(storage) {
     if (!text) { out.push({ slot, empty: true }); continue; }
     try {
       const data = JSON.parse(text);
+      const validObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+      if (!validObject(data) || !validObject(data.state) || !validObject(data.state.countries) || !validObject(data.state.provinces) || (data.meta != null && !validObject(data.meta))) {
+        out.push({ slot, empty: false, corrupt: true });
+        continue;
+      }
       const meta = data.meta || {};
-      const oldSchema = Number(meta.schema ?? data.state?.schema ?? 0);
+      const oldSchema = Number(meta.schema ?? data.state.schema ?? 0);
       out.push({ slot, empty: false, ...meta, needsMigration: oldSchema < GS_SCHEMA, backupAvailable: !!st.getItem('gs_save_backup_' + slot), bytes: text.length });
     } catch {
       out.push({ slot, empty: false, corrupt: true });

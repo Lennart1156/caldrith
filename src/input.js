@@ -129,6 +129,10 @@ export class Input {
     const app = this.app;
     if (this._recentTouch()) return;
     this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inWin = true;
+    // Edge scrolling must not run while the pointer is on HUD controls, menus or overlays:
+    // clicking the top bar, a side panel or the minimap should never drift the camera.
+    const t = e.target;
+    this.mouse.overUi = !!(t && t.closest && t.closest('#topbar, #leftPanel, #econPanel, #selPanel, #bottomBar, #minimapWrap, #cmdPanel, #overlay, #modal, #boot, #toasts, .panel, .card'));
     if (this.pan) {
       const z = app.cam.zoom;
       app.cam.x = this.pan.cx - (e.clientX - this.pan.x) / z; app.cam.y = this.pan.cy - (e.clientY - this.pan.y) / z;
@@ -391,7 +395,7 @@ export class Input {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) vx += sp;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) vy -= sp;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) vy += sp;
-    if (app.settings.edgeScroll !== false && this.mouse.inWin && !this.pan && !this.pointers.size && !this._recentTouch()) {
+    if (app.settings.edgeScroll !== false && this.mouse.inWin && !this.mouse.overUi && !this.pan && !this.pointers.size && !this._recentTouch()) {
       const e = this.edge, mx = this.mouse.x, my = this.mouse.y;
       if (mx <= e) vx -= sp; else if (mx >= window.innerWidth - e) vx += sp;
       if (my <= e) vy -= sp; else if (my >= window.innerHeight - e) vy += sp;

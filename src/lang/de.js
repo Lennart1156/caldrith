@@ -4235,4 +4235,12 @@ export default {
  "Your realm has not reached the required civilisation stage.": "Dein Reich hat die erforderliche Zivilisationsstufe nicht erreicht.",
  "Your realm is already a member.": "Dein Reich ist bereits Mitglied.",
  "Your realm is not a member.": "Dein Reich ist kein Mitglied.",
+ "You are watching this match as a spectator.": "Du siehst dir dieses Spiel als Zuschauer an.",
+ "The lobby is full.": "Die Lobby ist voll.",
+ "The room has no host yet. Check the room code.": "Der Raum hat noch keinen Gastgeber. Prüfe den Raumcode.",
+ "The match has already started.": "Das Spiel hat bereits begonnen.",
+ "The host left the match.": "Der Gastgeber hat das Spiel verlassen.",
+ "The connection to the host was lost.": "Die Verbindung zum Gastgeber wurde unterbrochen.",
+ "The host state could not be verified. Waiting for a fresh update.": "Der Zustand des Gastgebers konnte nicht geprüft werden. Warte auf eine neue Aktualisierung.",
+ "Damaged save": "Beschädigter Spielstand",
 };

@@ -1228,7 +1228,7 @@ export class Game {
         const b = this.byId.get(action.building);
         if (!b || b.kind !== 'building' || b.owner !== pid || !b.done) return false;
         const idx = action.index != null ? action.index : b.queue.length - 1;
-        if (idx < 0 || idx >= b.queue.length) return false;
+        if (!Number.isInteger(idx) || idx < 0 || idx >= b.queue.length) return false;
         const q = b.queue[idx];
         p.popQueued -= UNITS[q.type].pop;
         this.refund(pid, this.unitCost(pid, q.type), 1);
@@ -1314,6 +1314,8 @@ export class Game {
 
   marketTrade(pid, res, dir, amount) {
     if (!res || res === 'gold' || !RES_IDS.includes(res)) return false;
+    if (amount == null) amount = BALANCE.marketAmount;
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > 100000 || Math.floor(amount) !== amount) return false;
     const p = this.players[pid];
     const hasMarket = this.buildings.some(b => b.owner === pid && b.done && BUILDINGS[b.type].trade);
     if (!hasMarket) { this.msg(pid, tr('Build a Market to trade.'), 'warn'); return false; }

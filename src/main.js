@@ -17,6 +17,8 @@ import { Sound } from './audio.js';
 import { Net } from './net.js';
 import { UI, DEFAULT_SETTINGS, DEFAULT_KEYS } from './ui.js';
 import { CAMPAIGN_BY_ID, buildCampaignMatch, initCampaignState, updateCampaign, saveCampaignProgress } from './campaign.js';
+import { buildMultiplayerCfg, HostSession, ClientSession } from './mp_protocol.js';
+import { readClassicSave, writeClassicSave, listClassicSaves, deleteClassicSave } from './save_slots.js';
 
 const DT = 1 / 30;
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
@@ -41,6 +43,7 @@ const app = {
   income: { food: 0, wood: 0, gold: 0, stone: 0 }, prevGathered: { food: 0, wood: 0, gold: 0, stone: 0 },
   idleVillagers: 0, acc: 0, incT: 0, hudT: 0, snapT: 0, autosaveT: 0, lastEvent: 0, endShown: false, mp: null,
   buildMenu: null, formation: 'box', lastCfg: null, lastAlertSound: 0, lastProposals: 0, agePrev: 0, zmode: 0, touch: { mode: 'select' },
+  mpHost: null, mpClient: null, mpRoster: null, spectating: false,
 };
 
 const STAGE = () => { /* debug hook (no-op) */ };
@@ -80,38 +83,18 @@ function finalizeCfg(cfg) {
 function ensureAI(g) { for (const p of g.players) if (p.isAI && !g.aiStates[p.id]) createAIState(g, p.id); }
 
 // ============================================================ saves
-function slotKey(slot) { return 'ec_save_' + slot; }
-function readSave(slot) { try { return JSON.parse(localStorage.getItem(slotKey(slot)) || 'null'); } catch (e) { return null; } }
-function listSaves() {
-  const out = [];
-  for (const slot of ['auto', 0, 1, 2, 3, 4]) {
-    const title = slot === 'auto' ? t('Autosave') : t('Slot {n}', { n: slot + 1 });
-    const d = readSave(slot);
-    if (!d || !d.meta) { out.push({ slot, title, meta: t('Empty slot'), empty: true, ts: 0 }); continue; }
-    const m = d.meta, dt = new Date(d.ts || Date.now());
-    const when = `${dt.toLocaleDateString()} ${dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-    out.push({ slot, title, empty: false, ts: Number(d.ts) || 0, meta: `${m.mapName || m.mapType} · ${fmtTime(m.time || 0)} · ${m.age || ''} · ${m.civ || ''} · ${m.players || ''} · ${when}${m.campaign ? ' · ' + t('Campaign') : ''}` });
-  }
-  return out;
-}
+function listSaves() { return listClassicSaves(localStorage); }
 function saveGame(slot, silent = false) {
   const g = app.g; if (!g || app.screen !== 'game') return false;
-  const pid = app.pid, p = g.players[pid]; if (!p) return false;
-  try {
-    const data = {
-      v: 1, ts: Date.now(),
-      meta: { pid, mapName: g.mapName, mapType: g.mapType, time: g.time, age: AGES[p.age].short || AGES[p.age].name, civ: CIV_BY_ID[p.civ].name, players: g.players.map(x => x.name).join(' vs '), campaign: g.cfg.campaignId || null, mode: app.mode },
-      save: g.serialize(),
-    };
-    localStorage.setItem(slotKey(slot), JSON.stringify(data));
+  const res = writeClassicSave(localStorage, slot, g, app.pid, app.mode);
+  if (res.ok) {
     if (!silent) app.ui.toast(t('Game saved to {slot}.', { slot: slot === 'auto' ? t('Autosave') : t('Slot {n}', { n: slot + 1 }) }), 'good');
     return true;
-  } catch (e) {
-    if (!silent) app.ui.toast(t('Could not save: browser storage is full or blocked.'), 'bad');
-    return false;
   }
+  if (!silent) app.ui.toast(t('Could not save: browser storage is full or blocked.'), 'bad');
+  return false;
 }
-function deleteSave(slot) { try { localStorage.removeItem(slotKey(slot)); } catch (e) { /* ignore */ } app.ui.toast(t('Save deleted.')); }
+function deleteSave(slot) { if (!deleteClassicSave(localStorage, slot)) app.ui.toast(t('Could not save: browser storage is full or blocked.'), 'bad'); else app.ui.toast(t('Save deleted.')); }
 
 // ============================================================ camera & selection helpers
 function clampCamera() {
@@ -145,7 +128,13 @@ function themeFor(g) {
 // ============================================================ commands
 function sendCommand(action) {
   const g = app.g; if (!g || app.screen !== 'game') return false;
-  if (app.mode === 'mpClient') { app.net.sendCommand(app.pid, action); return true; }
+  if (app.spectating) { app.audio.play('error'); return false; }
+  if (app.mode === 'mpClient') {
+    if (!app.net || !app.net.connected) return false;
+    const sent = app.net.sendCommand(app.pid, action);
+    if (!sent) app.audio.play('error');
+    return sent;
+  }
   const ok = g.act(app.pid, action);
   if (!ok) { app.audio.play('error'); }
   return ok;
@@ -157,6 +146,7 @@ function resetMatchState() {
   app.groups = {}; app.drag = null; app.hover = null; app.paused = false; app.endShown = false; app.acc = 0; app.incT = 0; app.hudT = 0; app.snapT = 0; app.autosaveT = 0;
   app.income = { food: 0, wood: 0, gold: 0, stone: 0 };
   app.lastAlertSound = 0; app.lastProposals = 0;
+  app.mpHost = null; app.mpClient = null; app.mpRoster = null; app.spectating = false;
 }
 function enterGame(g, opts) {
   STAGE('enterGame');
@@ -202,7 +192,13 @@ function startMatch(cfg, opts = {}) {
   app.ui.toast(t('The battle for {map} begins. Lead {name} to glory.', { map: g.mapName, name: g.players[app.pid].name }), 'good');
 }
 function loadSave(slot) {
-  const d = readSave(slot); if (!d || !d.save) { app.ui.toast(t('This save is empty.'), 'bad'); return false; }
+  const r = readClassicSave(localStorage, slot);
+  if (r.status === 'empty') { app.ui.toast(t('This save is empty.'), 'bad'); return false; }
+  if (r.status !== 'ok') {
+    app.ui.toast(t('The save could not be loaded (it may come from an older version).'), 'bad');
+    return false;
+  }
+  const d = r.data;
   try {
     if (app.net) app.net.close();
     const s = d.save; const cfg = { ...s.cfg };
@@ -212,7 +208,7 @@ function loadSave(slot) {
     app.ui.toast(t('Game loaded.'), 'good');
     return true;
   } catch (e) {
-    console.error(e);
+    console.error('load save failed', e);
     app.ui.toast(t('The save could not be loaded (it may come from an older version).'), 'bad');
     return false;
   }
@@ -225,52 +221,65 @@ function startCampaign(id) {
 function startMultiplayer() {
   const net = app.net;
   if (!net.isHost || !net.lobby) { app.ui.toast(t('Only the host can start the match.'), 'bad'); return; }
-  const base = net.lobby.cfg;
-  const humans = net.lobby.members.filter(m => m.inGame && !m.spectator);
-  const n = Math.max(2, Math.min(8, Math.max(Number(base.players) || 2, humans.length)));
-  const pl = Array.isArray(base.playerList) ? base.playerList : [];
-  const players = [];
-  for (let i = 0; i < n; i++) {
-    if (i < humans.length) {
-      const h = humans[i];
-      const src = pl[i] || {};
-      players.push({ name: h.name, civ: (i === 0 ? (base.civ || src.civ || 'edenmoor') : (src.civ || CIVS[(i * 3 + 1) % CIVS.length].id)), team: src.team != null ? src.team : (base.team0 != null ? teamFrom(base.team0, 0) : 100 + 0), isAI: false });
-    } else {
-      const src = pl[i] || {};
-      players.push({ name: src.name || (base.names && base.names[i]) || ('AI ' + i), civ: src.civ || (base.aiCivs && base.aiCivs[i]) || CIVS[(i * 3) % CIVS.length].id, team: src.team != null ? src.team : teamFrom(base.aiTeams && base.aiTeams[i], i), isAI: true, difficulty: src.difficulty || (base.aiDiffs && base.aiDiffs[i]) || base.difficulty || 'normal', personality: src.personality || (base.aiPers && base.aiPers[i]) || 'balanced' });
-    }
-  }
-  const cfg = { ...DEFAULT_MATCH, ...base, players };
-  delete cfg.playerList;
+  if (!net.connected) { app.ui.toast(t('Connection closed.'), 'bad'); return; }
+  const { cfg, roster } = buildMultiplayerCfg(net.lobby.cfg, net.lobby);
   net.lobby.cfg = cfg;
-  net.startMatch();
+  net.startMatch(cfg, roster);
 }
-function onNetStart(cfg, isHost) {
-  if (isHost) { startMatch(cfg, { mode: 'mpHost', pid: 0 }); }
-  else {
-    const lobby = app.net.lobby || { members: [] };
-    const humans = lobby.members.filter(m => m.inGame && !m.spectator);
-    const pid = Math.max(0, humans.findIndex(m => m.id === app.net.id));
-    startMatch(cfg, { mode: 'mpClient', pid });
+function onNetStart(cfg, isHost, roster) {
+  const list = Array.isArray(roster) ? roster : [];
+  const me = list.find(r => r.id === app.net.id);
+  const spectating = !me || me.spectator || me.pid < 0;
+  if (isHost) {
+    startMatch(cfg, { mode: 'mpHost', pid: 0 });
+    app.mpHost = new HostSession(list);
+    app.mpClient = null;
+    app.mpRoster = list;
+    app.spectating = spectating;
+    if (spectating) app.ui.toast(t('You are watching this match as a spectator.'), 'good');
+  } else {
+    startMatch(cfg, { mode: 'mpClient', pid: spectating ? 0 : me.pid });
+    app.mpHost = null; app.mpClient = new ClientSession(); app.mpRoster = list; app.spectating = spectating;
     app.ui.hide();
+    if (spectating) app.ui.toast(t('You are watching this match as a spectator.'), 'good');
   }
 }
-function onNetSnapshot(save) {
-  if (app.screen !== 'game' || app.mode !== 'mpClient' || !save) return;
+function onNetSnapshot(save, meta) {
+  if (app.screen !== 'game' || app.mode !== 'mpClient' || !save || !meta || !app.mpClient) return;
+  const res = app.mpClient.verifySnapshot({ save, seq: meta.seq, tick: meta.tick, hash: meta.hash }, (s) => new Game({ ...s.cfg }, s));
+  if (!res.ok) {
+    if (res.desync) {
+      console.error('multiplayer snapshot desync', res.reason, res.seq, res.expected, res.got);
+      app.net.sendDesync(res);
+      app.ui.toast(t('The host state could not be verified. Waiting for a fresh update.'), 'bad');
+    }
+    return;
+  }
+  const g = res.game;
+  app.g = g; app.mapName = g.mapName || app.mapName;
+  app.renderer.setGame(g);
+  const alive = app.sel.units.filter(id => { const u = g.byId.get(id); return u && !u.dead; });
+  app.sel = { units: alive, bId: app.sel.bId && g.byId.get(app.sel.bId) ? app.sel.bId : null };
+  app.net.sendAck(res.seq, res.hash, true);
+  if (g.finished && !app.endShown) finishMatch();
+}
+function sendHostSnapshot() {
+  if (!app.g || !app.mpHost || !app.net || !app.net.isHost) return;
   try {
-    const g = new Game({ ...save.cfg }, save);
-    app.g = g; app.mapName = g.mapName || app.mapName;
-    app.renderer.setGame(g);
-    const alive = app.sel.units.filter(id => { const u = g.byId.get(id); return u && !u.dead; });
-    app.sel = { units: alive, bId: app.sel.bId && g.byId.get(app.sel.bId) ? app.sel.bId : null };
-    if (g.finished && !app.endShown) finishMatch();
-  } catch (e) { console.warn('snapshot error', e); }
+    const pkt = app.mpHost.makeSnapshot(app.g);
+    app.net.sendSnapshot(pkt.save, { seq: pkt.seq, tick: pkt.tick, hash: pkt.hash });
+  } catch (e) { console.error('multiplayer snapshot error', e); }
+}
+function leaveMultiplayer(message, kind = 'bad') {
+  quitToMenu();
+  if (app.ui && message) app.ui.toast(message, kind);
 }
 function quitToMenu() {
   if (app.net && (app.net.connected || app.net.lobby)) app.net.close();
   app.audio.stopAmbient();
   app.screen = 'menu'; app.mode = 'menu'; app.mp = null; app.g = null; app.paused = false; app.uiOpen = false;
   app.editor = null; app.scenario = null; app.campaign = null; app.place = null; app.wallDrag = null; app.attackCursor = false; app.drag = null;
+  app.mpHost = null; app.mpClient = null; app.mpRoster = null; app.spectating = false;
   $('hud').classList.add('hidden'); $('editorBar').classList.add('hidden'); document.body.classList.remove('editor-mode'); document.body.classList.remove('show-info');
   const th = $('touchHint'); if (th) th.classList.add('hidden');
   app.ui.closeModal(); app.ui.showMain();
@@ -884,7 +893,7 @@ function frame(now) {
     }
     if (app.mode === 'mpHost') {
       app.snapT += dt;
-      if (app.snapT >= 0.33) { app.snapT = 0; try { app.net.sendSnapshot(g.serialize()); } catch (e) { /* ignore */ } }
+      if (app.snapT >= 0.33) { app.snapT = 0; sendHostSnapshot(); }
     }
     app.incT += dt; if (app.incT >= 1) { sampleIncome(app.incT); app.incT = 0; }
     if (app.mode === 'game' && !app.endShown) {
@@ -916,16 +925,54 @@ function boot() {
     onLobby(lobby) {
       if (app.screen === 'menu') app.ui.refreshLobby();
     },
-    onStart(cfg, isHost) { onNetStart(cfg, isHost); },
-    onSnapshot(save) { onNetSnapshot(save); },
-    onCmd(from, pid, action) { if (app.screen === 'game' && app.mode === 'mpHost' && app.g) { const ok = app.g.act(pid, action); if (!ok) console.warn('remote cmd rejected', pid, action); } },
+    onStart(cfg, isHost, roster) { onNetStart(cfg, isHost, roster); },
+    onSnapshot(save, meta) { onNetSnapshot(save, meta); },
+    onCmd(from, pid, action, seq) {
+      if (app.screen !== 'game' || app.mode !== 'mpHost' || !app.g || !app.mpHost) return;
+      if (app.g.finished) { app.mpHost.finished = true; return; }
+      const res = app.mpHost.acceptCommand(from, pid, action, seq);
+      if (!res.ok) { if (res.reason !== 'duplicate') console.warn('remote cmd rejected', from, res.reason); return; }
+      const ok = app.g.act(res.pid, res.action);
+      if (!ok) console.warn('remote command failed in simulation', from, res.action.type);
+    },
+    onAck(from, msg) {
+      if (!app.mpHost) return;
+      const res = app.mpHost.noteAck(from, msg);
+      if (!res.ok) console.warn('snapshot ack mismatch', from, res.reason);
+    },
+    onDesync(from, msg) {
+      if (!app.mpHost) return;
+      const entry = app.mpHost.noteDesync(from, msg);
+      console.error('client reported desync', entry);
+      if (app.screen === 'game' && app.mode === 'mpHost') sendHostSnapshot();
+    },
+    onError(code) {
+      const text = (code === 'lobby_full' || code === 'room_full') ? t('The lobby is full.')
+        : (code === 'no_host' || code === 'host_exists') ? t('The room has no host yet. Check the room code.')
+        : code === 'match_started' ? t('The match has already started.')
+        : t('Invalid command.');
+      if (app.ui) { app.ui.setMpStatus(text, false); app.ui.toast(text, 'bad'); }
+      if (app._pendingJoinRetry) { clearTimeout(app._pendingJoinRetry); app._pendingJoinRetry = 0; }
+    },
     onChat(from, text) {
       app.ui.chatLines.push(`<b>${String(from).replace(/[<>&]/g, '')}:</b> ${String(text).replace(/[<>&]/g, '')}`);
       app.ui.refreshLobby();
       if (app.screen === 'game' && app.mode !== 'game') app.ui.toast(`${from}: ${text}`);
     },
-    onPeerLeft() { if (app.ui) app.ui.toast(t('A player left the room.')); },
-    onClosed() { if (app.ui) app.ui.setMpStatus(t('Connection closed.'), false); },
+    onPeerLeft(from) {
+      if (app.screen === 'game' && app.mp === 'mpClient' && app.net && app.net.lobby && app.net.lobby.hostId === from) {
+        leaveMultiplayer(t('The host left the match.'), 'bad');
+        return;
+      }
+      if (app.ui) app.ui.toast(t('A player left the room.'));
+    },
+    onClosed() {
+      if (app.ui) app.ui.setMpStatus(t('Connection closed.'), false);
+      if (app.screen === 'game' && app.mp) {
+        const msg = app.mp === 'mpClient' ? t('The connection to the host was lost.') : t('Connection closed.');
+        leaveMultiplayer(msg, 'bad');
+      }
+    },
   });
   app.ui = new UI(app);
   app.input = new Input(app, main);

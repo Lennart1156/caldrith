@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy Design
 
-Version 2.0.0 — The Age of Empires · menu entry **Grand Strategy** · one dynamic 2D/3D world map
+Version 2.1.0 — The Stability & Multiplayer Update (The Age of Empires systems) · menu entry **Grand Strategy** · one dynamic 2D/3D world map
 
 ## 1. Vision
 

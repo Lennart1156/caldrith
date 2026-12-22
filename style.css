@@ -747,6 +747,7 @@ body.touch .trade-row { flex-wrap: wrap; }
 }
 @media (max-width: 780px) {
   #topbar, body.touch #topbar { flex-wrap: wrap; height: auto; min-height: 40px; padding: 3px 4px; row-gap: 3px; align-content: center; }
+  body:not(.touch) #topbar { height: auto; min-height: 48px; padding: 3px 5px; }
   #topbar .res-group { order: 1; }
   #topbar .top-right { order: 2; margin-left: auto; }
   #topbar .top-mid, body.touch .top-mid { order: 3; flex: 1 0 100%; margin: 0; justify-content: center; }
