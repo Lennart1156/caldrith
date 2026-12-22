@@ -15,7 +15,7 @@ import { GS_CIV_STAGE_BY_ID, GS_COUNCILS, GS_REFORM_BY_ID, GS_ORGANIZATION_TYPES
 import { initializeEmpires, professionOutput } from './empires.js';
 
 export const GS_SCHEMA = 6;
-export const GS_GAME_VERSION = '2.2.0';
+export const GS_GAME_VERSION = '2.3.0';
 export const FACTIONS = GS_ESTATE_KEYS;
 export const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'];
 

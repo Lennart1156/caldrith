@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy AI Design
 
-Version 2.2.0 (The Command & Chronicle Update; AI organisations and tuned ultimatum/congress gates added, AI logic from The Age of Empires unchanged) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
+Version 2.3.0 (The Living Realm Update; AI intentions and social reaction added, 2.2.0 AI statecraft retained) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
 
 ## 1. Goals
 
@@ -123,7 +123,7 @@ The eight starting realms cover expansionist, balanced, naval (two realms), defe
 
 ## 10. Tests and observed behaviour
 
-`tools/gstest.mjs` (311 passed, 0 failed in the refinement pass) covers AI behaviour through:
+`tools/gstest.mjs` (521 passed, 0 failed in 2.3.0) covers AI behaviour through:
 
 - **Difficulty and explainability checks:** ordering of `GS_AI_DIFFICULTIES`, identical start resources across Easy and Expert, every AI realm has `lastPlan` with a valid difficulty and plan fields, threat scores are sorted, and a war raises threat and adds the `at_war` factor;
 
@@ -179,3 +179,13 @@ Version 2.0.0 adds no AI bonuses. AI realms use the same validated command paths
 - **Research:** industrial, energy and metallurgy branches gain priority for realms whose goals include industrialisation or that already hold the prerequisites, so industrial technologies appear more often in longer observer games.
 - **Factions, councils, movements:** AI still receives the same council support and movement pressure rules; movements feed crisis pressure and are handled through existing AI unrest management.
 - **Classic RTS AI:** research priorities now also weigh the second civilization technology and gunpowder/siege technologies; siege production and targeting were improved.
+
+
+## 2.3.0 — social reaction, transparent intentions and Classic victory-threat response
+
+Version 2.3.0 adds no AI bonuses. It makes the existing AI more readable and more responsive to society, and gives Classic RTS AI an emergency answer to Wonder and Relic victories:
+
+- **Realm society summary and social goals (Grand Strategy).** `livingworld.js` computes `realmSocietySummary(state, c)` each month (population-weighted living standard, unemployment, literacy, urbanisation, births, deaths, natural growth, migration, refugees and a `strained` flag). Exported `societyStrained(soc)` owns the strained rule (living standard below 36 or unemployment above 13 %) and is shared by the society summary, `aiUpdateGoals`, `aiIntentions`, `aiBudget`, `aiFinance` and `aiConstruction`. `aiUpdateGoals` adds `economic_recovery` when the realm is strained, and `aiBudget`, `aiFinance` and `aiConstruction` shift toward recovery: lower army spending, more public works, higher reserves, and food/employment-building priorities. A `society_warning` AI decision is recorded in the decision log (360-day cooldown) with unemployment and living-standard values, and goal ordering is deterministic (`strained` before reconstruction `rebuilding`).
+- **Intentions in Intelligence.** Exported `aiIntentions(state, c)` derives, from current goals, wars, cycle, society summary and finances: the primary objective, an economic priority (`balanced`, `recovery`, `war_footing`, `development`, `trade`), a military intention (`peace`, `defend`, `prepare`, `attack`, ...), a diplomatic intention, the social condition (`stable`, `strained`, ...), and reason tags (war, recession, depression, high unemployment, low living standards, shortages, low treasury, debt, growth). `aiExplain` stores this in `lastPlan.intentions`; the Intelligence panel shows these lines with translated labels and reason phrases. The values are derived from the same state the player can inspect, not hidden information.
+- **Classic RTS victory-threat response (`src/ai.js`).** `findVictoryThreat(g, pid, st, naval, base)` checks enemy players with an active Wonder timer of 30 s or more (150 s or less remaining) or a winning Relic lead with a timer of 30 s or more (120 s or less remaining); only targets reachable by land are answered (`reachablePointNear` finds a reachable spot near the target; a Wonder or relic across water is not detected yet). `updateAI` enters an emergency attack with a minimum force of `max(3, ceil(attackThreshold * 0.4))` and gives the order immediately when there is no current threat or when 45 s or less remain. An attack already in progress is redirected to the Wonder or Relic instead of running out the clock. Wonder threats are attacked directly; relic threats attack-move to the relic while keeping the relic as the objective. The victory state is cleared when a normal attack begins or the AI retreats. The old `p.age >= 1` gate was removed so early rushes are answered. Tested by `simtest.mjs` Test 17 (7 checks).
+- **Tests and limits.** `gstest.mjs` section 15 tests intentions across prepared states, social weakness effects and decision logging, plus the 360-day cooldown and goal-ordering rule. Limits: social reaction changes priorities and budgets, not new construction types; intentions are a classification of existing behaviour, not a separate planner; Classic threat response covers land-reachable targets only (a Wonder or relic across water is not detected yet); `simtest.mjs` Test 17 checks it in 7 headless checks (no timer no threat; Wonder with timer 60, i.e. 120 s left, detected and army closes >100 px in 20 s; an AI already attacking switches to the Wonder; Relic lead with timer 60, i.e. 90 s left, detected and army attack-moves to the relic), but browser rendering was not viewed.

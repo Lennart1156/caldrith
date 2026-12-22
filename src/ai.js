@@ -19,6 +19,7 @@ export function createAIState(g, pid) {
     attackOrderT: -999, lastAttackT: -999, lastScoutT: -999, lastDiploT: -999, lastTradeT: -999,
     defendOrderT: -999, defendX: 0, defendY: 0, wallIdx: 0, wallGate: false, wallT: -999,
     expandT: -999, wonderT: -999, lastAgeT: -999,
+    victoryKind: null, victoryTargetId: 0, victoryX: 0, victoryY: 0, victoryUntil: -999, victoryOrderT: -999,
     balanceT: -999, exploreT: -999, rebuildT: -999, campT: -999,
     errors: 0, lastErr: '',
     memoryBase: null, // last enemy building the AI actually saw (its own memory, not map knowledge)
@@ -43,6 +44,68 @@ export function updateAI(g, pid, dt) {
     st.errors = (st.errors || 0) + 1;
     st.lastErr = String((err && err.stack) || err);
   }
+}
+
+// Find the nearest point on our land-reachable coast/land to a target position. Returns null when it cannot be reached by land.
+function reachablePointNear(g, pid, geo, x, y, radius = 5) {
+  if (isLandReachable(g, pid, geo, x, y, 0)) return { x, y };
+  const tx = Math.floor(x / TS), ty = Math.floor(y / TS);
+  for (let r = 1; r <= radius; r++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      const nx = tx + dx, ny = ty + dy;
+      if (nx < 0 || ny < 0 || nx >= g.w || ny >= g.h) continue;
+      const px = (nx + 0.5) * TS, py = (ny + 0.5) * TS;
+      if (isLandReachable(g, pid, geo, px, py, 0)) return { x: px, y: py };
+    }
+  }
+  return null;
+}
+
+// 2.3.0: an enemy close to a Wonder or Relic victory is an emergency. Return the most urgent threat
+// (smallest remaining time) that our land army can actually reach, or null.
+// Detection starts at timer 30: Wonder = 150 s remaining, Relic = 120 s remaining. Land-reachable targets only.
+export function findVictoryThreat(g, pid, st, naval, base) {
+  if (!g || !g.players) return null;
+  const me = g.players[pid];
+  if (!me || me.defeated) return null;
+  const b0 = base || { x: me.startX || 0, y: me.startY || 0 };
+  const geo = (naval && naval.geo) || navalGeo(g, pid, b0);
+  if (!geo) return null;
+  let best = null;
+  if (Array.isArray(g.victory) && g.victory.includes('wonder')) {
+    for (const b of g.buildings || []) {
+      if (b.owner === pid || !b.done || !BUILDINGS[b.type] || !BUILDINGS[b.type].wonder) continue;
+      if (!g.isEnemy(pid, b.owner)) continue;
+      const e = g.players[b.owner];
+      if (!e || e.defeated || (e.wonderT || 0) < 30) continue;
+      const pt = reachablePointNear(g, pid, geo, b.x, b.y, 6);
+      if (!pt) continue;
+      const remaining = Math.max(0, BALANCE.wonderTime - (e.wonderT || 0));
+      if (!best || remaining < best.remaining) best = { type: 'wonder', owner: b.owner, targetId: b.id, x: pt.x, y: pt.y, urgency: 1 - remaining / BALANCE.wonderTime, remaining };
+    }
+  }
+  if (Array.isArray(g.victory) && g.victory.includes('relic') && (g.relics || []).length) {
+    const need = Math.ceil(g.relics.length / 2);
+    for (const q of g.players) {
+      if (q.id === pid || q.defeated || !g.isEnemy(pid, q.id) || (q.relicT || 0) < 30) continue;
+      let held = 0; for (const r of g.relics) if (r.holder === q.id) held++;
+      if (held < need) continue;
+      let pick = null, bestD = Infinity;
+      for (const r of g.relics) {
+        if (r.holder !== q.id) continue;
+        const rx = (r.tx + 0.5) * TS, ry = (r.ty + 0.5) * TS;
+        const pt = reachablePointNear(g, pid, geo, rx, ry, 5);
+        if (!pt) continue;
+        const d0 = (pt.x - b0.x) ** 2 + (pt.y - b0.y) ** 2;
+        if (d0 < bestD) { bestD = d0; pick = { r, pt }; }
+      }
+      if (!pick) continue;
+      const remaining = Math.max(0, BALANCE.relicTime - (q.relicT || 0));
+      if (!best || remaining < best.remaining) best = { type: 'relic', owner: q.id, targetId: pick.r.id, relicId: pick.r.id, x: pick.pt.x, y: pick.pt.y, urgency: 1 - remaining / BALANCE.relicTime, remaining };
+    }
+  }
+  return best;
 }
 
 function aiThink(g, pid, st, d) {
@@ -449,13 +512,41 @@ function aiThink(g, pid, st, d) {
   const restless = g.time - st.lastAttackT > 150;
   const attackReady = armyLand.length >= attackThreshold ||
     (restless && armyLand.length >= Math.max(8, Math.round(attackThreshold * 0.6)));
+  // 2.3.0: react to an enemy that is close to winning by Wonder or Relic. A small force marches at once,
+  // and the last seconds before defeat override a home threat.
+  const victoryThreat = findVictoryThreat(g, pid, st, naval, base);
+  const victoryForce = Math.max(3, Math.ceil(attackThreshold * 0.4));
+  const victoryPush = !!victoryThreat && armyLand.length >= victoryForce && (!threat || victoryThreat.remaining <= 45);
+  if (st.victoryKind && !victoryThreat) { st.victoryKind = null; st.victoryTargetId = 0; }
+  const sameVictoryPush = victoryThreat && st.attackPhase === 'attack' && st.victoryKind === victoryThreat.type &&
+    (victoryThreat.type === 'wonder' ? st.victoryTargetId === victoryThreat.targetId : (st.victoryX === victoryThreat.x && st.victoryY === victoryThreat.y));
+  // An attack already in progress must switch to the victory threat instead of running out the clock.
+  if (victoryPush && !sameVictoryPush && g.time - (st.victoryOrderT ?? -999) > 6) {
+    st.attackPhase = 'attack'; st.attackT = g.time; st.attackArmy = armyLand.length;
+    st.victoryKind = victoryThreat.type;
+    st.victoryTargetId = victoryThreat.type === 'wonder' ? victoryThreat.targetId : 0;
+    st.victoryX = victoryThreat.x; st.victoryY = victoryThreat.y;
+    st.victoryUntil = g.time + 75; st.victoryOrderT = g.time;
+    st.attackTargetId = victoryThreat.type === 'wonder' ? victoryThreat.targetId : 0;
+    st.attackX = victoryThreat.x; st.attackY = victoryThreat.y; st.attackOrderT = g.time;
+    g.act(pid, { type: 'order', units: armyLand.map(u => u.id), order: { type: 'attackMove', x: victoryThreat.x, y: victoryThreat.y } });
+  }
   if (st.attackPhase === 'attack') {
+    if (st.victoryKind && g.time > st.victoryUntil) { st.victoryKind = null; st.victoryTargetId = 0; }
     if (armyLand.length < Math.max(2, st.attackArmy * 0.35) || g.time - st.attackT > 160) {
       st.attackPhase = 'retreat'; st.lastAttackT = g.time;
+      st.victoryKind = null; st.victoryTargetId = 0;
       g.act(pid, { type: 'order', units: armyLand.map(u => u.id), order: { type: 'move', x: base.x + (g.rng.next() - 0.5) * 160, y: base.y + 90 + (g.rng.next() - 0.5) * 120 } });
     } else {
       let tgt = st.attackTargetId ? g.byId.get(st.attackTargetId) : null;
       if (tgt && (tgt.dead || !g.isEnemy(pid, tgt.owner))) tgt = null;
+      // Emergency against a Wonder: keep the Wonder itself as the target, not some nearer building.
+      if (st.victoryKind === 'wonder' && st.victoryTargetId) {
+        const wb = g.byId.get(st.victoryTargetId);
+        if (wb && !wb.dead && wb.kind === 'building' && BUILDINGS[wb.type] && BUILDINGS[wb.type].wonder && g.isEnemy(pid, wb.owner)) {
+          if (!(st.badAtk && st.badAtk[wb.id] > g.time)) { tgt = wb; st.attackTargetId = wb.id; }
+        } else { st.victoryKind = null; st.victoryTargetId = 0; }
+      }
       // A target that takes no damage for a while is out of reach (for example a mill on the far bank):
       // remember it and go for the next known building instead of standing in front of it.
       if (tgt) {
@@ -467,11 +558,17 @@ function aiThink(g, pid, st, d) {
           st.attackTargetId = 0; st.attackHpId = 0; tgt = null;
         }
       }
+      if (!tgt && st.victoryKind === 'relic') {
+        // Keep marching on the relic itself until the enemy loses its lead, not on the nearest building.
+        st.attackTargetId = 0; st.attackX = st.victoryX; st.attackY = st.victoryY; st.attackOrderT = 0;
+      }
       if (!tgt) {
         const landOk = (ent) => isLandReachable(g, pid, naval.geo, ent.x, ent.y);
-        const nb = nearestKnownEnemyBuilding(g, pid, st, base, landOk);
+        const nb = st.victoryKind === 'relic' ? null : nearestKnownEnemyBuilding(g, pid, st, base, landOk);
         if (nb) { tgt = nb; st.attackTargetId = nb.id; st.attackX = nb.x; st.attackY = nb.y; st.attackOrderT = 0; }
-        else {
+        else if (st.victoryKind === 'relic') {
+          st.attackTargetId = 0; st.attackX = st.victoryX; st.attackY = st.victoryY;
+        } else {
           st.attackTargetId = 0;
           let ax = 0, ay = 0;
           for (const u of armyLand) { ax += u.x; ay += u.y; }
@@ -525,6 +622,7 @@ function aiThink(g, pid, st, d) {
       }
       if (tx || ty) {
         st.attackPhase = 'attack'; st.attackT = g.time; st.attackArmy = armyLand.length;
+        st.victoryKind = null; st.victoryTargetId = 0;
         st.attackTargetId = tid; st.attackX = tx; st.attackY = ty; st.attackOrderT = g.time;
         g.act(pid, { type: 'order', units: armyLand.map(u => u.id), order: { type: 'attackMove', x: tx, y: ty } });
       }

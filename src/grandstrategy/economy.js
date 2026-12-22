@@ -576,7 +576,7 @@ export function processPopulationMonth(state) {
     // Society values drift toward what the local economy and institutions can support.
     const hub = provinceTradeHubLevel(p);
     const bld = p.buildings || {};
-    const lsTarget = clampNum(30 + out.economy * 8 + p.urbanShare * 18 + (bld.market || 0) * 4 + (bld.exchange || 0) * 5 + (bld.school || 0) * 3 + (bld.granary || 0) * 3 + (bld.factory || 0) * 2.2 + (bld.railroad || 0) * 2 + (bld.hospital || 0) * 4 + hub * 2.5 + ((owner?.stability || 55) - 50) * 0.25 - (p.devastation || 0) * 0.15 - (p.pollution || 0) * 0.07 + (p.climate === 'Mediterranean' ? 3 : p.climate === 'Subarctic' ? -4 : 0), 10, 95);
+    const lsTarget = clampNum(30 + out.economy * 8 + p.urbanShare * 18 + (bld.market || 0) * 4 + (bld.exchange || 0) * 5 + (bld.school || 0) * 3 + (bld.granary || 0) * 3 + (bld.factory || 0) * 2.2 + (bld.railroad || 0) * 2 + (bld.hospital || 0) * 4 + hub * 2.5 + ((owner?.stability || 55) - 50) * 0.25 - (p.devastation || 0) * 0.15 - (p.pollution || 0) * 0.07 - Math.max(0, (p.unemployment ?? 0.06) - 0.06) * 18 + (p.climate === 'Mediterranean' ? 3 : p.climate === 'Subarctic' ? -4 : 0), 10, 95);
     p.livingStandard = clampNum((p.livingStandard ?? 45) + (lsTarget - (p.livingStandard ?? 45)) * 0.04, 10, 95);
     const unTarget = clampNum(0.05 + p.urbanShare * 0.12 - out.economy * 0.028 - (bld.workshop || 0) * 0.025 - (bld.market || 0) * 0.012 - hub * 0.008 - (bld.exchange || 0) * 0.02 - (bld.factory || 0) * 0.045 - (bld.coal_mine || 0) * 0.012 - (bld.hospital || 0) * 0.005 + (owner?.warExhaustion || 0) * 0.0006 + (owner?.industrialShortage ? 0.012 : 0), 0.01, 0.4);
     p.unemployment = clampNum((p.unemployment ?? 0.06) + (unTarget - (p.unemployment ?? 0.06)) * 0.05, 0.01, 0.4);

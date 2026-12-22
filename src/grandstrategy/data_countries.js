@@ -4,7 +4,7 @@ export const GS_COUNTRIES = [
   {
     id: 'iberia', name: 'Iberia', short: 'Iberia', color: '#b95b45', color2: '#7a2f22', capital: 'iberia_toledo', region: 'Iberian Peninsula',
     government: 'feudal_monarchy', culture: 'Iberian', religion: 'Catholic', personality: 'expansionist', difficulty: 'moderate',
-    traits: ['reconquista_spirit', 'maritime_tradition', 'frontier_kingdom'],
+    traits: ['reconquista_spirit', 'pilgrim_roads', 'maritime_tradition', 'frontier_kingdom'],
     ruler: { name: 'Alfonso VI', age: 38, adm: 5, dip: 4, mil: 6, traits: ['Pious', 'Cautious'], dynasty: 'Jimena' },
     heir: { name: 'Urraca', age: 16, adm: 5, dip: 5, mil: 4, traits: ['Ambitious'], dynasty: 'Jimena' },
     desc: 'A land of reconquest and Atlantic harbours, divided between old Christian kingdoms.',
@@ -23,7 +23,7 @@ export const GS_COUNTRIES = [
   {
     id: 'francia', name: 'Francia', short: 'Francia', color: '#4f78b8', color2: '#29446e', capital: 'francia_paris', region: 'Western Europe',
     government: 'feudal_monarchy', culture: 'Frankish', religion: 'Catholic', personality: 'balanced', difficulty: 'easy',
-    traits: ['chivalric_court', 'royal_administration', 'agricultural_heartland'],
+    traits: ['chivalric_court', 'capetian_domain', 'royal_administration', 'agricultural_heartland'],
     ruler: { name: 'Philip I', age: 34, adm: 5, dip: 5, mil: 5, traits: ['Diplomatic', 'Stubborn'], dynasty: 'Capet' },
     heir: { name: 'Louis', age: 12, adm: 5, dip: 4, mil: 5, traits: ['Pious'], dynasty: 'Capet' },
     desc: 'The heartland of chivalry and royal administration, rich in farms and river trade.',
@@ -42,7 +42,7 @@ export const GS_COUNTRIES = [
   {
     id: 'britannia', name: 'Britannia', short: 'Britannia', color: '#b18a3e', color2: '#6d5320', capital: 'britannia_london', region: 'British Isles',
     government: 'feudal_monarchy', culture: 'Britannic', religion: 'Catholic', personality: 'naval', difficulty: 'moderate',
-    traits: ['island_arbiters', 'maritime_tradition', 'skilled_merchants'],
+    traits: ['island_arbiters', 'wool_staple', 'maritime_tradition', 'skilled_merchants'],
     ruler: { name: 'William II', age: 31, adm: 4, dip: 4, mil: 6, traits: ['Ruthless', 'Bold'], dynasty: 'Normandy' },
     heir: { name: 'Henry', age: 14, adm: 5, dip: 4, mil: 4, traits: ['Patient'], dynasty: 'Normandy' },
     desc: 'An island crown with a strong fleet, wool trade and restless barons across the sea.',
@@ -61,7 +61,7 @@ export const GS_COUNTRIES = [
   {
     id: 'germania', name: 'Germania', short: 'Germania', color: '#78885b', color2: '#465136', capital: 'germania_mainz', region: 'Central Europe',
     government: 'oligarchy', culture: 'Germanic', religion: 'Catholic', personality: 'defensive', difficulty: 'hard',
-    traits: ['imperial_diets', 'military_aristocracy', 'royal_administration'],
+    traits: ['imperial_diets', 'free_imperial_cities', 'military_aristocracy', 'royal_administration'],
     ruler: { name: 'Henry IV', age: 36, adm: 5, dip: 3, mil: 6, traits: ['Determined', 'Proud'], dynasty: 'Salian' },
     heir: { name: 'Conrad', age: 15, adm: 4, dip: 4, mil: 5, traits: ['Loyal'], dynasty: 'Salian' },
     desc: 'A patchwork of powerful duchies and imperial cities in the middle of the continent.',
@@ -80,7 +80,7 @@ export const GS_COUNTRIES = [
   {
     id: 'italia', name: 'Italia', short: 'Italia', color: '#9a5d9e', color2: '#5c3460', capital: 'italia_rome', region: 'Italian Peninsula',
     government: 'republic', culture: 'Italian', religion: 'Catholic', personality: 'economic', difficulty: 'moderate',
-    traits: ['merchant_league', 'skilled_merchants', 'cultural_centre'],
+    traits: ['merchant_league', 'banking_families', 'skilled_merchants', 'cultural_centre'],
     ruler: { name: 'Matilda', age: 30, adm: 6, dip: 6, mil: 4, traits: ['Diplomatic', 'Pious'], dynasty: 'Canossa' },
     heir: { name: 'Frederick', age: 11, adm: 5, dip: 4, mil: 4, traits: ['Curious'], dynasty: 'Canossa' },
     desc: 'Maritime republics and old cities, wealthy from Mediterranean trade and banking.',
@@ -99,7 +99,7 @@ export const GS_COUNTRIES = [
   {
     id: 'byzantium', name: 'Byzantium', short: 'Byzantium', color: '#a34a64', color2: '#65283c', capital: 'byzantium_constantinople', region: 'Balkans and Anatolia',
     government: 'absolute_monarchy', culture: 'Greek', religion: 'Orthodox', personality: 'traditionalist', difficulty: 'easy',
-    traits: ['imperial_bureaucracy', 'ancient_dynasty', 'royal_administration'],
+    traits: ['imperial_bureaucracy', 'theme_soldiers', 'ancient_dynasty', 'royal_administration'],
     ruler: { name: 'Alexios I', age: 40, adm: 6, dip: 6, mil: 6, traits: ['Shrewd', 'Brave'], dynasty: 'Komnenos' },
     heir: { name: 'John', age: 17, adm: 5, dip: 5, mil: 5, traits: ['Steady'], dynasty: 'Komnenos' },
     desc: 'The heir of the old empire, guarding the straits with gold, walls and trained soldiers.',
@@ -118,7 +118,7 @@ export const GS_COUNTRIES = [
   {
     id: 'scandinavia', name: 'Scandinavia', short: 'Scandinavia', color: '#4c9a96', color2: '#285c59', capital: 'scandinavia_oslo', region: 'Scandinavia',
     government: 'tribal_confederation', culture: 'Norse', religion: 'Old Faith', personality: 'opportunistic', difficulty: 'hard',
-    traits: ['northern_seafarers', 'maritime_tradition', 'mountain_defenders'],
+    traits: ['northern_seafarers', 'fjord_shipwrights', 'maritime_tradition', 'mountain_defenders'],
     ruler: { name: 'Olaf III', age: 33, adm: 4, dip: 4, mil: 6, traits: ['Bold', 'Seafarer'], dynasty: 'Hardrada' },
     heir: { name: 'Magnus', age: 13, adm: 4, dip: 4, mil: 5, traits: ['Restless'], dynasty: 'Hardrada' },
     desc: 'Fjord kingdoms of sailors and mountain clans, looking to the western and eastern seas.',
@@ -137,7 +137,7 @@ export const GS_COUNTRIES = [
   {
     id: 'rus', name: 'Rus', short: 'Rus', color: '#c17c42', color2: '#7a4a22', capital: 'rus_kiev', region: 'Eastern Europe',
     government: 'feudal_monarchy', culture: 'Slavic', religion: 'Orthodox', personality: 'ambitious', difficulty: 'hard',
-    traits: ['river_trade', 'frontier_kingdom', 'religious_authority'],
+    traits: ['river_trade', 'river_portages', 'frontier_kingdom', 'religious_authority'],
     ruler: { name: 'Vsevolod I', age: 37, adm: 5, dip: 4, mil: 5, traits: ['Patient', 'Pious'], dynasty: 'Rurik' },
     heir: { name: 'Vladimir', age: 14, adm: 5, dip: 5, mil: 5, traits: ['Ambitious'], dynasty: 'Rurik' },
     desc: 'Vast river lands and forest principalities, rich in timber, furs and old trade routes.',

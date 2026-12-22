@@ -1,7 +1,7 @@
 // Headless simulation smoke test (no DOM). Run: node tools/simtest.mjs
 import { Game } from '../src/game.js';
 import { updateGame, assignIdleVillagers } from '../src/sim.js';
-import { initAllAI, updateAI } from '../src/ai.js';
+import { initAllAI, updateAI, findVictoryThreat } from '../src/ai.js';
 import { T, TS, UNITS, BUILDINGS, RES_IDS, BALANCE, PERSONALITIES, DIFFICULTY, CIVS, TECHS, BALANCE_TEST } from '../src/config.js';
 import { generateMap, EUROPE_BOUNDS, EUROPE_COUNTRIES, europeCountryAt } from '../src/mapgen.js';
 import { navalGeo, isLandReachable, coastApproach, findDockSite, findMusterSpots, navalProfile, analyzeNaval, evalNavalThreat, findLandingSpot, targetLandmass } from '../src/ainaval.js';
@@ -1693,6 +1693,59 @@ const NAVAL_MATCHES = [
   const ox = sc.x, oy = sc.y;
   for (let i = 0; i < 30 * 4; i++) updateGame(gs, DT);
   check('2.2.0 auto-scout: switching it off leaves the scout idle', gs.players[0].autoScout === false && sc.order.type === 'idle' && Math.hypot(sc.x - ox, sc.y - oy) < 5, `order=${sc.order.type}`);
+}
+
+// ---------- Test 17: 2.3.0 AI responds to an enemy close to a Wonder or Relic victory
+{
+  const cfgV = {
+    seed: 7171, mapType: 'continental', mapSize: 88, gameSpeed: 1, victory: ['conquest', 'wonder', 'relic'],
+    startResources: 200, startingVillagers: 3, startingScout: true, fog: true,
+    players: [{ name: 'Builder', civ: 'edenmoor', team: 0, isAI: false }, { name: 'Challenger', civ: 'kaldmark', team: 1, isAI: true, difficulty: 'normal', personality: 'balanced' }],
+  };
+  const gv = new Game(cfgV); initAllAI(gv);
+  const tc0 = gv.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const tc1 = gv.buildings.find(b => b.owner === 1 && b.type === 'town_center');
+  const wb = gv.addBuilding(0, 'wonder', Math.min(gv.w - 6, Math.floor(tc0.x / TS) + 5), Math.min(gv.h - 6, Math.floor(tc0.y / TS)), { complete: true });
+  const army = [];
+  for (let i = 0; i < 4; i++) { const pos = gv.findFreeSpotNear(tc1.x + 6 * TS, tc1.y + 6 * TS, false, 12, 1); army.push(gv.addUnit('spearman', 1, pos.x, pos.y)); }
+  const geoV = navalGeo(gv, 1, { x: tc1.x, y: tc1.y });
+  check('2.3.0 victory threat: a Wonder with no victory timer is not a threat', gv.players[0].wonderT === 0 && findVictoryThreat(gv, 1, gv.aiStates[1], { geo: geoV }, { x: tc1.x, y: tc1.y }) === null);
+  gv.players[0].wonderT = 60;
+  const wThreat = findVictoryThreat(gv, 1, gv.aiStates[1], { geo: geoV }, { x: tc1.x, y: tc1.y });
+  check('2.3.0 victory threat: an enemy Wonder with 120 s left is detected as the target', !!wThreat && wThreat.type === 'wonder' && wThreat.owner === 0 && wThreat.targetId === wb.id && Math.round(wThreat.remaining) === BALANCE.wonderTime - 60 && wThreat.x > 0 && wThreat.y > 0, JSON.stringify(wThreat));
+  gv.aiStates[1].thinkT = 0;
+  updateAI(gv, 1, DT);
+  const stV = gv.aiStates[1];
+  check('2.3.0 victory threat: the AI marches at once with a small army toward the Wonder', stV.attackPhase === 'attack' && stV.victoryKind === 'wonder' && stV.victoryTargetId === wb.id && stV.attackTargetId === wb.id && army.every(u => u.order.type === 'attackMove' || u.order.type === 'attack') && !stV.lastErr, `phase=${stV.attackPhase} kind=${stV.victoryKind} err=${stV.lastErr || 'none'}`);
+  const startDist = Math.min(...army.map(u => Math.hypot(u.x - wb.x, u.y - wb.y)));
+  const startPos = army.map(u => ({ x: u.x, y: u.y }));
+  for (let i = 0; i < 30 * 20; i++) { updateAI(gv, 1, DT); updateGame(gv, DT); }
+  const stV2 = gv.aiStates[1];
+  const closest = Math.min(...army.map(u => Math.hypot(u.x - wb.x, u.y - wb.y)));
+  const moved = Math.max(...army.map((u, i) => Math.hypot(u.x - startPos[i].x, u.y - startPos[i].y)));
+  check('2.3.0 victory threat: the relief army actually marches on the Wonder', moved > 100 && closest < startDist - 100 && stV2.victoryKind === 'wonder' && stV2.attackPhase === 'attack', `closest=${closest.toFixed(0)} start=${startDist.toFixed(0)} moved=${moved.toFixed(0)} kind=${stV2.victoryKind} phase=${stV2.attackPhase}`);
+  // An attack already in progress must switch to the Wonder instead of running out the clock.
+  stV2.victoryKind = null; stV2.victoryTargetId = 0; stV2.attackTargetId = 0; stV2.attackX = tc1.x; stV2.attackY = tc1.y; stV2.victoryOrderT = -999; stV2.thinkT = 0;
+  gv.players[0].wonderT = 60;
+  updateAI(gv, 1, DT);
+  check('2.3.0 victory threat: an AI already attacking switches to the Wonder', stV2.attackPhase === 'attack' && stV2.victoryKind === 'wonder' && stV2.victoryTargetId === wb.id && stV2.attackTargetId === wb.id && !stV2.lastErr, `phase=${stV2.attackPhase} kind=${stV2.victoryKind} target=${stV2.attackTargetId} err=${stV2.lastErr || 'none'}`);
+
+  // Relic lead: enemy holds the needed relics and the relic timer is running.
+  const cfgR = { ...cfgV, seed: 7172, victory: ['conquest', 'wonder', 'relic'] };
+  const gr = new Game(cfgR); initAllAI(gr);
+  const need = Math.ceil(gr.relics.length / 2);
+  for (let i = 0; i < need; i++) gr.relics[i].holder = 0;
+  gr.players[0].relicT = 60;
+  const tc1r = gr.buildings.find(b => b.owner === 1 && b.type === 'town_center');
+  const armyR = [];
+  for (let i = 0; i < 4; i++) { const pos = gr.findFreeSpotNear(tc1r.x + 6 * TS, tc1r.y + 6 * TS, false, 12, 1); armyR.push(gr.addUnit('spearman', 1, pos.x, pos.y)); }
+  const geoR = navalGeo(gr, 1, { x: tc1r.x, y: tc1r.y });
+  const rThreat = findVictoryThreat(gr, 1, gr.aiStates[1], { geo: geoR }, { x: tc1r.x, y: tc1r.y });
+  check('2.3.0 victory threat: an enemy relic lead with 90 s left is detected as the target', need >= 1 && !!rThreat && rThreat.type === 'relic' && rThreat.owner === 0 && gr.relics.some(r => r.holder === 0 && r.id === rThreat.relicId) && Math.round(rThreat.remaining) === BALANCE.relicTime - 60, JSON.stringify(rThreat));
+  gr.aiStates[1].thinkT = 0;
+  updateAI(gr, 1, DT);
+  const stR = gr.aiStates[1];
+  check('2.3.0 victory threat: the AI marches on the relic position and keeps the relic as its objective', stR.attackPhase === 'attack' && stR.victoryKind === 'relic' && stR.attackTargetId === 0 && Math.hypot(stR.attackX - rThreat.x, stR.attackY - rThreat.y) < 1 && armyR.every(u => u.order.type === 'attackMove') && !stR.lastErr, `phase=${stR.attackPhase} kind=${stR.victoryKind} err=${stR.lastErr || 'none'}`);
 }
 
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);

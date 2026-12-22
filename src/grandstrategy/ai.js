@@ -22,7 +22,7 @@ import { grantCulturalAutonomy } from './society.js';
 import { startMission, networkOf } from './espionage.js';
 import { aiNote, aiRecentDecisions } from './ai_log.js';
 import { GS_AI_PLANNING, GS_AI_REASONS, GS_INVESTMENT, GS_CREDIT } from './data_living.js';
-import { highIndependenceProvinces, grantHomeRule, suppressMovement, independencePressure } from './livingworld.js';
+import { highIndependenceProvinces, grantHomeRule, suppressMovement, independencePressure, societyStrained } from './livingworld.js';
 
 const PERSONALITY = {
   expansionist: { build: { fort: 0.8, farm: 0.9, market: 0.9, workshop: 1.0, road: 1.0 }, military: 1.35, research: { military: 1.5, logistics: 1.2, metallurgy: 1.2, administration: 1.0 }, trade: 0.9, diplo: 0.8, war: 1.3, focus: { Military: 1.5, Economy: 1.0, Politics: 0.8 }, recruit: 'balanced' },
@@ -90,7 +90,7 @@ export function aiExplain(state, c) {
   const budgetReason = warCount > 0 ? 'war_footing' : (goals.includes('economic_recovery') ? 'recovery' : (goals.includes('industrialize') || goals.includes('develop_homeland') ? 'development' : 'balanced'));
   return {
     day: state.dayCount, year: state.date.year, difficultyId: state.settings?.difficulty || 'standard', difficultyName: diff.name,
-    goals, primaryGoal: goals[0] || 'develop_homeland', budget, budgetReason, warCount,
+    goals, primaryGoal: goals[0] || 'develop_homeland', budget, budgetReason, warCount, intentions: aiIntentions(state, c),
     cycle: c.cycle?.phase || 'Stable', threat: { level: threat.level, score: threat.score, top: threat.threats[0] || null },
     construction: project ? { provinceId: project.provinceId, provinceName: prov?.name || '', buildingId: project.type, progress: Math.round(project.progress || 0), days: project.days } : null,
     researchId: c.research?.id || null, focusId: c.focus?.id || null,
@@ -165,7 +165,13 @@ function goalIdsHas(c, id) { return ((c.ai && c.ai.goals) || []).some(g => g.id 
 export function aiUpdateGoals(state, c) {
   c.ai = c.ai || {};
   const atWarNow = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
-  const weakNow = c.treasury < 60 || c.cycle?.phase === 'Recession' || c.cycle?.phase === 'Depression' || !!(c.economy.lastMonth && c.economy.lastMonth.balance < -8 && c.treasury < 240);
+  const socNow = c.societySummary || null;
+  const socialWeak = societyStrained(socNow);
+  const weakNow = c.treasury < 60 || c.cycle?.phase === 'Recession' || c.cycle?.phase === 'Depression' || socialWeak || !!(c.economy.lastMonth && c.economy.lastMonth.balance < -8 && c.treasury < 240);
+  if (socialWeak && state.dayCount - (c.ai.lastSocietyWarnDay ?? -999) > 360) {
+    c.ai.lastSocietyWarnDay = state.dayCount;
+    aiNote(state, c, 'society_warning', { unemployment: Math.round((socNow.unemployment ?? 0) * 100), living: Math.round(socNow.livingStandard ?? 0) });
+  }
   const hadRecovery = (c.ai.goals || []).some(g => g.id === 'economic_recovery');
   if (c.ai.goals && c.ai.goals.length && state.dayCount - (c.ai.lastGoalDay ?? -999) < 730 && c.ai.goalWar === atWarNow && hadRecovery === weakNow) return c.ai.goals;
   const atWar = atWarNow;
@@ -210,6 +216,77 @@ export function aiUpdateGoals(state, c) {
   return c.ai.goals;
 }
 export function aiGoalIds(c) { return new Set(((c.ai && c.ai.goals) || []).map(g => g.id)); }
+
+// 2.3.0: what an AI realm is trying to do right now, in structured form for the Intelligence panel.
+// The ids are stable; the interface translates them. No hidden information is exposed.
+export function aiIntentions(state, c) {
+  if (!c) return null;
+  const goalIds = aiGoalIds(c);
+  const wars = (state.wars || []).filter(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
+  const atWar = wars.length > 0;
+  const threatNow = (c.ai && c.ai.threats && c.ai.threats[0]) || null;
+  const soc = c.societySummary || null;
+  const unemployment = soc ? soc.unemployment : 0.06;
+  const living = soc ? soc.livingStandard : 45;
+  const socialWeak = societyStrained(soc);
+  const phase = c.cycle?.phase || 'Stable';
+  const reasons = [];
+  if (atWar) reasons.push('war');
+  if (phase === 'Recession') reasons.push('recession');
+  if (phase === 'Depression') reasons.push('depression');
+  if (unemployment > 0.11) reasons.push('high_unemployment');
+  if (living < 40) reasons.push('low_living_standards');
+  if ((c.shortages || []).length) reasons.push('shortages');
+  if ((c.treasury || 0) < 60) reasons.push('low_treasury');
+  if ((c.debt || 0) > 100) reasons.push('debt');
+  // Economic priority.
+  let economy = 'balanced';
+  if (atWar && ((c.treasury || 0) < 250 || goalIds.has('war_economy') || goalIds.has('survive'))) economy = 'war_footing';
+  else if (goalIds.has('economic_recovery') || socialWeak || phase === 'Recession' || phase === 'Depression') economy = 'recovery';
+  else if (goalIds.has('industrialize') || goalIds.has('develop_homeland') || goalIds.has('food_security') || c.budget?.works === 2) economy = 'development';
+  else if (phase === 'Boom' || goalIds.has('treasury') || ['economic', 'naval', 'diplomatic'].includes(c.personality)) economy = 'trade';
+  if (economy !== 'recovery' && economy !== 'war_footing' && phase === 'Boom') reasons.push('growth');
+  // Military intention.
+  const occupiedOwn = countryProvinces(state, c.id).some(p => p.controller !== c.id);
+  const pers = c.personality || 'balanced';
+  let military = 'peace', mTarget = null;
+  if (atWar) {
+    const enh = wars.flatMap(w => w.attackers.includes(c.id) ? w.defenders : w.attackers).filter(id => state.countries[id] && !state.countries[id].defeated);
+    mTarget = state.countries[enh[0]]?.name || null;
+    const losing = occupiedOwn || (c.warExhaustion || 0) > 55 || (c.crisis?.pressure || 0) > 55;
+    military = losing ? 'defend' : (goalIds.has('expand') || goalIds.has('exploit_weakness') || ['expansionist', 'opportunistic', 'militaristic', 'ambitious'].includes(pers)) ? 'attack' : 'defend';
+  } else if (occupiedOwn || (c.lastWarLostDay != null && state.dayCount - c.lastWarLostDay < 1500 && ((c.ai?.goals || []).some(g => g.id === 'survive') || (c.warExhaustion || 0) > 8))) military = 'recover';
+  else if (c.ai?.prep?.active) { military = 'prepare'; mTarget = c.ai.prep.target || threatNow?.name || null; }
+  else if (c.ai?.prep?.ready) { military = 'ready'; mTarget = c.ai.prep.target || threatNow?.name || null; }
+  else if ((c.ai?.threatScore || 0) >= 35 || (threatNow && (threatNow.score || 0) >= 35)) { military = 'deter'; mTarget = threatNow?.name || null; }
+  // Diplomatic intention.
+  const rivalIds = (state.diplomacy?.rivals || []).filter(k => k.split('|').includes(c.id)).map(k => k.split('|').find(x => x !== c.id)).filter(Boolean);
+  const allies = alliancePartners(state, c.id).filter(id => state.countries[id] && !state.countries[id].defeated);
+  let diplomacy = 'neutral', dTarget = null;
+  if (atWar) { diplomacy = 'alliances'; dTarget = state.countries[allies[0]]?.name || null; }
+  else if (pers === 'isolationist') diplomacy = 'isolation';
+  else if (['diplomatic', 'defensive', 'stability', 'traditionalist'].includes(pers) || goalIds.has('diplomatic_network')) diplomacy = 'alliances';
+  else if (['economic', 'naval', 'industrial', 'technological'].includes(pers) || goalIds.has('treasury')) diplomacy = 'trade';
+  else if (['expansionist', 'opportunistic', 'militaristic', 'ambitious'].includes(pers) || goalIds.has('exploit_weakness')) diplomacy = 'rivals';
+  if (diplomacy === 'alliances') dTarget = state.countries[allies[0]]?.name || (atWar ? mTarget : null);
+  else if (diplomacy === 'rivals') dTarget = state.countries[rivalIds[0]]?.name || threatNow?.name || null;
+  else if (diplomacy === 'trade') {
+    const partner = (state.trade?.agreements || []).find(ag => ag.a === c.id || ag.b === c.id);
+    const other = partner ? (partner.a === c.id ? partner.b : partner.a) : null;
+    dTarget = state.countries[other]?.name || null;
+  }
+  // Social condition.
+  let society = 'stable';
+  if ((c.crisis?.pressure || 0) >= 40 || (c.stability || 50) < 40 || (c.unrest || 0) > 45) society = 'unrest';
+  else if (socialWeak || unemployment > 0.10 || living < 42 || (c.stability || 50) < 48) society = 'strained';
+  else if (c.reconstruction?.active && (c.reconstruction.provinces || 0) > 0 && !atWar) society = 'rebuilding';
+  return {
+    economy: { id: economy, reasons },
+    military: { id: military, target: mTarget },
+    diplomacy: { id: diplomacy, target: dTarget },
+    society: { id: society, unemployment: Math.round(unemployment * 1000) / 10, livingStandard: Math.round(living * 10) / 10, reasons: socialWeak ? reasons.filter(r => r === 'high_unemployment' || r === 'low_living_standards') : [] },
+  };
+}
 
 export function aiThink(state, c) {
   if (!c || c.defeated) return;
@@ -364,7 +441,8 @@ function aiBudget(state, c, p) {
   const atWar = wars.length > 0;
   const goalIds = aiGoalIds(c);
   const phase = c.cycle?.phase || 'Stable';
-  const weak = phase === 'Recession' || phase === 'Depression' || goalIds.has('economic_recovery') || c.treasury < 50 || !!(c.economy.lastMonth && c.economy.lastMonth.balance < -8 && c.treasury < 240);
+  const socWeak = societyStrained(c.societySummary);
+  const weak = phase === 'Recession' || phase === 'Depression' || goalIds.has('economic_recovery') || socWeak || c.treasury < 50 || !!(c.economy.lastMonth && c.economy.lastMonth.balance < -8 && c.treasury < 240);
   let army = atWar ? (c.treasury < 20 ? 1 : 2) : (weak ? 0 : (p.military >= 1.2 ? 2 : (p.military <= 0.85 ? 0 : 1)));
   if (!atWar && c.personality === 'militaristic' && !weak) army = 2;
   let works = weak ? (c.treasury < 0 ? 0 : 1) : ((['economic', 'industrial', 'technological', 'balanced', 'stability', 'diplomatic'].includes(c.personality) || goalIds.has('industrialize') || goalIds.has('develop_homeland')) ? 2 : 1);
@@ -424,7 +502,8 @@ function aiFinance(state, c, p) {
   if (state.dayCount - (c.ai.lastTaxDay || -999) > 240 && c.influence > 20) {
     const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
     const richPeace = !atWar && c.treasury > 2500 && c.cycle?.phase !== 'Depression';
-    const desired = atWar && c.treasury < 120 ? 'high_tax' : (richPeace || c.stability < 50 ? 'low_tax' : 'standard_tax');
+    const socialWeakTax = societyStrained(c.societySummary);
+    const desired = atWar && c.treasury < 120 ? 'high_tax' : (richPeace || c.stability < 50 || (!atWar && socialWeakTax) ? 'low_tax' : 'standard_tax');
     if (c.laws.taxation !== desired && c.stability > 32) {
       const res = changeLaw(state, c, 'taxation', desired, true);
       if (res.ok) { c.ai.lastTaxDay = state.dayCount; aiLawCooldown(c, state); }
@@ -519,6 +598,7 @@ function aiConstruction(state, c, p) {
   const border = borderProvinces(state, c.id);
   const goalIds = aiGoalIds(c);
   const armyNeed = state.armies.filter(a => a.country === c.id).reduce((n, a) => n + a.strength, 0) < 2;
+  const socialWeakBuild = societyStrained(c.societySummary);
   const threat = diff.foresight >= 0.8 ? aiThreatAssessment(state, c.id) : null;
   const threatened = new Set((threat?.threats || []).filter(x => x.score >= 35).map(x => x.id));
   const choices = [];
@@ -561,6 +641,7 @@ function aiConstruction(state, c, p) {
       if (goalIds.has('develop_homeland') && ['road', 'farm', 'market', 'granary', 'bridge'].includes(def.id)) score += 5;
       if (goalIds.has('war_economy') && ['workshop', 'mine', 'road', 'granary', 'fort', 'bridge'].includes(def.id)) score += 8;
       if (goalIds.has('stability') && ['church', 'granary', 'town_hall', 'farm'].includes(def.id)) score += 7;
+      if (socialWeakBuild && ['workshop', 'farm', 'market', 'road', 'granary', 'hospital'].includes(def.id)) score += 7;
       if (def.id === 'exchange') score += (pr.buildings?.market || 0) >= 2 ? 12 + (p.build.market || 1) * 4 + (['economic', 'naval', 'diplomatic'].includes(c.personality) ? 8 : 0) : -10;
       if (def.id === 'exchange' && (goalIds.has('treasury') || goalIds.has('industrialize') || goalIds.has('naval_dominance')) && (pr.buildings?.market || 0) >= 2) score += 8;
       if (def.id === 'lumber') score += (pr.terrain === 'forest' || pr.resource === 'timber') ? 14 : -12;

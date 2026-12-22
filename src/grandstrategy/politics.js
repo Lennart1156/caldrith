@@ -92,6 +92,12 @@ export function processPoliticsMonth(state) {
     const wars = state.wars.filter(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
     const atWar = wars.length > 0;
     const pop = provs.reduce((n, p) => n + p.population, 0);
+    // 2.3.0: living standards and unemployment are not only statistics. They shape stability, approval and unrest.
+    const socialPop = Math.max(1, pop);
+    const avgUnemployment = provs.reduce((n, p) => n + p.population * (p.unemployment ?? 0.06), 0) / socialPop;
+    const avgLiving = provs.reduce((n, p) => n + p.population * (p.livingStandard ?? 45), 0) / socialPop;
+    const unemploymentSting = Math.max(0, avgUnemployment - 0.08);
+    const livingSting = Math.max(0, 42 - avgLiving);
     const armies = state.armies.filter(a => a.country === c.id);
     const armyStrength = armies.reduce((n, a) => n + a.strength, 0);
     const occupiedCount = Object.values(state.provinces).filter(p => p.owner === c.id && p.controller !== c.id).length;
@@ -148,11 +154,12 @@ export function processPoliticsMonth(state) {
       - c.corruption * 0.18 - c.warExhaustion * 0.22 - c.unrest * 0.15 + (mods.stability || 0) * 0.5 + (c.foodShortage ? -8 : 3)
       - occupiedCount * 2 + (c.tolerance - 50) * 0.04 + (c.ruler ? (c.ruler.adm - 4) * 1.2 : 0)
       - (c.regency ? 3 : 0) - (c.successionCrisis ? 2.5 : 0) - overPenalty + (recovering ? 1.5 : 0)
-      - inflationPenalty - scalePenalty - tensionPenalty;
+      - inflationPenalty - scalePenalty - tensionPenalty - unemploymentSting * 45 - livingSting * 0.12;
     c.stability = clampNum(c.stability + (baseStab - c.stability) * 0.12, 0, 100);
     // Legitimacy and approval settle around a normal level: no ruler is beyond doubt forever.
     c.legitimacy = clampNum(c.legitimacy + (0.35 + (mods.legitimacy || 0) * 0.4 + (c.ruler ? (c.ruler.dip - 4) * 0.25 : 0) + (c.stability - 50) * 0.025 - Math.max(0, c.legitimacy - 58) * 0.14) * 0.5, 0, 100);
     c.approval = clampNum(c.approval + ((c.stability - 50) * 0.06 + (c.foodShortage ? -4 : 1.3) + (avgLoyalty - 50) * 0.12 + (c.taxRate < 0.5 ? 1.2 : 0)
+      - Math.min(5, unemploymentSting * 35) - livingSting * 0.1
       - Math.max(0, c.approval - 55) * 0.24 - Math.min(2, Math.max(0, (state.inflation?.index ?? 100) - 110) * 0.03)) * 0.5, 0, 100);
     c.unity = clampNum(c.unity + (((c.policies.culture === 'integration' ? 0.4 : 0) + (c.stability - 55) * 0.03 - c.unrest * 0.04) + (mods.unity || 0)) * 0.6, 0, 100);
     c.authority = clampNum(c.authority + ((c.laws.administration === 'central_chancery' ? 0.5 : 0) + (c.laws.regional_autonomy === 'unitary' ? 0.3 : 0) - (c.laws.regional_autonomy === 'autonomous_duchies' ? 0.2 : 0) + (c.legitimacy - 50) * 0.02) * 0.5, 0, 100);
@@ -167,6 +174,7 @@ export function processPoliticsMonth(state) {
     const estateSting = avgLoyalty < 52 ? (52 - avgLoyalty) * 0.6 : 0;
     const unrestTarget = clampNum(6 + inflSting + taxSting + cultSting + occupiedCount * 9 + Math.max(0, c.warExhaustion - 20) * 0.35
       + (c.foodShortage ? 22 : 0) + (c.stability < 45 ? 12 : 0) + cycleUnrest * 12 + estateSting + Math.min(8, (c.overextension || 0) * 0.25)
+      + unemploymentSting * 60 + livingSting * 0.25
       + (c.successionCrisis ? 8 : 0) - (c.regency ? 0 : 0), 0, 100);
     c.unrest = clampNum(c.unrest + (unrestTarget - c.unrest) * 0.06, 0, 100);
     c.approval = clampNum(c.approval + ((cyclePhase === 'Depression' ? -1.2 : cyclePhase === 'Recession' ? -0.5 : cyclePhase === 'Boom' ? 0.4 : 0)) * 0.5, 0, 100);
@@ -645,6 +653,8 @@ export function changePolicy(state, c, category, optionId) {
 
 // ------------------------------------------------------------------ decisions
 export function decisionAvailable(state, c, def) {
+  if (!def) return { ok: false, reason: 'Unknown decision.' };
+  if (def.country && def.country !== c.id) return { ok: false, reason: 'This is a national decision of another realm.' };
   if ((c.decisions[def.id] || -1) > state.dayCount) return { ok: false, reason: 'On cooldown.' };
   if (!canPayCost(c, def.cost || {})) return { ok: false, reason: 'Cannot pay the cost.' };
   const req = def.req || {};

@@ -99,6 +99,7 @@ export const GS_AI_DECISIONS = {
   ultimatum_sent: { label: 'Ultimatum accepted', text: 'Sent an ultimatum to {target}; the demand was accepted.' },
   ultimatum_defied: { label: 'Ultimatum defied', text: 'Sent an ultimatum to {target}; the demand was defied.' },
   congress_hosted: { label: 'Peace congress hosted', text: 'Hosted a peace congress with {participants} participating realm(s); {settled} war(s) were settled.' },
+  society_warning: { label: 'Social distress', text: 'Put the economy first: unemployment is {unemployment}% and living standards are {living}/100.' },
 };
 
 // Reason phrases used inside AI explanations.

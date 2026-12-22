@@ -139,6 +139,7 @@ export function initializeState(state, worldOverride = null) {
     if (!Number.isFinite(c.reconstructionSpend)) c.reconstructionSpend = 0;
     if (!c.warToll) c.warToll = { active: false, years: 0 };
     if (!c.ai.decisions) c.ai.decisions = [];
+    if (c.societySummary === undefined) c.societySummary = null;
     if (c.ai.grandStrategy === undefined) c.ai.grandStrategy = null;
     if (c.ai.grandStrategySince === undefined) c.ai.grandStrategySince = -999;
     if (c.ai.invasionPlan === undefined) c.ai.invasionPlan = null;

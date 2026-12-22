@@ -19,12 +19,12 @@ import {
 import { marketPrice, localMarketPrice, buildingCostFor, canPayCost, getBudget, BUDGET_AREAS, BUDGET_LEVEL_NAMES, projectCost, projectDays, projectLevel, tradeRouteProfit, creditRatingOf, crownInvestmentCost } from './economy.js';
 import { GS_AUTONOMY_STAGES, GS_INDEPENDENCE_ACTIONS, GS_INVESTMENT, GS_CREDIT } from './data_living.js';
 import { autonomyStageOf, highIndependenceProvinces } from './livingworld.js';
-import { getEventDef, getEventVars } from './politics.js';
+import { getEventDef, getEventVars, decisionAvailable } from './politics.js';
 import { objectiveProgress, objectivesSummary } from './objectives.js';
 import { templateCost, findGeneral, armySummary, provinceDefenseValue, generalAbilities, invasionTargetsFor, SIEGE_PHASE_LABELS, SIEGE_PHASES, OCCUPATION_POLICY_IDS } from './military.js';
 import { TREATY_NAMES, diplomaticStatus, evaluateTreaty, evaluatePeace, overlordOf, vassalsOf, validatePeaceTerms, warScoreMarginFor, areRivals, getRivals, getMemories, worldTension, getReputation, provinceSalePrice, getFavor, favorsOf, aiThreatAssessment, activeLoansFor, loanRate, maxLoanAmount, provinceSwapValue, aggressionScore, getSecretTreaties, sanctionsOn, sanctionsBy, hasSanctionBetween, SECRET_TREATY_TYPES, getDiplomaticHistory } from './diplomacy.js';
 import { countryDossier, countryCardInfo } from './dossier.js';
-import { aiExplain } from './ai.js';
+import { aiExplain, aiIntentions } from './ai.js';
 import { listLoadedMods } from './modding.js';
 import { GS_CIVIL_WAR_FACTIONS, GS_SPY_MISSIONS, GS_SPY_MISSION_BY_ID, GS_CITY_IDENTITIES } from './data_history.js';
 import { CRISIS_STAGE_LABELS, CIVIL_WAR_ACTION_COSTS, crisisPressure, factionSupport } from './crisis.js';
@@ -113,6 +113,11 @@ const GOAL_LABELS = {
   naval_dominance: 'Naval dominance', research_lead: 'Research lead', self_sufficiency: 'Self-sufficiency', exploit_weakness: 'Exploit weakness',
   stability: 'Stability', develop_homeland: 'Develop homeland', war_economy: 'War economy',
 };
+const ECONOMY_INTENTS = { balanced: 'Balanced budget', war_footing: 'War footing', recovery: 'Economic recovery', development: 'Development', trade: 'Trade and growth' };
+const MILITARY_INTENTS = { peace: 'At peace', defend: 'Defend the realm', attack: 'Press the attack', recover: 'Recover from war', prepare: 'Prepare a campaign', ready: 'Ready to strike', deter: 'Deter threats' };
+const DIPLOMACY_INTENTS = { neutral: 'Cautious neutrality', alliances: 'Seek alliances', trade: 'Expand trade', rivals: 'Contest rivals', isolation: 'Stay aloof' };
+const SOCIETY_INTENTS = { stable: 'Stable and content', strained: 'Strained', unrest: 'Unrest and crisis', rebuilding: 'Rebuilding after war' };
+const INTENT_REASON_LABELS = { war: 'At war', recession: 'Recession', depression: 'Depression', high_unemployment: 'High unemployment', low_living_standards: 'Low living standards', shortages: 'Shortages', low_treasury: 'Low treasury', debt: 'High debt', growth: 'Economic boom' };
 const THREAT_LEVELS = { low: 'Low', guarded: 'Guarded', elevated: 'Elevated', high: 'High' };
 const THREAT_FACTORS = {
   shared_border: 'Shared border', sea_route: 'Sea route', at_war: 'At war', rival: 'Rival', hostile: 'Hostile relations', friendly: 'Friendly relations',
@@ -930,6 +935,10 @@ function renderPopulation(ctx) {
       <div><span class="muted">${t('Refugees')}</span><b>${fmt(demo.refugees || 0)}</b></div>
       <div><span class="muted">${t('Average independence movement')}</span><b>${fmt(demo.independenceAvg || 0, 1)}</b></div>
     </div><div class="small muted">${t('Births and deaths follow food, living standards, urban life, taxes, war and famine. People move toward work, peace and markets; refugees flee devastated or occupied provinces.')}</div></div>` : ''}
+    ${(s.demographics?.history || []).length ? `<div class="gs-sec-title">${t('World demography by year')}</div>
+    <div class="gs-table-scroll"><table class="gs-tbl"><thead><tr><th>${t('Year')}</th><th>${t('Population')}</th><th>${t('Births')}</th><th>${t('Deaths')}</th><th>${t('Natural growth')}</th><th>${t('Migration')}</th><th>${t('Urbanisation')}</th></tr></thead><tbody>
+      ${(s.demographics?.history || []).slice(-12).reverse().map(h => `<tr><td>${h.year}</td><td>${fmt(h.population)}</td><td>${fmt(h.births || 0)}</td><td>${fmt(h.deaths || 0)}</td><td class="${(h.natural || 0) >= 0 ? 'good' : 'bad'}">${(h.natural || 0) > 0 ? '+' : ''}${fmt(h.natural || 0)}</td><td>${(h.migrants || 0) > 0 ? '+' : ''}${fmt(h.migrants || 0)}</td><td>${fmt(h.urbanisation || 0, 1)}%</td></tr>`).join('')}
+    </tbody></table></div><div class="small muted">${t('Yearly records of the whole world, kept as the campaign runs. They show how births, deaths, migration and urbanisation changed the population.')}</div>` : ''}
     <div class="gs-sec-title">${t('Provinces by population')}</div>
     <div class="gs-table-scroll"><table class="gs-tbl"><thead><tr><th>${t('Province')}</th><th>${t('Population')}</th><th>${t('Urban')}</th><th>${t('Living standards')}</th><th>${t('Literacy')}</th><th>${t('Unemployment')}</th><th>${t('Stability')}</th><th>${t('Migration')}</th><th>${t('Independence movement')}</th></tr></thead><tbody>
       ${sorted.map(p => `<tr><td><button class="link" data-gs-act="select-province" data-id="${p.id}">${esc(t(p.name))}</button></td><td>${fmt(p.population)}</td><td>${pct(p.urbanShare || 0)}</td><td>${fmt(p.livingStandard ?? 45, 1)}</td><td>${pct(p.literacy ?? 0.1)}</td><td>${pct(p.unemployment ?? 0.06)}</td><td>${fmt(p.stability)}%</td><td class="${(p.migrationNet || 0) >= 0 ? 'good' : 'bad'}">${(p.migrationNet || 0) > 0 ? '+' : ''}${fmt(p.migrationNet || 0)}</td><td class="${(p.independence || 0) >= 50 ? 'bad' : ''}">${fmt(p.independence || 0)}</td></tr>`).join('')}
@@ -1015,6 +1024,7 @@ function renderIntelligence(ctx) {
     <div class="gs-sec-title">${t('Foreign reports')}</div>
     ${others.map(o => {
       const acc = accFor(o); const plan = o.ai?.lastPlan || aiExplain(s, o); const goalText = (plan?.goals || []).slice(0, 3).map(g => t(GOAL_LABELS[g] || g)).join(' · ');
+      const intents = plan?.intentions || (() => { try { return aiIntentions(s, o); } catch (err) { return null; } })();
       const army = s.armies.filter(a => a.country === o.id).reduce((n, a) => n + a.strength, 0);
       const provs = countryProvinces(s, o.id).length; const est = (lo, hi) => acc >= 0.8 ? fmt(lo, 1) : `${fmt(lo * 0.78, 1)} – ${fmt(hi * 1.18, 1)}`;
       let rumor = t('Quiet and stable.');
@@ -1025,7 +1035,10 @@ function renderIntelligence(ctx) {
       return `<div class="gs-card"><div class="gs-row"><span>${flag(o, 24)} <b>${esc(t(o.name))}</b></span><span class="small muted">${t('Reliability')} ${pct(acc)}</span></div>
         <div class="small">${t('Army estimate')}: ${est(army, army + 1.5)} ${t('regiments')} · ${t('Provinces')}: ${provs} · ${t('Stability estimate')}: ${acc >= 0.8 ? fmt(o.stability) + '%' : t(rumor)}</div>
         <div class="small muted">${t('Diplomatic report')}: ${esc(t(diplomaticStatus(s, c.id, o.id)))} · ${t('Trade report')}: ${hasTreaty(s, 'trade_agreement', c.id, o.id) ? t('Trade agreement active') : t('No trade agreement')}</div>
-        <div class="small muted">${t('Strategy')}: ${esc(goalText || t('None'))}${plan?.grandStrategy?.name ? ` (${esc(t(plan.grandStrategy.name))})` : ''} · ${t('AI difficulty')}: ${esc(t(plan?.difficultyName || 'Standard'))}${plan?.budgetReason ? ` · ${t('Budget')}: ${esc(t({ war_footing: 'War footing', recovery: 'Recovery', development: 'Development', balanced: 'Balanced' }[plan.budgetReason] || plan.budgetReason))}` : ''}${plan?.construction ? ` · ${t('Building')}: ${esc(t(GS_BUILDING_BY_ID[plan.construction.buildingId]?.name || plan.construction.buildingId))}` : ''}</div>
+        <div class="small muted">${t('Strategy')}: ${plan?.grandStrategy?.name ? esc(t(plan.grandStrategy.name)) : t('None')} · ${t('AI difficulty')}: ${esc(t(plan?.difficultyName || 'Standard'))}${plan?.budgetReason ? ` · ${t('Budget')}: ${esc(t({ war_footing: 'War footing', recovery: 'Recovery', development: 'Development', balanced: 'Balanced' }[plan.budgetReason] || plan.budgetReason))}` : ''}${plan?.construction ? ` · ${t('Building')}: ${esc(t(GS_BUILDING_BY_ID[plan.construction.buildingId]?.name || plan.construction.buildingId))}` : ''}</div>
+        ${goalText ? `<div class="small muted">${t('Objectives')}: ${esc(goalText)}</div>` : ''}
+        ${intents ? `<div class="small muted">${t('Economic priority')}: ${esc(t(ECONOMY_INTENTS[intents.economy.id] || intents.economy.id))}${intents.economy.reasons.length ? ` (${intents.economy.reasons.map(r => esc(t(INTENT_REASON_LABELS[r] || r))).join(', ')})` : ''} · ${t('Military intention')}: ${esc(t(MILITARY_INTENTS[intents.military.id] || intents.military.id))}${intents.military.target ? ` ${esc(t(intents.military.target))}` : ''}</div>
+        <div class="small muted">${t('Diplomatic intention')}: ${esc(t(DIPLOMACY_INTENTS[intents.diplomacy.id] || intents.diplomacy.id))}${intents.diplomacy.target ? ` ${esc(t(intents.diplomacy.target))}` : ''} · ${t('Social conditions')}: ${esc(t(SOCIETY_INTENTS[intents.society.id] || intents.society.id))} · ${t('Unemployment')} ${fmt(intents.society.unemployment, 1)}% · ${t('Living standards')} ${fmt(intents.society.livingStandard, 0)}/100</div>` : ''}
         ${plan?.recentDecisions?.length ? `<div class="small"><b>${t('Recent decisions')}:</b> ${plan.recentDecisions.slice(0, 3).map(d => `<span title="${esc(t(d.date || ''))}">${esc(entryText(d))}</span>`).join(' · ')}</div>` : ''}
         ${plan?.credit ? `<div class="small muted">${t('Credit rating')}: ${esc(plan.credit.rating)} · ${t('Bonds')}: ${plan.credit.bonds} · ${t('Treasury')}: ${fmt(plan.credit.score ?? plan.treasury ?? 0)}/100</div>` : ''}
         ${plan?.warPrep ? `<div class="small muted">${t('War preparation')}: ${plan.warPrep.ready ? t('Ready') : t('Preparing')} · ${plan.warPrep.score}/100${plan.warPrep.target ? ` · ${esc(t(plan.warPrep.target))}` : ''}</div>` : ''}
@@ -1149,11 +1162,15 @@ function renderDecisions(ctx) {
     <div class="gs-note small">${t('Decisions are one-off political acts with costs, conditions and lasting consequences. Many can be repeated after a cooldown.')}</div>
     ${GS_DECISIONS.map(def => {
       const cd = c.decisions[def.id] || -1; const onCd = cd > s.dayCount;
-      return `<div class="gs-card"><div class="gs-row"><b>${esc(t(def.name))}</b><span class="small muted">${esc(t(def.category || ''))}</span></div>
+      const av = decisionAvailable(s, c, def);
+      const foreign = !!(def.country && def.country !== c.id);
+      const owner = !!(def.country && def.country === c.id);
+      const reason = onCd ? '' : (foreign ? t('Only {country}', { country: t(s.countries[def.country]?.name || def.country) }) : (av.ok ? '' : av.reason));
+      return `<div class="gs-card"><div class="gs-row"><b>${esc(t(def.name))}</b><span class="small muted">${esc(t(def.category || ''))}${owner ? ` · <span class="chip tiny gold">${t('National decision')}</span>` : ''}${foreign ? ` · <span class="chip tiny">${esc(t('Only {country}', { country: t(s.countries[def.country]?.name || def.country) }))}</span>` : ''}</span></div>
         <div class="small muted">${esc(t(def.desc))}</div>
         <div class="small">${t('Cost')}: ${esc(costText(def.cost))} · ${esc(effectText(def.effects))}</div>
-        <div class="small muted">${t('Requirements')}: ${def.req ? Object.entries(def.req).map(([k, v]) => `${esc(t({ admin: 'Administration', stability: 'Stability', prestige: 'Prestige', goldLt: 'Treasury below', stabilityLt: 'Stability below', atWar: 'At war' }[k] || k))} ${v}`).join(', ') : t('None')}</div>
-        <div class="gs-row" style="margin-top:4px"><span class="small muted">${onCd ? `${t('Cooldown')}: ${cd - s.dayCount} ${t('days')}` : ''}</span>${cmdBtn(t('Enact decision'), { type: 'enactDecision', decisionId: def.id }, onCd ? 'off' : 'primary')}</div>
+        <div class="small muted">${t('Requirements')}: ${def.req && Object.keys(def.req).length ? Object.entries(def.req).map(([k, v]) => `${esc(t({ admin: 'Administration', stability: 'Stability', prestige: 'Prestige', goldLt: 'Treasury below', stabilityLt: 'Stability below', atWar: 'At war' }[k] || k))} ${v}`).join(', ') : t('None')}</div>
+        <div class="gs-row" style="margin-top:4px"><span class="small muted">${onCd ? `${t('Cooldown')}: ${cd - s.dayCount} ${t('days')}` : (reason ? esc(reason) : '')}</span>${cmdBtn(t('Enact decision'), { type: 'enactDecision', decisionId: def.id }, av.ok ? 'primary' : 'off', av.ok ? '' : (reason || av.reason))}</div>
       </div>`;
     }).join('')}
   </div>`;
@@ -1194,7 +1211,7 @@ export const UI_KEYS = {
   statusLabels: { war: 'At war', federation: 'Federation', alliance: 'Alliance', defensive_pact: 'Defensive pact', vassal: 'Vassal', overlord: 'Overlord', access: 'Military access', marriage: 'Royal marriage', guarantee: 'Guarantee', trade: 'Trade agreement', truce: 'Non-aggression pact', rival: 'Rival', peace: 'Peace', self: 'Self' },
   effectLabels: EFFECT_LABELS, costLabels: COST_LABELS,
   extra: ['Economy', 'Politics', 'Military', 'Diplomacy', 'Culture', 'Administration', 'Observer Mode', 'Standard', 'At peace', 'None', 'Autosave', 'Quick save', 'Slot {n}', 'Empty slot', 'Unreadable save', 'Active modifiers', 'National ideas and modifiers', 'Ranks', 'Population', 'Economic output', 'Army strength', 'Trade volume', 'Development', 'Diplomatic influence', 'Technologies', 'Prestige', 'Stability', 'Controlled provinces', 'Largest population', 'Strongest economy', 'Largest armies', 'Highest trade volume', 'Most developed provinces', 'Greatest diplomatic influence', 'Technological leadership', 'Highest prestige', 'Highest stability', 'Most controlled provinces',
-    ...Object.values(GOAL_LABELS), ...Object.values(THREAT_LEVELS), ...Object.values(THREAT_FACTORS), 'founding', 'ownership', 'occupation', 'liberation', 'building', 'development', 'peace', 'collapse'],
+    ...Object.values(GOAL_LABELS), ...Object.values(THREAT_LEVELS), ...Object.values(THREAT_FACTORS), ...Object.values(ECONOMY_INTENTS), ...Object.values(MILITARY_INTENTS), ...Object.values(DIPLOMACY_INTENTS), ...Object.values(SOCIETY_INTENTS), ...Object.values(INTENT_REASON_LABELS), 'Objectives', 'Economic priority', 'Military intention', 'Diplomatic intention', 'Social conditions', 'National decision', 'Only {country}', 'World demography by year', 'Year', 'Yearly records of the whole world, kept as the campaign runs. They show how births, deaths, migration and urbanisation changed the population.', 'founding', 'ownership', 'occupation', 'liberation', 'building', 'development', 'peace', 'collapse'],
 };
 
 export function renderHelp(ctx, query = '') {

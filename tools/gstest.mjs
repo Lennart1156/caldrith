@@ -18,15 +18,15 @@ import { GS_CIV_STAGES, GS_CIV_STAGE_BY_ID, GS_PROFESSIONS, GS_PROFESSION_IDS, G
 import { initializeEmpires, professionCounts, professionOutput, provinceIndustrialization, realmEmpireSummary, reformAvailable, enactReform, addressMovement, setEmpireTariff, setEmbargo, foundOrganization, joinOrganization, leaveOrganization, processEmpiresMonth, processCultureReligionMonth, updateCivilizationStage, updateFactionsAndCouncil, civStageIndex } from '../src/grandstrategy/empires.js';
 import { renderTutorial } from '../src/grandstrategy/ui_empires.js';
 import { GS_SCENARIOS, GS_SCENARIO_BY_ID, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID, GS_MAP_MODES, GS_BUILDINGS, GS_HELP_TOPICS, GS_TEMPLATES, GS_VICTORIES, GS_ACHIEVEMENTS, GS_ACHIEVEMENT_BY_ID, GS_COUNTRY_DIFFICULTY, GS_TERRAINS, GS_PROJECTS, GS_PROJECT_BY_ID, GS_PROVINCE_ROLES, GS_LANDMARKS, GS_CULTURES, GS_RELIGIONS, GS_RESOURCE_IDS } from '../src/grandstrategy/data_world.js';
-import { GS_TECH_BY_ID, GS_GOVERNMENTS, GS_FOCUS_BY_ID, GS_EVENT_BY_ID, GS_ESTATE_KEYS, GS_TECHS, GS_FOCUSES, GS_EVENTS, GS_DOCTRINES, GS_DOCTRINE_KEYS, GS_ESTATES, GS_DECISIONS, GS_DECISION_BY_ID, GS_AI_DIFFICULTIES, GS_AI_DIFFICULTY_IDS, GS_CHAIN_EVENTS, GS_CHAIN_EVENT_BY_ID } from '../src/grandstrategy/data_politics.js';
+import { GS_TECH_BY_ID, GS_GOVERNMENTS, GS_FOCUS_BY_ID, GS_EVENT_BY_ID, GS_ESTATE_KEYS, GS_TECHS, GS_FOCUSES, GS_EVENTS, GS_DOCTRINES, GS_DOCTRINE_KEYS, GS_ESTATES, GS_DECISIONS, GS_DECISION_BY_ID, GS_TRAITS, GS_AI_DIFFICULTIES, GS_AI_DIFFICULTY_IDS, GS_CHAIN_EVENTS, GS_CHAIN_EVENT_BY_ID } from '../src/grandstrategy/data_politics.js';
 import { processMonth, processConstruction, buildingCostFor, marketPrice, getBudget, setBudgetPriority, updateEconomicCycle, cycleIncomeMultiplier, CYCLE_MULT, BUDGET_AREAS, developProvince, projectCost, projectDays, projectLevel, startNationalProject, processProjects, syncProvinceLandmarks, localMarketPrice, regionalPrice, routeRisk, tradeRouteProfit, creditRatingOf, creditScore, issueBond, repayBond, crownInvestmentCost, investProvince, realmDebtSummary, updateRegionalPrices } from '../src/grandstrategy/economy.js';
 import { GS_DEMOGRAPHY, GS_MIGRATION, GS_INDEPENDENCE, GS_AUTONOMY_STAGES, GS_INDEPENDENCE_ACTIONS, GS_RECONSTRUCTION, GS_CREDIT, GS_INVESTMENT, GS_TRADE, GS_AI_PLANNING, GS_AI_DECISIONS, GS_AI_REASONS } from '../src/grandstrategy/data_living.js';
-import { autonomyStageIndex, autonomyStageOf, migrationAppeal, movePeople, processDemographyMonth, processMigrationMonth, independenceTarget, processIndependenceMonth, independencePressure, highIndependenceProvinces, grantHomeRule, suppressMovement, processWarReconstructionMonth, processLivingWorldMonth, realmDemographySummary } from '../src/grandstrategy/livingworld.js';
+import { autonomyStageIndex, autonomyStageOf, migrationAppeal, movePeople, processDemographyMonth, processMigrationMonth, independenceTarget, processIndependenceMonth, independencePressure, highIndependenceProvinces, grantHomeRule, suppressMovement, processWarReconstructionMonth, processLivingWorldMonth, realmDemographySummary, realmSocietySummary } from '../src/grandstrategy/livingworld.js';
 import { addDiplomaticHistory, getDiplomaticHistory, signTreaty, demandVassalTribute, grantVassalPrivileges, negotiateIndependence, isVassalOf } from '../src/grandstrategy/diplomacy.js';
 import { entrenchArmy, reinforceArmy } from '../src/grandstrategy/military.js';
 import { aiNote, aiRecentDecisions } from '../src/grandstrategy/ai_log.js';
 import { initializeObjectives, processObjectives, objectiveProgress, objectivesSummary, economyStrengthOf } from '../src/grandstrategy/objectives.js';
-import { AI_PERSONALITIES, AI_PROFILES, AI_RISK_TOLERANCE, aiThink, aiExplain, aiDifficulty } from '../src/grandstrategy/ai.js';
+import { AI_PERSONALITIES, AI_PROFILES, AI_RISK_TOLERANCE, aiThink, aiExplain, aiDifficulty, aiIntentions } from '../src/grandstrategy/ai.js';
 import { processResearchFocus, processPoliticsMonth, processRulerLifecycle, succeedRuler, applyEffects, eventCanTrigger, resolveEventChoice, decisionAvailable, reformGovernment, getEventDef, getEventVars, chainContext, chainTriggerMet, checkCountryEvents } from '../src/grandstrategy/politics.js';
 import { recomputeWarScore, updateWarScores, declareWar, validatePeaceTerms, evaluateTreaty, areRivals, getRivals, getMemories, worldTension, declareIndependence, setRival, addMemory, memoryPenalty, processDiplomacyMonth, TREATY_TYPES, aiDiplomacy, getReputation, changeReputation, addFavor, getFavor, favorBonus, provinceSalePrice, canSellProvince, evaluateProvincePurchase, applyProvinceSale, offerProvincePurchase, applyDiplomaticPressure, evaluatePressure, cancelTreaty, aiThreatAssessment, provinceSwapValue, evaluateProvinceSwap, proposeProvinceSwap, sendAid, loanRate, maxLoanAmount, activeLoansFor, evaluateLoan, proposeLoan, repayLoan, processLoans, hostConference, canMediate, mediatePeace, aggressionScore, formCoalition, leaveCoalition } from '../src/grandstrategy/diplomacy.js';
 import { processArmyUpkeepAndSupply, findArmyPath, canNavalInvade, findGeneral, orderArmyMove, stopArmy, setDoctrine, gainGeneralExperience, createFrontline, assignArmyToFrontline, deleteFrontline } from '../src/grandstrategy/military.js';
@@ -873,7 +873,7 @@ section('Save, load, shared state and 3D modules');
   s.settings.historyYear = 1066; s.settings.mapMode = 'terrain';
   const saveRes = saveToSlot(storage, 1, s);
   check('save slot writes a preview with schema and metadata', saveRes.ok && saveRes.meta.schema === GS_SCHEMA && saveRes.meta.gameVersion === GS_GAME_VERSION && saveRes.meta.country === 'Iberia' && saveRes.meta.date === formatDate(s.date));
-  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 6 && GS_GAME_VERSION === '2.2.0' && saveRes.meta.worldDetail === 'expanded');
+  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 6 && GS_GAME_VERSION === '2.3.0' && saveRes.meta.worldDetail === 'expanded');
   check('Classic RTS save keys are untouched by GS saves', !storage.getItem('ec_save_0') && Object.keys(Object.fromEntries(storage.m)).every(k => k.startsWith('gs_save_')));
   const listed = listSaves(storage);
   check('save list contains slot 1 and other slots empty', listed.length === 8 && listed.find(x => x.slot === 1)?.empty === false && listed.find(x => x.slot === 2)?.empty === true);
@@ -963,7 +963,7 @@ section('Country identities, difficulty, dossiers and province history');
   const ids = GS_COUNTRIES.map(c => c.id);
   const st0 = createState({ scenarioId: 'fractured_kingdoms', seed: 1066, playerId: 'iberia' });
   const sums = ids.map(id => countryProvinces(st0, id).reduce((n, p) => n + p.population, 0));
-  check('eight countries have unique identity traits and full profiles', GS_COUNTRIES.length === 8 && new Set(GS_COUNTRIES.map(c => c.traits[0])).size === 8 && GS_COUNTRIES.every(c => c.traits.length === 3 && c.region && c.advantage && c.drawback && c.interest && c.start && c.start.objectives && c.start.objectives.length === 3));
+  check('eight countries have unique identity traits and full profiles', GS_COUNTRIES.length === 8 && new Set(GS_COUNTRIES.map(c => c.traits[0])).size === 8 && GS_COUNTRIES.every(c => c.traits.length === 4 && c.region && c.advantage && c.drawback && c.interest && c.start && c.start.objectives && c.start.objectives.length === 3));
   check('starting conditions differ across countries', new Set(ids.map(id => st0.countries[id].treasury)).size >= 6 && new Set(sums).size >= 6 && new Set(GS_COUNTRIES.map(c => c.government)).size >= 5 && new Set(GS_COUNTRIES.map(c => c.personality)).size === 8);
   check('every country has a difficulty rating and name', GS_COUNTRIES.every(c => GS_COUNTRY_DIFFICULTY[c.difficulty] && GS_COUNTRY_DIFFICULTY[c.difficulty].name && GS_COUNTRY_DIFFICULTY[c.difficulty].desc));
   check('AI difficulty profiles change competence settings only', GS_AI_DIFFICULTY_IDS.length === 4 && GS_AI_DIFFICULTIES.easy.thinkEvery > GS_AI_DIFFICULTIES.standard.thinkEvery && GS_AI_DIFFICULTIES.standard.thinkEvery > GS_AI_DIFFICULTIES.hard.thinkEvery && GS_AI_DIFFICULTIES.hard.thinkEvery > GS_AI_DIFFICULTIES.expert.thinkEvery && GS_AI_DIFFICULTIES.easy.sloppiness > GS_AI_DIFFICULTIES.expert.sloppiness && GS_AI_DIFFICULTIES.easy.warCaution > GS_AI_DIFFICULTIES.expert.warCaution && GS_AI_DIFFICULTIES.easy.reserveBuffer < GS_AI_DIFFICULTIES.expert.reserveBuffer);
@@ -988,7 +988,7 @@ section('Country identities, difficulty, dossiers and province history');
   const prevPop = countryProvinces(prev, 'iberia').reduce((n, p) => n + p.population, 0);
   const allDossiers = ids.map(id => countryDossier('fractured_kingdoms', id, 1066, 'standard'));
   check('country dossier reports real preview population, treasury and army', dos && dos.population === prevPop && dos.resources.treasury === Math.round(prev.countries.iberia.treasury) && dos.military.regiments > 0 && dos.economy.strength > 0 && dos.capitalName === 'Toledo' && dos.neighbours.length >= 1 && dos.geography.provinces >= 1 && dos.objectives.length === 3, JSON.stringify({ pop: dos?.population, prevPop, treas: dos?.resources.treasury }));
-  check('all eight realms produce a complete dossier with traits, geography and neighbours', allDossiers.every(d => d && d.traits.length === 3 && d.advantage && d.drawback && d.interest && d.neighbours.length >= 1 && d.geography.avgDevelopment > 0 && d.conditions.stability >= 0 && d.conditions.legitimacy >= 0 && !!d.difficulty.name));
+  check('all eight realms produce a complete dossier with traits, geography and neighbours', allDossiers.every(d => d && d.traits.length === 4 && d.advantage && d.drawback && d.interest && d.neighbours.length >= 1 && d.geography.avgDevelopment > 0 && d.conditions.stability >= 0 && d.conditions.legitimacy >= 0 && !!d.difficulty.name));
   check('dossier cache returns the same object for the same inputs', countryDossier('fractured_kingdoms', 'iberia', 1066, 'standard') === dos && countryDossier('fractured_kingdoms', 'iberia', 1066, 'expert') !== dos);
   // start screen
   const startHtml = renderStartScreen(null, { startScenario: 'fractured_kingdoms', startCountry: 'iberia', startSeed: 1066, startDifficulty: 'expert' });
@@ -1938,6 +1938,151 @@ section('2.0.0 The Age of Empires: world, civilizations, society, industry, trad
     setLang('en');
     check('2.0.0 data names, panels, tutorial and dynamic history are translated in German and Polish', deOk && plOk && !deHistory.includes('history.') && !plHistory.includes('history.') && deHistory.includes('Handelsliga') && plHistory.includes('Reforma'), `${deHistory} / ${plHistory}`);
   }
+}
+
+// =================================================================== 15. 2.3.0 LIVING REALM
+section('2.3.0 living realm: identities, society, diplomacy, AI transparency and UI');
+{
+  // --- national identity: four traditions per realm, two unique, all applied
+  const traitUse = {};
+  for (const def of GS_COUNTRIES) for (const id of def.traits) traitUse[id] = (traitUse[id] || 0) + 1;
+  check('2.3.0 identity: every realm has four traditions with at least two unique ones', GS_COUNTRIES.length === 8 && GS_COUNTRIES.every(def => def.traits.length === 4 && def.traits.filter(id => traitUse[id] === 1).length >= 2 && def.traits.every(id => GS_TRAITS[id])));
+  check('2.3.0 identity: 26 traditions all have names, descriptions and at least two modifiers', Object.keys(GS_TRAITS).length === 26 && Object.values(GS_TRAITS).every(tr => tr.name && tr.desc && tr.mods && Object.keys(tr.mods).length >= 2));
+  const gI = newGame({ seed: 2301 }); const sI = gI.state;
+  let traitModsOk = true, traitDiff = '';
+  for (const def of GS_COUNTRIES) {
+    const withTrait = effectiveModifiers(sI, def.id);
+    const saved = sI.countries[def.id].traitDefs;
+    sI.countries[def.id].traitDefs = saved.filter((tr, i) => i !== 1);
+    const withoutTrait = effectiveModifiers(sI, def.id);
+    sI.countries[def.id].traitDefs = saved;
+    for (const [k, v] of Object.entries(GS_TRAITS[def.traits[1]].mods)) {
+      if (Math.abs((withTrait[k] || 0) - (withoutTrait[k] || 0) - v) > 1e-6) { traitModsOk = false; traitDiff += `${def.id}:${k} `; }
+    }
+    if (sI.countries[def.id].traitDefs.length !== 4) traitModsOk = false;
+  }
+  check('2.3.0 identity: the new traditions are loaded into the realm and change its real modifiers', traitModsOk, traitDiff);
+
+  // --- national decisions
+  const natDefs = GS_DECISIONS.filter(d => d.country);
+  check('2.3.0 decisions: every realm owns exactly one national decision with a category, cost and effects', natDefs.length === 8 && GS_COUNTRIES.every(def => natDefs.filter(d => d.country === def.id).length === 1) && natDefs.every(d => d.category === 'National decision' && GS_DECISION_BY_ID[d.id] && GS_DECISION_BY_ID[d.id].name === d.name && d.cost && d.cost.gold > 0 && d.effects && d.cooldownDays > 0 && (d.effects.mods || d.effects.estate || d.effects.stability != null || d.effects.population != null || d.effects.legitimacy != null)));
+  const gD = newGame({ seed: 2302 }); const sD = gD.state; const cD = sD.countries.iberia;
+  const foreignDef = GS_DECISIONS.find(d => d.country === 'francia');
+  cD.treasury = 500; cD.influence = 60; cD.prestige = 40;
+  const goldD = cD.treasury, infD = cD.influence, stabD = cD.stability;
+  const histBeforeD = sD.history.filter(h => h.key === 'history.decision').length;
+  const foreignAv = decisionAvailable(sD, cD, foreignDef);
+  const foreignCmd = gD.dispatchCommand('iberia', { type: 'enactDecision', decisionId: foreignDef.id });
+  check('2.3.0 decisions: a foreign national decision is rejected by the rules and by the command handler', foreignAv.ok === false && /another realm/.test(foreignAv.reason) && foreignCmd.ok === false && !cD.decisions[foreignDef.id] && cD.treasury === goldD && cD.influence === infD);
+  const ownDef = GS_DECISIONS.find(d => d.country === 'iberia');
+  const ownRes = gD.dispatchCommand('iberia', { type: 'enactDecision', decisionId: ownDef.id });
+  const histAfterD = sD.history.filter(h => h.key === 'history.decision').length;
+  check('2.3.0 decisions: a realm can enact its own national decision with real cost, effects, history and cooldown', ownRes.ok === true && cD.decisions[ownDef.id] > sD.dayCount && near(cD.treasury, goldD - ownDef.cost.gold, 0.02) && near(cD.influence, infD - ownDef.cost.influence, 0.02) && cD.stability > stabD && histAfterD === histBeforeD + 1);
+  const again = decisionAvailable(sD, cD, ownDef);
+  check('2.3.0 decisions: the national decision goes on cooldown after use', again.ok === false && /cooldown/i.test(again.reason));
+  // Every AI realm enacts only its own national decision when other decisions are unavailable.
+  const gN = newGame({ seed: 2303 }); const sN = gN.state;
+  for (const c of Object.values(sN.countries)) { c.decisions = {}; c.treasury = 5000; c.influence = 300; c.prestige = 100; c.adminEfficiency = 100; c.stability = 80; c.ai.decisions = []; c.ai.lastDecisionDay = -999; c.civilWar = null; }
+  for (const def of GS_DECISIONS) if (!def.country) for (const c of Object.values(sN.countries)) c.decisions[def.id] = sN.dayCount + 99999;
+  for (const def of GS_COUNTRIES) aiThink(sN, sN.countries[def.id]);
+  const enactedNat = [];
+  let foreignUsed = false;
+  for (const c of Object.values(sN.countries)) {
+    for (const id of Object.keys(c.decisions)) {
+      const def = GS_DECISION_BY_ID[id];
+      if (def && def.country) { enactedNat.push(c.id + ':' + id); if (def.country !== c.id) foreignUsed = true; }
+    }
+  }
+  check('2.3.0 decisions: all eight AI realms pick their own national decision and never a foreign one', !foreignUsed && enactedNat.length === 8 && GS_COUNTRIES.every(def => enactedNat.includes(def.id + ':' + GS_DECISIONS.find(d => d.country === def.id).id)), enactedNat.join(','));
+
+  // --- population and society
+  const gSoc = newGame({ seed: 2304 }); gSoc.simulateDays(40); const sSoc = gSoc.state; const cSoc = sSoc.countries.iberia;
+  check('2.3.0 society: monthly society summaries exist for every active realm with finite values', Object.values(sSoc.countries).filter(c => !c.defeated).every(c => c.societySummary && Number.isFinite(c.societySummary.livingStandard) && Number.isFinite(c.societySummary.unemployment) && Number.isFinite(c.societySummary.population) && typeof c.societySummary.strained === 'boolean'));
+  const freshSummary = realmSocietySummary(sSoc, cSoc);
+  check('2.3.0 society: the stored summary matches the live pop-weighted society helper', cSoc.societySummary && near(cSoc.societySummary.population, freshSummary.population, 1) && near(cSoc.societySummary.livingStandard, freshSummary.livingStandard, 0.06) && near(cSoc.societySummary.unemployment, freshSummary.unemployment, 0.0015) && cSoc.societySummary.strained === (freshSummary.livingStandard < 36 || freshSummary.unemployment > 0.13));
+  const provSoc = countryProvinces(sSoc, 'iberia')[0];
+  const sApp = deserializeState(serializeState(sSoc));
+  const appP = sApp.provinces[provSoc.id];
+  const appealBase = migrationAppeal(sApp, appP);
+  const sApp2 = deserializeState(serializeState(sSoc));
+  const appP2 = sApp2.provinces[provSoc.id]; appP2.infrastructure = (appP2.infrastructure || 1) + 3;
+  const appealInfra = migrationAppeal(sApp2, appP2);
+  check('2.3.0 society: better infrastructure makes a province more attractive to migrants', appealInfra > appealBase + 5, `${appealBase.toFixed(2)} -> ${appealInfra.toFixed(2)}`);
+  // unemployment and living standards now move stability, approval and unrest
+  const sGood = deserializeState(serializeState(sSoc)), sBad = deserializeState(serializeState(sSoc));
+  for (const p of countryProvinces(sGood, 'iberia')) { p.unemployment = 0.04; p.livingStandard = 50; }
+  for (const p of countryProvinces(sBad, 'iberia')) { p.unemployment = 0.25; p.livingStandard = 22; }
+  const cGood = sGood.countries.iberia, cBad = sBad.countries.iberia;
+  cGood.stability = 55; cBad.stability = 55; cGood.approval = 50; cBad.approval = 50; cGood.unrest = 20; cBad.unrest = 20;
+  processPoliticsMonth(sGood, cGood); processPoliticsMonth(sBad, cBad);
+  check('2.3.0 society: high unemployment and low living standards lower stability, lower approval and raise unrest', cGood.stability > cBad.stability + 0.5 && cGood.approval > cBad.approval + 1 && cGood.unrest < cBad.unrest - 0.3, `stab ${cGood.stability.toFixed(2)}/${cBad.stability.toFixed(2)} approval ${cGood.approval.toFixed(2)}/${cBad.approval.toFixed(2)} unrest ${cGood.unrest.toFixed(2)}/${cBad.unrest.toFixed(2)}`);
+  // old 2.2.0 saves without a society summary still load and gain one
+  const rawOld = JSON.parse(serializeState(sSoc));
+  delete rawOld.state.countries.iberia.societySummary; rawOld.state.gameVersion = '2.2.0';
+  const oldSocState = deserializeState(rawOld);
+  check('2.3.0 society: old 2.2.0 saves without a society summary load safely', oldSocState.schema === GS_SCHEMA && !!oldSocState.countries.iberia && (oldSocState.countries.iberia.societySummary == null || typeof oldSocState.countries.iberia.societySummary === 'object'));
+  simulateDays(oldSocState, 35);
+  check('2.3.0 society: the migrated 2.2.0 state computes its society summary after the next month', !!oldSocState.countries.iberia.societySummary && Number.isFinite(oldSocState.countries.iberia.societySummary.livingStandard));
+
+  // --- diplomacy: natural drift and three rivalries
+  const sDr = deserializeState(serializeState(sSoc));
+  sDr.diplomacy.treaties = [{ type: 'alliance', a: 'iberia', b: 'germania', since: 0 }];
+  sDr.diplomacy.rivals = [pairKey('francia', 'germania')];
+  sDr.diplomacy.relations[pairKey('iberia', 'francia')] = 20;
+  sDr.diplomacy.relations[pairKey('iberia', 'germania')] = 0;
+  sDr.diplomacy.relations[pairKey('francia', 'germania')] = -10;
+  processDiplomacyMonth(sDr);
+  const rNeutral = sDr.diplomacy.relations[pairKey('iberia', 'francia')];
+  const rAllied = sDr.diplomacy.relations[pairKey('iberia', 'germania')];
+  const rRival = sDr.diplomacy.relations[pairKey('francia', 'germania')];
+  check('2.3.0 diplomacy: relations drift toward a natural baseline (neutral fade, alliance warms, rivalry hardens)', rNeutral < 20 && rNeutral >= 19.83 && rAllied > 0 && rAllied <= 0.21 && rRival < -10 && rRival >= -10.23, `neutral ${rNeutral} allied ${rAllied} rival ${rRival}`);
+  const sCap = deserializeState(serializeState(sSoc));
+  sCap.diplomacy.treaties = []; sCap.diplomacy.rivals = []; sCap.wars = [];
+  for (const a of Object.keys(sCap.countries)) for (const b of Object.keys(sCap.countries)) if (a < b) sCap.diplomacy.relations[pairKey(a, b)] = -45;
+  processDiplomacyMonth(sCap);
+  const rivalCounts = Object.keys(sCap.countries).map(id => getRivals(sCap, id).length);
+  check('2.3.0 diplomacy: automatic rivalries can reach three per realm but never exceed the cap', rivalCounts.every(n => n <= 3) && rivalCounts.some(n => n === 3), rivalCounts.join(','));
+  const sRiv = deserializeState(serializeState(sSoc));
+  sRiv.diplomacy.rivals = [];
+  const rivRes = [setRival(sRiv, 'italia', 'iberia'), setRival(sRiv, 'italia', 'francia'), setRival(sRiv, 'italia', 'germania'), setRival(sRiv, 'italia', 'britannia')];
+  check('2.3.0 diplomacy: manual rivalry actions accept three rivals and reject the fourth', rivRes[0].ok && rivRes[1].ok && rivRes[2].ok && rivRes[3].ok === false && getRivals(sRiv, 'italia').length === 3);
+
+  // --- AI transparency and social reaction
+  const gT = newGame({ seed: 2305 }); gT.simulateDays(35); const sT = gT.state; const cT = sT.countries.francia;
+  const planT = aiExplain(sT, cT); const intT = planT.intentions;
+  const validEco = ['balanced', 'war_footing', 'recovery', 'development', 'trade'], validMil = ['peace', 'defend', 'attack', 'recover', 'prepare', 'ready', 'deter'], validDip = ['neutral', 'alliances', 'trade', 'rivals', 'isolation'], validSoc = ['stable', 'strained', 'unrest', 'rebuilding'];
+  const intOk = intT && intT.economy && validEco.includes(intT.economy.id) && Array.isArray(intT.economy.reasons) && intT.military && validMil.includes(intT.military.id) && (intT.military.target === null || typeof intT.military.target === 'string') && intT.diplomacy && validDip.includes(intT.diplomacy.id) && intT.society && validSoc.includes(intT.society.id) && Number.isFinite(intT.society.unemployment) && Number.isFinite(intT.society.livingStandard) && Array.isArray(intT.society.reasons);
+  check('2.3.0 AI: aiExplain and exported aiIntentions return valid structured economic, military, diplomatic and social intentions', intOk && JSON.stringify(aiIntentions(sT, cT)) === JSON.stringify(intT), JSON.stringify(intT));
+  aiThink(sT, cT);
+  check('2.3.0 AI: the stored AI plan includes the same intentions and recent decisions', sT.countries.francia.ai.lastPlan && sT.countries.francia.ai.lastPlan.intentions && sT.countries.francia.ai.lastPlan.intentions.economy && Array.isArray(sT.countries.francia.ai.lastPlan.recentDecisions));
+  const sW = deserializeState(serializeState(sT)); const cW = sW.countries.francia;
+  for (const p of countryProvinces(sW, 'francia')) { p.unemployment = 0.25; p.livingStandard = 25; }
+  cW.societySummary = realmSocietySummary(sW, cW);
+  cW.ai.decisions = []; cW.ai.lastSocietyWarnDay = undefined; cW.ai.lastDecisionDay = -999; cW.ai.lastPlan = null;
+  const intW = aiIntentions(sW, cW);
+  aiThink(sW, cW);
+  const warnEntry = (cW.ai.decisions || []).find(d => d.id === 'society_warning');
+  check('2.3.0 AI: social distress turns the economic priority to recovery and is explained with reasons', intW.economy.id === 'recovery' && intW.society.id === 'strained' && intW.economy.reasons.includes('high_unemployment') && intW.economy.reasons.includes('low_living_standards') && intW.society.unemployment === 25 && intW.society.livingStandard === 25, JSON.stringify(intW));
+  check('2.3.0 AI: social distress writes a society_warning decision with real unemployment and living values', !!warnEntry && warnEntry.vars.unemployment === 25 && warnEntry.vars.living === 25 && GS_AI_DECISIONS.society_warning && GS_AI_DECISIONS.society_warning.label === 'Social distress', JSON.stringify(warnEntry || null));
+  check('2.3.0 AI: the social warning has a cooldown so it is not logged every month', (() => { const t0 = cW.ai.lastSocietyWarnDay; if (t0 == null) return false; cW.ai.decisions = []; aiThink(sW, cW); return !(cW.ai.decisions || []).some(d => d.id === 'society_warning'); })());
+
+  // --- UI: intelligence outlook, national decision ownership, demography history and translations
+  const gP = newGame({ seed: 2306 }); gP.simulateDays(370); const sP = gP.state;
+  const ctx = { game: gP, state: sP, ui: { selProvince: sP.countries.iberia.capital, viewCountry: 'iberia', panel: 'overview', mapMode: 'political', statCat: 'population', chartCat: 'population', histType: 'all', histCountry: 'all', histYear: 'all', histFilter: '' }, lang: 'en', langs: ['en', 'de', 'pl'] };
+  const intelHtml = renderPanel(ctx, 'intelligence');
+  check('2.3.0 UI: Intelligence shows AI objectives, economic priority, military intention, diplomatic intention and social conditions', intelHtml.includes('Objectives') && intelHtml.includes('Economic priority') && intelHtml.includes('Military intention') && intelHtml.includes('Diplomatic intention') && intelHtml.includes('Social conditions') && /War footing|Economic recovery|Trade and growth|Balanced budget|Development/.test(intelHtml) && /Stable and content|Strained|Unrest and crisis|Rebuilding after war/.test(intelHtml));
+  const decHtml = renderPanel(ctx, 'decisions');
+  const offCount = (decHtml.match(/class="gs-btn off"/g) || []).length;
+  check('2.3.0 UI: Decisions marks own national decisions, names the foreign owner and disables foreign buttons', decHtml.includes('National decision') && decHtml.includes('Only Francia') && decHtml.includes('Ordinance of the Frontier') && !decHtml.includes('Only Iberia') && offCount >= 7, 'offButtons=' + offCount);
+  const popHtml = renderPanel(ctx, 'population');
+  check('2.3.0 UI: Population shows the yearly world demography table from real history records', sP.demographics.history.length >= 1 && popHtml.includes('World demography by year') && popHtml.includes('Yearly records of the whole world') && popHtml.includes('<td>' + sP.demographics.history[sP.demographics.history.length - 1].year + '</td>'));
+  const uiKeysNew = ['Balanced budget', 'War footing', 'Economic recovery', 'Trade and growth', 'Defend the realm', 'Press the attack', 'Seek alliances', 'Stable and content', 'Strained', 'Objectives', 'Economic priority', 'Military intention', 'Diplomatic intention', 'Social conditions', 'National decision', 'World demography by year', 'Year', 'Social distress', 'Only {country}'];
+  setLang('de'); const deNewOk = uiKeysNew.every(k => { const tr = t(k); return tr && tr !== k; });
+  const deOnly = t('Only {country}', { country: 'Frankreich' }); const deSoc = t('Put the economy first: unemployment is {unemployment}% and living standards are {living}/100.', { unemployment: 25, living: 25 });
+  setLang('pl'); const plNewOk = uiKeysNew.every(k => { const tr = t(k); return tr && tr !== k; });
+  const plOnly = t('Only {country}', { country: 'Francja' }); const plSoc = t('Put the economy first: unemployment is {unemployment}% and living standards are {living}/100.', { unemployment: 25, living: 25 });
+  setLang('en');
+  check('2.3.0 i18n: all new 2.3.0 interface, intent, decision and society texts are translated in German and Polish', deNewOk && plNewOk && deOnly.includes('Frankreich') && plOnly.includes('Francja') && deSoc.includes('25%') && deSoc.includes('100') && plSoc.includes('25%') && plSoc.includes('100'), `${deOnly} | ${plOnly}`);
 }
 
 // =================================================================== SUMMARY

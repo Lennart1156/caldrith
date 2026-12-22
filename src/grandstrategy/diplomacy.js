@@ -2201,12 +2201,22 @@ export function processDiplomacyMonth(state) {
   }
   const ids = Object.keys(state.countries).filter(id => !state.countries[id].defeated);
   for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
-    const a = ids[i], b = ids[j], key = pairKey(a, b), rel = dipl.relations[key] || 0;
+    const a = ids[i], b = ids[j], key = pairKey(a, b);
+    let rel = dipl.relations[key] || 0;
     const idx = dipl.rivals.indexOf(key);
-    const friendly = hasTreaty(state, 'alliance', a, b) || hasTreaty(state, 'federation', a, b) || hasTreaty(state, 'non_aggression', a, b) || hasTreaty(state, 'defensive_pact', a, b) || isVassalOf(state, a, b) || isVassalOf(state, b, a);
+    const allied = hasTreaty(state, 'alliance', a, b) || hasTreaty(state, 'federation', a, b);
+    const friendly = allied || hasTreaty(state, 'non_aggression', a, b) || hasTreaty(state, 'defensive_pact', a, b) || isVassalOf(state, a, b) || isVassalOf(state, b, a);
+    // 2.3.0: relations drift toward what the actual treaties and quarrels support. Friendships deepen,
+    // rivalries harden and old hostility fades when nothing keeps it alive.
+    const natural = allied ? 26 : hasTreaty(state, 'defensive_pact', a, b) ? 15 : hasTreaty(state, 'trade_agreement', a, b) ? 8 : hasTreaty(state, 'royal_marriage', a, b) ? 6 : 0;
+    let target = natural;
+    if (idx >= 0) target -= 38;
+    if (areAtWar(state, a, b)) target -= 70;
+    rel = clampNum(rel + clampNum((target - rel) * 0.008, -0.4, 0.4), -100, 100);
+    dipl.relations[key] = rel;
     if (idx >= 0 && (rel > 12 || friendly)) { dipl.rivals.splice(idx, 1); continue; }
     if (idx < 0 && rel <= -30 && !friendly && !areAtWar(state, a, b) && state.dayCount > 30) {
-      if (getRivals(state, a).length < 2 && getRivals(state, b).length < 2) {
+      if (getRivals(state, a).length < 3 && getRivals(state, b).length < 3) {
         dipl.rivals.push(key);
         addHistory(state, { type: 'diplomacy', countryId: a, text: `${getCountry(state, a)?.name} and ${getCountry(state, b)?.name} became rivals.`, importance: 2, key: 'history.rivalsBecame', vars: { a: getCountry(state, a)?.name, b: getCountry(state, b)?.name } });
       }

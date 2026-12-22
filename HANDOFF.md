@@ -1,6 +1,6 @@
 # Caldrith: The Ages of Civilization — developer handoff
 
-Caldrith: The Ages of Civilization is a browser strategy game written in plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step. Made by Lennart1156 and Freebuff 🤞. **Current version: 2.2.0** (The Command & Chronicle Update; Grand Strategy save schema 6, compatible with 2.0.0 saves).
+Caldrith: The Ages of Civilization is a browser strategy game written in plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step. Made by Lennart1156 and Freebuff 🤞. **Current version: 2.3.0** (The Living Realm Update; Grand Strategy save schema 6, compatible with older saves).
 
 - Repository: <https://github.com/Lennart1156/caldrith>
 - Project page: <https://lennart1156.github.io/caldrith/>
@@ -11,15 +11,15 @@ Caldrith: The Ages of Civilization is a browser strategy game written in plain J
 
 ```
 node tools/server.mjs 3000      # http://localhost:3000  (landing page; /game.html or /strategy.html)
-node tools/simtest.mjs          # Classic RTS headless checks — ALL CHECKS PASSED, exit 0 (283 PASS lines, includes 2.2.0 regressions)
-node tools/gstest.mjs           # Grand Strategy headless checks — 495 passed / 0 failed
+node tools/simtest.mjs          # Classic RTS headless checks — ALL CHECKS PASSED, exit 0 (290 PASS lines, includes 2.3.0 victory-threat regression)
+node tools/gstest.mjs           # Grand Strategy headless checks — 521 passed / 0 failed
 node tools/modtest.mjs          # modding layer checks — 299 passed / 0 failed
 node tools/savetest.mjs         # extreme save tests, Classic + GS — 82 passed / 0 failed / 2 skipped
 node tools/multiplayer-test.mjs # real Net/Game/relay multiplayer suite — 120 passed / 0 failed / 8 skipped
 node tools/stresstest.mjs       # AI/simulation stress — 120 passed / 0 failed
-node tools/balancetest.mjs      # Grand Strategy observer-AI balance matrix (192 provinces, 50y) -> docs/BALANCE_REPORT_2.2.0.md (13 jobs, 826 s in 2.2.0)
-node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # Classic RTS 57-match study (not re-run in 2.1.0 or 2.2.0)
-node tools/langcheck.mjs        # English dynamic defaults + German/Polish dictionaries: 4,232 keys each, 0 missing (--emit rebuilds tools/langkeys.json)
+node tools/balancetest.mjs      # Grand Strategy observer-AI balance matrix (192 provinces, 50y) -> docs/BALANCE_REPORT_2.3.0.md (13 jobs, 891 s in 2.3.0)
+node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # Classic RTS 57-match study (not re-run in 2.1.0, 2.2.0 or 2.3.0)
+node tools/langcheck.mjs        # English dynamic defaults + German/Polish dictionaries: 4,299 keys each, 0 missing (--emit rebuilds tools/langkeys.json)
 ```
 
 ## Repository layout
@@ -34,6 +34,17 @@ node tools/langcheck.mjs        # English dynamic defaults + German/Polish dicti
 - `tools/` — static server + WebSocket relay, simulation tests (`simtest.mjs`, `gstest.mjs`, `modtest.mjs`), balance study, language check, icon generators (`makeicons.mjs`, `makeuiicons.mjs`, `makeheraldry.mjs`).
 - `BALANCE_REPORT.md` — latest Classic RTS 57-match balance report.
 - `shots/` — local screenshots and test captures. **Not in git** (see `.gitignore`).
+
+## What changed in 2.3.0
+
+- **Grand Strategy — national identity:** eight new traditions (`pilgrim_roads`, `capetian_domain`, `wool_staple`, `free_imperial_cities`, `banking_families`, `theme_soldiers`, `fjord_shipwrights`, `river_portages`) in `data_politics.js`; every realm in `data_countries.js` now has four traits, at least two of them unique (26 traits total). Eight realm-specific decisions with `category: 'National decision'` and a `country` owner (total 21 decisions, 540-day cooldown). `decisionAvailable` rejects foreign national decisions (`This is a national decision of another realm.`); the Decisions panel shows a "National decision" chip, "Only {country}" and disabled foreign buttons.
+- **Grand Strategy — society and demography:** new exported `realmSocietySummary(state, c)` in `livingworld.js` (population-weighted livingStandard, unemployment, literacy, urbanisation, births, deaths, natural growth, migration, refugees, `strained` flag); `processLivingWorldMonth` stores it in `c.societySummary` each month. `processPoliticsMonth` averages society values weighted by population and applies stability/approval penalties and unrest when strained; `economy.js` lowers the living-standard target with unemployment; migration appeal adds an infrastructure term. The Population panel renders a yearly "World demography by year" table from `state.demographics.history`.
+- **Grand Strategy — diplomatic drift:** `processDiplomacyMonth` moves each relation slowly toward a natural target set by the strongest tie or conflict (alliance +26, defensive pact +15, trade +8, marriage +6, neutral 0, rivalry -38, war -70; step `clamp((target-rel)*0.008, ±0.4)`), and caps automatic rivalries at three.
+- **Grand Strategy — AI transparency and social reaction:** exported `aiIntentions(state, c)` returns objective, economic priority, military intention, diplomatic intention, social condition and the reasons behind them; `aiExplain` stores it in `lastPlan.intentions`, and the Intelligence panel shows Objectives, Economic priority, Military intention, Diplomatic intention, Social conditions and reasons. `aiUpdateGoals`, `aiBudget`, `aiFinance` and `aiConstruction` react to social weakness; `society_warning` is logged in `GS_AI_DECISIONS` (360-day cooldown). Goal ordering is deterministic: social weakness maps to `strained`, reconstruction to `rebuilding`.
+- **Classic RTS — AI victory-threat response:** `findVictoryThreat(g, pid, st, naval, base)` in `src/ai.js` detects an enemy with a Wonder timer of 30 s or more (150 s or less remaining) or a Relic victory timer of 30 s or more (120 s or less remaining), for land-reachable targets only. With a force of at least `max(3, ceil(attackThreshold*0.4))` and an order condition of `!threat || remaining <= 45`, the AI starts an emergency attack, also redirecting an attack already in progress and replacing its old target with the Wonder/Relic. It targets the Wonder directly, attack-moves to the relic and keeps the objective even if the first wave dies. Normal attacks and retreats clear the victory state; the old `p.age >= 1` gate was removed. `simtest.mjs` Test 17 covers both paths and the existing-attack redirect.
+- **Tests, i18n, version:** 67 new EN keys appended to `src/lang/de.js` and `src/lang/pl.js` (4,299 keys each, 0 missing; EN dynamic 304/304). `simtest.mjs` now 290 PASS lines (Test 17: 7 checks); `gstest.mjs` 521 passed / 0 failed (new section 15 covers traits, national decisions, validation, society consequences, drift, intentions, UI strings and translations). Version 2.3.0 in `package.json`, `GS_GAME_VERSION`, `index.html`, README, test assertions. Schema stays 6; `c.societySummary` is `null` in old saves until the next monthly tick.
+- **Docs and reports:** `docs/RELEASE_NOTES_2.3.0.md`, `docs/QA_REPORT_2.3.0.md`, `docs/BALANCE_REPORT_2.3.0.md` (observer-AI matrix re-run with the 2.3.0 tool); README, ARCHITECTURE, AI_DESIGN, GRAND_STRATEGY_DESIGN and DEVELOPMENT_CHECKLIST updated. Browser UI still not viewed (no browser in the VM); see the QA report.
+- **GitHub organisation:** 29 labels in the requested system (16 development categories, 5 issue types, 4 priorities, 4 statuses; 26 newly created, 3 existing labels updated), 11 open issues (#1–#11) with description, acceptance criteria, game mode, affected systems and labels, and a GitHub project "Caldrith Development Roadmap" (https://github.com/users/Lennart1156/projects/1) with Status options Backlog / Planned / In Progress / Testing / Completed, a Roadmap board view, #4 in Testing, #10 in Backlog and the other nine Planned.
 
 ## What changed in 2.2.0
 

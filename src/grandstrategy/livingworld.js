@@ -40,6 +40,7 @@ export function migrationAppeal(state, p) {
     - (p.devastation || 0) * 0.45
     + (p.buildings?.market || 0) * 2.5
     + (p.investment || 0) * 2
+    + Math.max(0, (p.infrastructure || 1) - 1) * 2.2
     - (p.culturalTension || 0) * 0.12
     - (p.resistance || 0) * 0.15;
   if (p.climate === 'Mediterranean') score += 2; else if (p.climate === 'Subarctic') score -= 3;
@@ -408,6 +409,36 @@ export function processWarReconstructionMonth(state, totals) {
   }
 }
 
+// 2.3.0: pop-weighted social conditions of a realm, stored monthly on the country for the interface, politics and AI.
+// 2.3.0: single rule for when a realm's society counts as strained (living < 36 or unemployment > 13%).
+export function societyStrained(soc) {
+  return !!soc && ((soc.unemployment ?? 0) > 0.13 || (soc.livingStandard ?? 50) < 36);
+}
+
+export function realmSocietySummary(state, c) {
+  const controlled = countryProvinces(state, c.id).filter(p => p.controller === c.id);
+  const list = controlled.length ? controlled : countryProvinces(state, c.id);
+  const pop = Math.max(1, list.reduce((n, p) => n + (p.population || 0), 0));
+  const weighted = (key, def) => list.reduce((n, p) => n + (p.population || 0) * (p[key] ?? def), 0) / pop;
+  const livingStandard = weighted('livingStandard', 45);
+  const unemployment = weighted('unemployment', 0.06);
+  const literacy = weighted('literacy', 0.12);
+  const urbanisation = weighted('urbanShare', 0.15);
+  return {
+    population: Math.round(pop),
+    livingStandard: Math.round(livingStandard * 10) / 10,
+    unemployment: Math.round(unemployment * 1000) / 1000,
+    literacy: Math.round(literacy * 1000) / 1000,
+    urbanisation: Math.round(urbanisation * 1000) / 1000,
+    births: list.reduce((n, p) => n + (p.demography?.births || 0), 0),
+    deaths: list.reduce((n, p) => n + (p.demography?.deaths || 0), 0),
+    natural: list.reduce((n, p) => n + (p.demography?.natural || 0), 0),
+    migrationNet: list.reduce((n, p) => n + (p.migrationNet || 0), 0),
+    refugees: list.reduce((n, p) => n + (p.refugeeIn || 0), 0),
+    strained: societyStrained({ unemployment, livingStandard }),
+  };
+}
+
 // Monthly living-world pass, called after society and before crisis so crisis pressure sees fresh grievance.
 export function processLivingWorldMonth(state) {
   const totals = { births: 0, deaths: 0, natural: 0, internalMigrants: 0, migrants: 0, refugees: 0, crossCultureMigrants: 0, famineDeaths: 0, realmsAtWar: 0 };
@@ -447,6 +478,10 @@ export function processLivingWorldMonth(state) {
   }
   if (!acc || acc.year !== state.date.year) acc = state.demographics.yearAcc = { year: state.date.year, births: 0, deaths: 0, natural: 0, internalMigrants: 0, migrants: 0, refugees: 0, crossCultureMigrants: 0, famineDeaths: 0 };
   for (const k of ['births', 'deaths', 'natural', 'internalMigrants', 'migrants', 'refugees', 'crossCultureMigrants', 'famineDeaths']) acc[k] += totals[k] || 0;
+  for (const c of Object.values(state.countries || {})) {
+    if (c.defeated) continue;
+    c.societySummary = realmSocietySummary(state, c);
+  }
   return totals;
 }
 
