@@ -1,0 +1,34 @@
+name: sync-release-220-root
+on:
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply release archive at repository root
+        run: |
+          set -euo pipefail
+          PAGE="https://tmpfiles.org/wVAk4Ce95XNr/caldrith220root.zip"
+          SIGNED=$(curl -fsSL "$PAGE" | grep -o 'https://tmpfiles.org/dl/[^"]*caldrith220root.zip' | head -1)
+          test -n "$SIGNED"
+          curl -fsSL -o /tmp/caldrith220root.zip "$SIGNED"
+          echo "17992df1c7b14c2fe80318c97fbccc5c0571ed476a5ff119c21f87fa12a9a9e8  /tmp/caldrith220root.zip" | sha256sum -c -
+          rm -rf ember-crown shots
+          unzip -oq /tmp/caldrith220root.zip -d .
+          unzip -Z1 /tmp/caldrith220root.zip | sort -u > /tmp/zipfiles.txt
+          git ls-files | grep -v '^.github/workflows/sync-220-root.yml$' | sort -u > /tmp/repofiles.txt
+          comm -23 /tmp/repofiles.txt /tmp/zipfiles.txt > /tmp/removefiles.txt || true
+          if [ -s /tmp/removefiles.txt ]; then xargs -d '\n' rm -f < /tmp/removefiles.txt; fi
+          rm -f .github/workflows/sync-220-root.yml
+          git config user.name "Freebuff"
+          git config user.email "cloud@freebuff.local"
+          git add -A
+          git commit -m "Release 2.2.0: The Command & Chronicle Update"
+          git push origin HEAD:main
+          git tag -f v2.2.0 HEAD
+          git push -f origin v2.2.0
