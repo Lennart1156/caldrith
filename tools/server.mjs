@@ -70,6 +70,24 @@ function createRelay() {
   };
   const sendError = (client, code) => sendJson(client, { t: 'error', from: 'server', code: String(code || 'error').slice(0, 40) });
 
+  // Deterministic host election during a running match: the first connected player in the
+  // original roster order (pid order) becomes host; spectators are only chosen as a fallback.
+  function electHost(room, excludeId) {
+    const roster = Array.isArray(room.roster) ? room.roster : [];
+    const live = [...room.clients].filter(c => c.id && c.id !== excludeId);
+    const byId = new Map(live.map(c => [c.id, c]));
+    for (const pass of [0, 1]) {
+      for (const entry of roster) {
+        if (!entry || entry.id === excludeId) continue;
+        const isPlayer = entry.inGame !== false && !entry.spectator;
+        if ((pass === 0) !== isPlayer) continue;
+        const c = byId.get(entry.id);
+        if (c) return c;
+      }
+    }
+    return live.find(c => c.id) || null;
+  }
+
   function leaveRoom(client) {
     if (client.left) return;
     client.left = true; client.joined = false;
@@ -77,7 +95,18 @@ function createRelay() {
     room.clients.delete(client);
     if (!room.clients.size) { rooms.delete(client.room); return; }
     if (!client.leaveSent && client.id) broadcast(room, { t: 'leave', from: client.id, name: client.name }, client);
-    if (room.hostId === client.id) room.started = false; // host migration is not supported; remaining clients are told by the leave message
+    if (room.hostId === client.id) {
+      if (room.started) {
+        // Host migration: promote the next connected roster member and tell every remaining peer.
+        const next = electHost(room, client.id);
+        if (next) {
+          room.hostId = next.id; next.joined = true;
+          broadcast(room, { t: 'host', from: 'server', hostId: next.id, previous: client.id });
+        } else { room.hostId = null; room.started = false; }
+      } else {
+        room.started = false;
+      }
+    }
   }
 
   function handleMessage(client, text) {
@@ -93,7 +122,7 @@ function createRelay() {
       client.id = m.from;
     }
     m.from = client.id;
-    if (m.t === 'join' || m.t === 'chat') m.name = client.name; else delete m.name;
+    if (m.t === 'join' || m.t === 'chat' || m.t === 'rejoin') m.name = client.name; else delete m.name;
     if (m.t === 'ping') { sendJson(client, { t: 'ping', from: 'server' }); return; }
     switch (m.t) {
       case 'lobby': {
@@ -129,7 +158,24 @@ function createRelay() {
         if (client.id !== room.hostId) { sendError(client, 'not_host'); return; }
         if (!m.cfg || typeof m.cfg !== 'object' || !Array.isArray(m.roster) || m.roster.length > MAX_ROOM_CLIENTS) { sendError(client, 'bad_start'); return; }
         room.started = true;
+        // Remember the match roster so a dropped player can rejoin and a new host can be elected.
+        room.roster = m.roster.filter(r => r && typeof r.id === 'string' && ID_RE.test(r.id)).map(r => ({
+          id: r.id, name: String(r.name || 'Guest').slice(0, 24), pid: Number.isInteger(r.pid) ? r.pid : -1,
+          spectator: !!r.spectator, inGame: r.inGame !== false && !r.spectator,
+        }));
         broadcast(room, m, client);
+        return;
+      }
+      case 'rejoin': {
+        // A player whose connection dropped rejoins the running match with the same peer id.
+        if (client.joined) return;
+        if (!room.started) { sendError(client, 'not_in_match'); return; }
+        const entry = (room.roster || []).find(r => r.id === client.id);
+        if (!entry) { sendError(client, 'not_member'); return; }
+        if (client.id === room.hostId) { sendError(client, 'is_host'); return; }
+        client.joined = true; client.leaveSent = false; client.spectator = !!entry.spectator;
+        sendJson(client, { t: 'rejoined', from: 'server', hostId: room.hostId, started: true });
+        broadcast(room, { t: 'rejoin', from: client.id, name: client.name }, client);
         return;
       }
       case 'snap': {

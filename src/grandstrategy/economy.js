@@ -647,6 +647,7 @@ export function startNationalProject(state, country, projectId, silent = false) 
   const c = country;
   const def = GS_PROJECT_BY_ID[projectId];
   if (!c || !def) return { ok: false, reason: 'Unknown national project.' };
+  if (def.country && def.country !== c.id) return { ok: false, reason: 'This national project belongs to another realm.' };
   if (c.activeProject) return { ok: false, reason: 'Another national project is already under construction.' };
   const lv = projectLevel(c, projectId);
   if (lv >= (def.maxLevel || 5)) return { ok: false, reason: 'This project is already complete.' };
@@ -665,7 +666,7 @@ export function processProjects(state) {
     const ap = c.activeProject;
     if (!ap) continue;
     const def = GS_PROJECT_BY_ID[ap.id];
-    if (!def) { c.activeProject = null; continue; }
+    if (!def || (def.country && def.country !== c.id)) { c.activeProject = null; continue; }
     const owned = countryProvinces(state, c.id).filter(p => p.controller === c.id);
     if (!owned.length) { c.activeProject = null; continue; }
     const mods = effectiveModifiers(state, c.id);

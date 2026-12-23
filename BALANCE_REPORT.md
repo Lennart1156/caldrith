@@ -1,7 +1,7 @@
 # Caldrith — Civilization Balance Report
 
 Generated from 57 deterministic AI-vs-AI matches.
-Run date: 2026-12-21.
+Run date: 2026-12-23.
 
 ## Method
 
@@ -18,14 +18,14 @@ Run date: 2026-12-21.
 
 | Civilization | Archetype | Games | Wins | Decisive | Win rate (decisive) | Timeouts | Avg duration | Age II | Age III | Age IV | Gathered | Spent | Villagers | Military | Buildings | Techs | Mil. lost | Mil. strength | Trade | Territory |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Kaldmark | Military | 15 | 7 | 10 | 70% | 5 | 1239s | 671s | 1014s | 1296s | 9281 | 9684 | 23.1 | 31.0 | 34.7 | 6.2 | 17.5 | 175.6 | 0 | 580 |
-| Edenmoor | Balanced | 15 | 6 | 9 | 67% | 6 | 1402s | 674s | 1079s | 1398s | 12397 | 12832 | 25.3 | 37.8 | 39.7 | 7.2 | 24.2 | 174.0 | 0 | 825 |
-| Valdoria | Agricultural | 15 | 6 | 9 | 67% | 6 | 1306s | 720s | 1118s | 1471s | 11097 | 11285 | 26.5 | 32.5 | 35.9 | 6.6 | 20.3 | 151.5 | 23 | 546 |
-| Ravengard | Cavalry | 15 | 6 | 10 | 60% | 5 | 1309s | 820s | 1158s | 1264s | 9557 | 9896 | 20.3 | 35.1 | 34.2 | 5.0 | 22.3 | 149.5 | 16 | 688 |
-| Luminar | Technological | 15 | 5 | 11 | 45% | 4 | 1350s | 769s | 1153s | 1612s | 9490 | 9794 | 19.7 | 32.1 | 32.6 | 5.1 | 22.6 | 120.6 | 0 | 566 |
-| Aurelia | Trading | 15 | 4 | 10 | 40% | 5 | 1352s | 797s | 1195s | 1426s | 8991 | 9389 | 26.3 | 33.0 | 31.7 | 5.3 | 27.5 | 70.8 | 0 | 456 |
-| Grimhold | Defensive | 15 | 4 | 11 | 36% | 4 | 1171s | 750s | 1084s | — | 7525 | 7743 | 24.7 | 22.6 | 28.9 | 4.4 | 16.3 | 82.4 | 0 | 411 |
-| Thalassara | Naval | 15 | 2 | 10 | 20% | 5 | 1349s | 727s | 972s | 1228s | 9163 | 9395 | 24.3 | 29.9 | 31.4 | 5.4 | 23.2 | 74.2 | 0 | 418 |
+| Kaldmark | Military | 15 | 7 | 10 | 70% | 5 | 1229s | 671s | 1115s | 1303s | 9273 | 9603 | 22.5 | 29.8 | 34.6 | 6.2 | 16.2 | 163.2 | 0 | 587 |
+| Valdoria | Agricultural | 15 | 6 | 9 | 67% | 6 | 1381s | 720s | 1254s | 1388s | 11290 | 11680 | 22.8 | 43.9 | 36.3 | 6.6 | 27.7 | 191.6 | 14 | 568 |
+| Edenmoor | Balanced | 15 | 6 | 10 | 60% | 5 | 1276s | 674s | 1044s | 1411s | 10408 | 10985 | 22.3 | 26.7 | 36.1 | 6.9 | 16.6 | 117.2 | 26 | 710 |
+| Ravengard | Cavalry | 15 | 5 | 9 | 56% | 6 | 1322s | 820s | 1092s | 1248s | 9635 | 10070 | 22.3 | 35.5 | 33.9 | 5.1 | 23.5 | 138.0 | 16 | 650 |
+| Aurelia | Trading | 15 | 6 | 12 | 50% | 3 | 1300s | 801s | 1117s | 1759s | 8964 | 9328 | 24.8 | 29.3 | 31.7 | 6.3 | 22.8 | 81.5 | 0 | 485 |
+| Luminar | Technological | 15 | 5 | 10 | 50% | 5 | 1356s | 751s | 1135s | 1565s | 9566 | 9925 | 20.8 | 30.3 | 33.2 | 5.3 | 19.4 | 134.9 | 18 | 568 |
+| Grimhold | Defensive | 15 | 4 | 12 | 33% | 3 | 1128s | 750s | 1062s | 1271s | 7093 | 7486 | 24.8 | 17.5 | 29.0 | 4.3 | 13.1 | 62.8 | 0 | 407 |
+| Thalassara | Naval | 15 | 2 | 10 | 20% | 5 | 1412s | 727s | 974s | 1209s | 9600 | 9935 | 26.1 | 32.5 | 31.2 | 5.9 | 25.9 | 67.0 | 0 | 397 |
 
 Age columns show the average simulated time when the civilization finished advancing into that age (only Age I starts that reached the age are averaged). The table is sorted by decisive win rate.
 
@@ -33,21 +33,32 @@ Age columns show the average simulated time when the civilization finished advan
 
 ### Win rates
 
-- **Consistently high win rate** (≥ 65% with at least 8 decisive games): Kaldmark (70%, 7/10 decisive), Edenmoor (67%, 6/9 decisive), Valdoria (67%, 6/9 decisive).
-- **Consistently low win rate** (≤ 35% with at least 8 decisive games): Thalassara (20%, 2/10 decisive).
+- **Consistently high win rate** (≥ 65% with at least 8 decisive games): Kaldmark (70%, 7/10 decisive), Valdoria (67%, 6/9 decisive).
+- **Consistently low win rate** (≤ 35% with at least 8 decisive games): Grimhold (33%, 4/12 decisive), Thalassara (20%, 2/10 decisive).
 - Win-rate spread from first to last: 50%. A single match never decides a change; the thresholds and repeat counts are set in `BALANCE_TEST` in `src/config.js`.
+
+### Victory types
+
+| Outcome | Matches |
+|---|---:|
+| Conquest | 36 |
+| Wonder | 0 |
+| Relic | 5 |
+| Timeout (no winner) | 16 |
+
+Counts cover every match in the matrix. Timeouts reached the match time cap without a winner.
 
 ### Scenario coverage
 
 | Scenario | Map | Size | Start | Games | Avg duration | Timeouts | Winner distribution |
 |---|---|---:|---|---:|---:|---:|---|
-| plains_balanced_standard | Plains | 64 | Age I | 8 | 1706s | 1 | Luminar 1, Ravengard 2, Grimhold 1, Valdoria 1, Kaldmark 1, Aurelia 1 |
-| desert_aggressive_low | Desert | 64 | Age I | 8 | 1436s | 0 | Valdoria 1, Edenmoor 2, Aurelia 1, Grimhold 1, Kaldmark 1, Luminar 1, Ravengard 1 |
-| islands_expansionist_easy | Islands | 64 | Age I | 8 | 1669s | 1 | Valdoria 2, Kaldmark 2, Edenmoor 1, Ravengard 2 |
-| forest_balanced_standard | Forest | 64 | Age I | 8 | 1477s | 2 | Thalassara 1, Luminar 1, Valdoria 1, Grimhold 1, Kaldmark 1, Edenmoor 1 |
+| plains_balanced_standard | Plains | 64 | Age I | 8 | 1737s | 1 | Luminar 1, Ravengard 2, Grimhold 1, Valdoria 1, Kaldmark 1, Aurelia 1 |
+| desert_aggressive_low | Desert | 64 | Age I | 8 | 1364s | 0 | Valdoria 1, Edenmoor 2, Aurelia 1, Grimhold 1, Kaldmark 1, Luminar 1, Ravengard 1 |
+| islands_expansionist_easy | Islands | 64 | Age I | 8 | 1792s | 2 | Kaldmark 2, Edenmoor 2, Ravengard 1, Valdoria 1 |
+| forest_balanced_standard | Forest | 64 | Age I | 8 | 1472s | 1 | Valdoria 2, Thalassara 1, Luminar 1, Grimhold 1, Kaldmark 1, Edenmoor 1 |
 | mountains_defensive_expert | Mountains | 88 | Age I | 4 | 1200s | 4 | none |
-| archipelago_balanced_rich | Archipelago | 64 | Age I | 4 | 972s | 1 | Luminar 1, Edenmoor 1, Kaldmark 1 |
-| continental_large_aggressive_rich | Continental | 112 | Age IV | 8 | 950s | 0 | Valdoria 1, Luminar 1, Edenmoor 1, Thalassara 1, Ravengard 1, Grimhold 1, Aurelia 1, Kaldmark 1 |
+| archipelago_balanced_rich | Archipelago | 64 | Age I | 4 | 919s | 0 | Luminar 1, Edenmoor 1, Kaldmark 1, Aurelia 1 |
+| continental_large_aggressive_rich | Continental | 112 | Age IV | 8 | 830s | 0 | Valdoria 1, Luminar 1, Aurelia 2, Thalassara 1, Ravengard 1, Grimhold 1, Kaldmark 1 |
 | plains_economic_high | Plains | 64 | Age I | 4 | 1201s | 3 | Aurelia 1 |
 | continental_huge_balanced | Continental | 144 | Age I | 4 | 900s | 4 | none |
 | europe_nations_eight_realms | Europe — Nations | 88 | Age I | 1 | 900s | 1 | none |
@@ -75,60 +86,74 @@ Age columns show the average simulated time when the civilization finished advan
 
 | Civilization | Bonus summary | Avg gathered | vs field | Avg spent | Avg trade income | Win rate (decisive) |
 |---|---|---:|---:|---:|---:|---:|
-| Valdoria | food gather ×1.12; farm ×1.15; mill cost ×0.8; farm cost ×0.85 | 11097 | 115% | 11285 | 23 | 67% |
-| Kaldmark | — | 9281 | 96% | 9684 | 0 | 70% |
-| Thalassara | food gather ×1.12; dock cost ×0.65 | 9163 | 95% | 9395 | 0 | 20% |
-| Aurelia | trade profit ×1.35; market cost ×0.85 | 8991 | 93% | 9389 | 0 | 40% |
-| Grimhold | — | 7525 | 78% | 7743 | 0 | 36% |
-| Ravengard | — | 9557 | 99% | 9896 | 16 | 60% |
-| Luminar | research ×1.25 | 9490 | 98% | 9794 | 0 | 45% |
-| Edenmoor | food gather ×1.05; wood gather ×1.05; gold gather ×1.05; stone gather ×1.05; start bonus food+50, wood+50, gold+25, stone+25; research ×1.05 | 12397 | 128% | 12832 | 0 | 67% |
+| Valdoria | food gather ×1.12; farm ×1.15; mill cost ×0.8; farm cost ×0.85 | 11290 | 119% | 11680 | 14 | 67% |
+| Kaldmark | — | 9273 | 98% | 9603 | 0 | 70% |
+| Thalassara | food gather ×1.12; dock cost ×0.65 | 9600 | 101% | 9935 | 0 | 20% |
+| Aurelia | trade profit ×1.35; market cost ×0.85 | 8964 | 95% | 9328 | 0 | 50% |
+| Grimhold | — | 7093 | 75% | 7486 | 0 | 33% |
+| Ravengard | — | 9635 | 102% | 10070 | 16 | 56% |
+| Luminar | research ×1.25 | 9566 | 101% | 9925 | 18 | 50% |
+| Edenmoor | food gather ×1.05; wood gather ×1.05; gold gather ×1.05; stone gather ×1.05; start bonus food+50, wood+50, gold+25, stone+25; research ×1.05 | 10408 | 110% | 10985 | 26 | 60% |
 
-- **Excessive economic bonus candidates** (gathered ≥ 12% above the field average with ≥ 50% decisive wins, or trade income ≥ 1.5× the field average and at least 50 gold per match, also with ≥ 50% decisive wins): Valdoria (115% of field gathering, 67% decisive win rate); Edenmoor (128% of field gathering, 67% decisive win rate).
-- Highest average gathering: Edenmoor (12397 resources per match). Highest average trade income: Valdoria (23 gold per match; field average 5).
+- **Excessive economic bonus candidates** (gathered ≥ 12% above the field average with ≥ 50% decisive wins, or trade income ≥ 1.5× the field average and at least 50 gold per match, also with ≥ 50% decisive wins): Valdoria (119% of field gathering, 67% decisive win rate).
+- Highest average gathering: Valdoria (11290 resources per match). Highest average trade income: Edenmoor (26 gold per match; field average 9).
 - Economic bonuses are judged together with win rate, gathered total and spending. Raw gathering alone is not a reason to nerf a civilization: a bonus can be strong without making the civilization dominant.
 
 ### Civilization-specific technologies
 
 | Civilization | Unique tech | Age | Cost | Time | Effects | Review | Researched in | Win rate (decisive) |
 |---|---|---:|---:|---:|---|---|---:|---:|
-| Valdoria | Abundant Harvest | 3 | 400 | 35s | {"gather":{"food":1.15},"farmRate":1.25} | Broad | 7% (1) | 67% |
+| Valdoria | Abundant Harvest | 3 | 400 | 35s | {"gather":{"food":1.15},"farmRate":1.25} | Broad | 0% (0) | 67% |
 | Kaldmark | War Forge | 4 | 500 | 40s | {"unitAtk":{"infantry":1.15},"trainSpeed":1.15} | Broad | 7% (1) | 70% |
-| Thalassara | Deep Sea Masters | 3 | 350 | 35s | {"unitAtk":{"naval":1.25},"gather":{"food":1.1}} | Naval attack bonus; map-dependent | 0% (0) | 20% |
-| Aurelia | Golden Ledger | 3 | 400 | 35s | {"tradeProfit":1.4,"researchSpeed":1.1} | Trade-dependent | 0% (0) | 40% |
-| Grimhold | Stone Bulwark | 3 | 450 | 35s | {"buildingHp":1.2,"towerDmg":1.25} | Defensive bonus; map/strategy-dependent | 0% (0) | 36% |
-| Ravengard | Raven Banner | 4 | 500 | 40s | {"unitAtk":{"cavalry":1.2},"unitSpeed":{"cavalry":1.1}} | Broad | 0% (0) | 60% |
-| Luminar | Astral Codex | 3 | 450 | 35s | {"researchSpeed":1.3,"unitRange":{"archer":1.1}} | Broad | 0% (0) | 45% |
-| Edenmoor | United Provinces | 4 | 500 | 40s | {"carry":1.2,"unitHp":{"infantry":1.1,"cavalry":1.1,"archer":1.1}} | Broad | 0% (0) | 67% |
+| Thalassara | Deep Sea Masters | 3 | 350 | 35s | {"unitAtk":{"naval":1.25},"gather":{"food":1.1}} | Naval attack bonus; map-dependent | 20% (3) | 20% |
+| Aurelia | Golden Ledger | 3 | 400 | 35s | {"tradeProfit":1.4,"researchSpeed":1.1} | Trade-dependent | 27% (4) | 50% |
+| Grimhold | Stone Bulwark | 3 | 450 | 35s | {"buildingHp":1.2,"towerDmg":1.25} | Defensive bonus; map/strategy-dependent | 0% (0) | 33% |
+| Ravengard | Raven Banner | 4 | 500 | 40s | {"unitAtk":{"cavalry":1.2},"unitSpeed":{"cavalry":1.1}} | Broad | 7% (1) | 56% |
+| Luminar | Astral Codex | 3 | 450 | 35s | {"researchSpeed":1.3,"unitRange":{"archer":1.1}} | Broad | 20% (3) | 50% |
+| Edenmoor | United Provinces | 4 | 500 | 40s | {"carry":1.2,"unitHp":{"infantry":1.1,"cavalry":1.1,"archer":1.1}} | Broad | 0% (0) | 60% |
 
-- **Rarely researched in this run** (under 40% of games): Valdoria — Abundant Harvest (7%), Kaldmark — War Forge (7%), Thalassara — Deep Sea Masters (0%), Aurelia — Golden Ledger (0%), Grimhold — Stone Bulwark (0%), Ravengard — Raven Banner (0%), Luminar — Astral Codex (0%), Edenmoor — United Provinces (0%). Low research counts also reflect Town Center villager queues and how few matches reach Age III/IV; they are not proof that every listed technology is weak.
+- **Rarely researched in this run** (under 40% of games): Valdoria — Abundant Harvest (0%), Kaldmark — War Forge (7%), Thalassara — Deep Sea Masters (20%), Aurelia — Golden Ledger (27%), Grimhold — Stone Bulwark (0%), Ravengard — Raven Banner (7%), Luminar — Astral Codex (20%), Edenmoor — United Provinces (0%). Low research counts also reflect Town Center villager queues and how few matches reach Age III/IV; they are not proof that every listed technology is weak.
 - **Weak unique-tech candidates from static review:** Thalassara — Deep Sea Masters (naval attack bonus; map-dependent); Aurelia — Golden Ledger (trade-dependent); Grimhold — Stone Bulwark (defensive bonus; map/strategy-dependent). Narrow or trade-dependent bonuses are weaker in matches that do not use that plan; they are candidates for review, not automatic nerfs.
 
 ### Age progression
 
 | Civilization | Age II reached | Avg Age II | Age III reached | Avg Age III | Age IV reached | Avg Age IV | Avg final age |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Kaldmark | 85% | 671s | 46% | 1014s | 15% | 1296s | 2.46 |
-| Edenmoor | 77% | 674s | 69% | 1079s | 38% | 1398s | 2.85 |
-| Valdoria | 77% | 720s | 54% | 1118s | 38% | 1471s | 2.69 |
-| Ravengard | 69% | 820s | 46% | 1158s | 23% | 1264s | 2.38 |
-| Luminar | 62% | 769s | 38% | 1153s | 31% | 1612s | 2.31 |
-| Aurelia | 62% | 797s | 38% | 1195s | 8% | 1426s | 2.08 |
-| Grimhold | 85% | 750s | 8% | 1084s | 0% | — | 1.92 |
-| Thalassara | 69% | 727s | 38% | 972s | 23% | 1228s | 2.31 |
+| Kaldmark | 85% | 671s | 54% | 1115s | 15% | 1303s | 2.54 |
+| Valdoria | 77% | 720s | 62% | 1254s | 46% | 1388s | 2.85 |
+| Edenmoor | 77% | 674s | 62% | 1044s | 38% | 1411s | 2.77 |
+| Ravengard | 69% | 820s | 38% | 1092s | 23% | 1248s | 2.31 |
+| Aurelia | 62% | 801s | 31% | 1117s | 8% | 1759s | 2.00 |
+| Luminar | 62% | 751s | 46% | 1135s | 31% | 1565s | 2.38 |
+| Grimhold | 85% | 750s | 8% | 1062s | 8% | 1271s | 2.00 |
+| Thalassara | 69% | 727s | 38% | 974s | 15% | 1209s | 2.23 |
 
-- Luminar: Age IV later than the field average (1612s vs 1385s).
+- Valdoria: Age III later than the field average (1254s vs 1099s).
+- Thalassara: Age IV earlier than the field average (1209s vs 1394s).
+- Aurelia: Age IV later than the field average (1759s vs 1394s).
+- Luminar: Age IV later than the field average (1565s vs 1394s).
 
-## Proposed and applied adjustments
+## Balance changes from earlier passes
 
-- **Aurelia — Market cost discount 25% → 15% (buildingCost.market 0.75 → 0.85) and removal of the hidden +5% research bonus (researchSpeed 1.05 removed).** Applied before the start-bonus fix to trim a high win rate; that earlier 82% evidence is superseded. In the current 57-match run Aurelia has 4/10 decisive wins (40%), gathers 93% of the field average and is not flagged high; trade profit stays 1.35 and the market discount stays at 15% off. Keep the trading identity; no further cut until more repeats confirm.
-- **Kaldmark — No value change kept: infantry attack stays ×1.10, infantry cost ×0.80 and training speed ×1.05 (the earlier trial trim to 1.08 was reverted).** Current run: 7/10 decisive wins (70%), gathered 96% of the field average. This is the highest decisive win rate and Kaldmark is flagged high. The sample is only 10 decisive matches, so keep the cheap, fast infantry identity and review the cost discount only if more repeats stay above the threshold.
-- **Valdoria — No value change kept: food gathering stays ×1.12, farm output ×1.15, mill cost ×0.80 and farm cost ×0.85 (earlier trial buffs were reverted).** With bonuses active from match start, Valdoria has 6/9 decisive wins (67%) and gathers 115% of the field average (high win rate and excessive-economy flags). The earlier low 13% result came from runs before the Game constructor applied civilization bonuses. Keep the farming identity and review the food/farm bonus if more repeats stay high.
-- **Thalassara — Food gathering 5% → 12% (gather.food 1.05 → 1.12), dock cost 30% → 35% off (buildingCost.dock 0.70 → 0.65) and Deep Sea Masters cost 400 → 350 resources (food 200, gold 150).** Applied earlier; this run still flags Thalassara low at 2/10 decisive wins (20%) with 5 timeouts and 95% of field gathering. Its dock and naval bonuses do little on most land maps. The buffs stay for now; the next step is a further look at land-map economy or Deep Sea Masters value, not removal of the naval identity.
-- **Luminar — Research speed 30% → 25% (researchSpeed 1.30 → 1.25).** Current run: 5/11 decisive wins (45%), gathers 98% of the field average and has no excessive-economy flag, so the earlier research trim stays. Luminar reaches Age IV later than the field average (1612s vs 1385s) and researches Astral Codex in 0% of games; review late-game research access rather than cut research further.
-- **Edenmoor — United Provinces cost 600 → 500 resources (food 250, wood 250).** Current run: 6/9 decisive wins (67%), gathered 128% of the field average (high win rate and excessive-economy flags), and United Provinces is still researched in 0/15 games. The start bonus (+50 food, +50 wood, +25 gold, +25 stone) and 5% gathering are now active from the first second. Keep the balanced identity; the next step is to review the start bonus with more repeats and improve Age IV technology access, not to change values from this single run.
+The entries below record balance changes from earlier passes (1.4.0–2.0.0) and the review against this run. No balance value was changed for this report; the findings above are the evidence base for a later, repeated change.
+
+- **Aurelia — Market cost discount 25% → 15% (buildingCost.market 0.75 → 0.85) and removal of the hidden +5% research bonus (researchSpeed 1.05 removed).** Applied before the start-bonus fix to trim a high win rate; that earlier 82% evidence is superseded. In the 2.4.0 57-match run Aurelia has 6/12 decisive wins (50%), gathers 95% of the field average and is not flagged high; trade profit stays 1.35 and the market discount stays at 15% off. Keep the trading identity; no further cut until more repeats confirm.
+- **Kaldmark — No value change kept: infantry attack stays ×1.10, infantry cost ×0.80 and training speed ×1.05 (the earlier trial trim to 1.08 was reverted).** 2.4.0 run: 7/10 decisive wins (70%), gathered 98% of the field average. This is the highest decisive win rate and Kaldmark is flagged high. The sample is only 10 decisive matches, so keep the cheap, fast infantry identity and review the cost discount only if more repeats stay above the threshold.
+- **Valdoria — No value change kept: food gathering stays ×1.12, farm output ×1.15, mill cost ×0.80 and farm cost ×0.85 (earlier trial buffs were reverted).** With bonuses active from match start, Valdoria has 6/9 decisive wins (67%) in the 2.4.0 run and gathers 119% of the field average (high win rate and excessive-economy flags). The earlier low 13% result came from runs before the Game constructor applied civilization bonuses. Keep the farming identity and review the food/farm bonus if more repeats stay high.
+- **Thalassara — Food gathering 5% → 12% (gather.food 1.05 → 1.12), dock cost 30% → 35% off (buildingCost.dock 0.70 → 0.65) and Deep Sea Masters cost 400 → 350 resources (food 200, gold 150).** Applied earlier; the 2.4.0 run still flags Thalassara low at 2/10 decisive wins (20%) with 5 timeouts and 101% of field gathering. Its dock and naval bonuses do little on most land maps. The buffs stay for now; a follow-up issue tracks a further look at land-map economy or Deep Sea Masters value, not removal of the naval identity.
+- **Luminar — Research speed 30% → 25% (researchSpeed 1.30 → 1.25).** 2.4.0 run: 5/10 decisive wins (50%), gathers 101% of the field average and has no excessive-economy flag, so the earlier research trim stays. Luminar reaches Age IV later than the field average (1565s vs 1394s) and researches Astral Codex in 20% (2) of games; follow-up: review late-game research access rather than cut research further.
+- **Edenmoor — United Provinces cost 600 → 500 resources (food 250, wood 250).** 2.4.0 run: 6/10 decisive wins (60%), gathers 110% of the field average (below the excessive-economy threshold), and United Provinces is still researched in 0/15 games. The start bonus (+50 food, +50 wood, +25 gold, +25 stone) and 5% gathering are active from the first second. Keep the balanced identity; the next step is to review the start bonus with more repeats and improve Age IV technology access, not to change values from this single run.
+- **Grimhold — No value change in 2.4.0 (defensive identity and Stone Bulwark unchanged).** 2.4.0 run: 4/12 decisive wins (33%), gathers 75% of the field average and researches Stone Bulwark in 0% of games; flagged low. A follow-up issue tracks a review of Grimhold’s economy and Stone Bulwark access on open maps before any change to defensive bonuses.
 
 All balance values remain in `src/config.js` (`CIVS`, `UNITS`, `TECHS`, `BALANCE`). The scenarios, repeat count and review thresholds are in `BALANCE_TEST` in the same file.
 
 Determinism check: PASS — match plains_balanced_standard_r0_m0 was run twice and produced identical result and statistics.
 
+
+## Run record
+
+- Command: `node tools/balance.mjs --workers=2 --out=docs/BALANCE_REPORT_CLASSIC_2.4.0.md --verify`
+- Workers: 2 (CPU: 2-core Linux cloud VM)
+- Runtime: 57/57 matches completed in 280.8 s; `--verify` determinism check PASS (`plains_balanced_standard_r0_m0` run twice, identical result and statistics)
+- Run date: 2026-12-23; code version: 2.4.0; Node.js v24.22.1
+- Comparison base: the previous committed report (run date 2026-12-21, version 2.0.0, root `BALANCE_REPORT.md` before this release). That report has no victory-type table and no per-match outcome list, so the 2.4.0 victory-type table is the first archived outcome breakdown. Win rates and average match durations are compared directly; per-civilization timeout counts (sum of the timeout column: 40 in 2.0.0, 38 in 2.4.0) are the available timeout comparison.

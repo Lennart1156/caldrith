@@ -553,6 +553,7 @@ function aiProjects(state, c, p) {
   const owned = countryProvinces(state, c.id).filter(pr => pr.controller === c.id).length;
   const choices = [];
   for (const def of GS_PROJECTS) {
+    if (def.country && def.country !== c.id) continue;
     const lv = projectLevel(c, def.id);
     if (lv >= (def.maxLevel || 5)) continue;
     const cost = projectCost(state, c, def);
@@ -560,6 +561,8 @@ function aiProjects(state, c, p) {
     const reserve = (atWar ? 80 : 170) + Math.max(0, diff.reserveBuffer || 0) * 0.5;
     if (c.treasury < cost.gold + reserve) continue;
     let score = 16 + (prefs[def.id] || 4) * 2 + (lv === 0 ? 4 : 0);
+    // A realm's own project reflects its national identity, so AI realms favour it under normal cost rules.
+    if (def.country === c.id) score += 6 + (lv === 0 ? 4 : 0);
     if (goalIds.has('economic_recovery') || goalIds.has('food_security')) score += def.id === 'granaries' ? 12 : def.id === 'highways' ? 6 : 0;
     if (goalIds.has('treasury') || goalIds.has('industrialize')) score += ['exchanges', 'highways', 'academies'].includes(def.id) ? 8 : 2;
     if (goalIds.has('war_economy') || goalIds.has('survive') || atWar) score += ['citadels', 'highways'].includes(def.id) ? 10 : 0;

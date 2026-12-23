@@ -28,6 +28,11 @@ export function applyEffects(state, country, effects = {}, id = 'effect') {
     } else if (k === 'mods') {
       country.modifiers = country.modifiers || [];
       country.modifiers.push({ id, mods: v, label: id });
+    } else if (k === 'tempMods' && v && typeof v === 'object') {
+      // Temporary modifiers nested inside event effects, e.g. { days: 1825, mods: { tradeMult: 0.04 } }.
+      // 2.4.0: chain events already used this shape; it now really applies and expires.
+      country.modifiers = country.modifiers || [];
+      country.modifiers.push({ id: id + '_temp', label: id + '_temp', mods: v.mods || {}, expiresDay: state.dayCount + (v.days || 730), startedDay: state.dayCount });
     } else if (k === 'estate') {
       addEstateLoyalty(country, v);
     } else if (k === 'relationAll') {
@@ -331,6 +336,7 @@ export function chainContext(state, c, def) {
 // True when a chain stage may happen right now. All triggers depend on real state, never on pure chance alone.
 export function chainTriggerMet(state, c, def, ctx) {
   if (!def || !def.chain) return false;
+  if (def.country && def.country !== c.id) return false;
   const m = def.trigger;
   const ch = c.chains?.[def.chain] || {};
   const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
@@ -464,7 +470,8 @@ export function chooseAIEvent(state, c, def) {
     if (c.personality === 'expansionist' && e.prestige > 0) score += 8;
     if (c.personality === 'technological' && (e.mods?.researchMult || 0) > 0) score += 15;
     if (c.personality === 'stability' && (e.stability || 0) > 0) score += 12;
-    if (ch.tempMods && ch.tempMods.mods) { const tm = ch.tempMods.mods; score += (tm.tradeMult || 0) * 200 + (tm.buildSpeed || 0) * 150 + (tm.armyDef || 0) * 150 + (tm.researchMult || 0) * 150 + (tm.adminMult || 0) * 120; }
+    const tm = (ch.tempMods || e.tempMods)?.mods;
+    if (tm) { score += (tm.tradeMult || 0) * 200 + (tm.buildSpeed || 0) * 150 + (tm.armyDef || 0) * 150 + (tm.researchMult || 0) * 150 + (tm.adminMult || 0) * 120 + (tm.taxMult || 0) * 120 + (tm.navalCap || 0) * 80 + (tm.foodMult || 0) * 100 + (tm.popGrowth || 0) * 500 + (tm.marchSpeed || 0) * 80; }
     if (ch.provinceBoost) { const pb = ch.provinceBoost; score += ((pb.economy || 0) + (pb.infrastructure || 0) + (pb.development || 0) * 0.1 + (pb.localMods?.tradeMult || 0)) * 25; }
     if (ch.vassalEffect && typeof ch.vassalEffect.liberty === 'number') score += (['diplomatic', 'balanced', 'traditionalist'].includes(c.personality) ? -0.4 : 0.2) * ch.vassalEffect.liberty;
     if (score > bestScore) { bestScore = score; best = i; }

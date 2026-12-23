@@ -65,6 +65,38 @@ export class Net {
     };
     ws.onerror = () => { if (this.ws === ws) this.status(t('Connection error. Check the address and try again.'), false); };
   }
+  // Reopen the online socket for an ongoing match. Keeps the peer id, lobby, player id and
+  // command sequence number; the relay answers with the current host so the client can
+  // receive a fresh authoritative snapshot.
+  reconnectOnline(url) {
+    if (this.mode !== 'ws' || !this.room) return false;
+    if (this.ws && (this.ws.readyState === 0 || this.ws.readyState === 1)) return false;
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const base = url || `${proto}://${location.host}`;
+    const wsUrl = base.replace(/\/$/, '') + '/ws?room=' + encodeURIComponent(this.room) + '&name=' + encodeURIComponent(this.name);
+    this.status(t('Reconnecting…'), true);
+    let ws;
+    try { ws = new WebSocket(wsUrl); } catch (e) { this.status(t('Cannot open the connection.'), false); return false; }
+    this.ws = ws;
+    ws.onopen = () => {
+      if (this.ws !== ws) return;
+      this.connected = true;
+      this.send({ t: 'rejoin', room: this.room, name: this.name });
+    };
+    ws.onmessage = (ev) => {
+      if (this.ws !== ws) return;
+      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      this._onMessage(m, 'ws');
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.connected = false; this.ws = null;
+      this.status(t('Connection closed.'), false);
+      this.h.onClosed && this.h.onClosed();
+    };
+    ws.onerror = () => { if (this.ws === ws) this.status(t('Connection error. Check the address and try again.'), false); };
+    return true;
+  }
   disconnect() {
     this._pending = null;
     if (this.chan) { const c = this.chan; this.chan = null; c.onmessage = null; try { c.close(); } catch (e) { /* already closed */ } }
@@ -258,6 +290,38 @@ export class Net {
         if (typeof m.text !== 'string' || !m.text.trim()) return;
         const clean = sanitizeText(m.text, 200);
         this.h.onChat && this.h.onChat(sanitizeText(m.name || 'Guest', 20), clean);
+        break;
+      }
+      case 'rejoined': {
+        // The relay accepted a rejoin after a dropped connection. Accept the next snapshot as fresh.
+        if (this.mode !== 'ws') return;
+        this._lastSnapSeq = -1; this._lastSnapTick = -1;
+        this.isHost = false;
+        if (this.lobby && typeof m.hostId === 'string' && ID_RE.test(m.hostId)) {
+          this.lobby = { ...this.lobby, hostId: m.hostId };
+          this.h.onLobby && this.h.onLobby(this.lobby);
+        }
+        this.h.onRejoined && this.h.onRejoined(this.lobby ? this.lobby.hostId : null);
+        break;
+      }
+      case 'host': {
+        // Host migration: the relay elected a new host among the remaining peers.
+        if (this.mode !== 'ws' || m.from !== 'server') return;
+        if (typeof m.hostId !== 'string' || !ID_RE.test(m.hostId)) return;
+        const isSelf = m.hostId === this.id && this._started;
+        if (this.lobby) {
+          this.lobby = { ...this.lobby, hostId: m.hostId };
+          this.h.onLobby && this.h.onLobby(this.lobby);
+        }
+        this.isHost = isSelf;
+        this._lastSnapSeq = -1; this._lastSnapTick = -1;
+        this.h.onHostChanged && this.h.onHostChanged(m.hostId, isSelf, typeof m.previous === 'string' ? m.previous : null);
+        break;
+      }
+      case 'rejoin': {
+        // A dropped player rejoined the running match. The host answers with a fresh snapshot.
+        if (this.mode !== 'ws') return;
+        this.h.onPeerRejoined && this.h.onPeerRejoined(m.from, sanitizeText(m.name || 'Guest', 20));
         break;
       }
       case 'ping': break;

@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy Design
 
-Version 2.3.0 — The Living Realm Update (The Age of Empires systems) · menu entry **Grand Strategy** · one dynamic 2D/3D world map
+Version 2.4.0 — The Crown & Covenant Update (The Age of Empires systems) · menu entry **Grand Strategy** · one dynamic 2D/3D world map
 
 ## 1. Vision
 
@@ -13,7 +13,7 @@ The design goal is **readable depth**: every number on screen has a cause the pl
 
 ## 1.1 What 1.7.0 adds in depth
 
-- **Economy:** six national projects with five levels each and permanent national modifiers; a new Merchant Exchange building (16 buildings total); province roles, five trade-hub tiers, regional integration, net migration and landmarks; monthly strategic supply and demand for tools, iron, horses, cloth, salt and luxury goods with shortages; overextension beyond twelve provinces; higher army, fleet, court and treaty upkeep; a temporary reconstruction dividend after war.
+- **Economy:** six shared national projects with five levels each and permanent national modifiers (eight realm-owned national projects joined them in 2.4.0, 14 projects total); a new Merchant Exchange building (16 buildings total); province roles, five trade-hub tiers, regional integration, net migration and landmarks; monthly strategic supply and demand for tools, iron, horses, cloth, salt and luxury goods with shortages; overextension beyond twelve provinces; higher army, fleet, court and treaty upkeep; a temporary reconstruction dividend after war.
 - **Diplomacy:** province sales and border exchanges with compensation, economic aid, loans with interest and default, international peace and trade conferences, mediation between two warring realms, multi-stage peace counter-offers, coalitions against aggressive great powers, mutual guarantee requests, and three lasting treaties (joint infrastructure pact, joint trading company, strategic partnership).
 - **Event chains:** eight two-stage chains (16 events) tied to real state: crisis and reform, long peace, succession, merchant charters, defeat, great works, vassal autonomy and crowded trade cities.
 - **Saves:** schema 4, migration from every older schema with a pre-migration backup, JSON export and import, readable errors and migration hints in the save list.
@@ -148,7 +148,7 @@ Every non-player realm is governed independently by a utility AI (`ai.js`) with 
 
 ## 11. Languages
 
-English is the source language; German and Polish dictionaries cover **4,299 keys** each with matching `{placeholders}`, no missing keys and no empty entries (`node tools/langcheck.mjs` reports 46 unused extra keys). Static UI, data registries, months and dates are localised. Dynamic history, notification and province-history entries store `key` and `vars` and render through `entryText()`; their 304 dotted keys have English defaults in `src/lang/en.js` and full German and Polish translations. Language can be switched live in Settings; `<html lang>` updates. Classic RTS translations remain intact inside the larger dictionary.
+English is the source language; German and Polish dictionaries cover **4,386 keys** each with matching `{placeholders}`, no missing keys and no empty entries (`node tools/langcheck.mjs` reports 47 unused extra keys). Static UI, data registries, months and dates are localised. Dynamic history, notification and province-history entries store `key` and `vars` and render through `entryText()`; their 304 dotted keys have English defaults in `src/lang/en.js` and full German and Polish translations. Language can be switched live in Settings; `<html lang>` updates. Classic RTS translations remain intact inside the larger dictionary.
 
 ## 12. What is intentionally not in this version
 
@@ -217,3 +217,12 @@ Version 2.3.0 deepens national identity, social consequences, diplomatic change 
 - **Readable AI.** `aiIntentions()` makes objectives, economic priority, military intention, diplomatic intention, social conditions and reasons visible in Intelligence. AI budgets, goals, finance and construction react to social distress and record a `society_warning` decision.
 - **Classic RTS AI.** AI rulers answer an imminent enemy Wonder or Relic victory with an emergency attack on the Wonder or a march to the relic, even before Age II (land-reachable targets only; an attack already in progress is redirected).
 - **Compatibility.** Grand Strategy schema stays 6; old saves load with `societySummary: null` until the next monthly tick. No new dependencies or build step. Reports: `docs/RELEASE_NOTES_2.3.0.md`, `docs/QA_REPORT_2.3.0.md`, `docs/BALANCE_REPORT_2.3.0.md`.
+
+## 2.4.0 — The Crown & Covenant Update
+
+Version 2.4.0 gives each realm its own long-term project and its own event chain, and fixes temporary event modifiers:
+
+- **Realm projects.** Eight realm-owned projects join the six shared projects (14 total, five levels each): Frontier Settlement (Iberia), Royal Bailiwick (Francia), Staple Port (Britannia), Imperial City Charters (Germania), Banking Network (Italia), Theme Estates (Byzantium), Leidang Fleet (Scandinavia) and River Ports (Rus). Each has `country`, costs with `costGrowth`, build days, lasting modifiers and a province boost. Only the owning realm can start its project (`startNationalProject` rejects foreign projects with `This national project belongs to another realm.`); a foreign active project is dropped by `processProjects`; AI realms prefer their own; the Projects panel lists shared and own projects only and marks realm projects with the **Realm project** chip.
+- **Realm event chains.** Eight two-stage chains (16 events, 32 chain events total) run only for their own realm through the new `country` gate in `chainTriggerMet`: `iberian_frontier`, `capetian_crown`, `british_wool`, `germanic_diet`, `italian_finance`, `byzantine_restoration`, `norse_fleet` and `rus_river_trade`. Stages react to real conditions (long peace, recent succession, reform movement, recent defeat, trade hub) and the context is real: trade-hub stages name the province, and the Italian debt and Rus portage choices apply a province boost there. Other stages use `effects.tempMods`.
+- **Fixed bug: temporary modifiers in event effects.** Chain events from earlier releases stored their timed modifiers in `effects.tempMods`, but `applyEffects` ignored that key. It now applies them as timed modifiers (`<id>_temp`, `expiresDay`) and `chooseAIEvent` reads `e.tempMods`, so the older chains and the new ones work as designed.
+- **Compatibility.** Schema stays 6; old saves load unchanged and get the new project and chain data from the base registries. No new dependencies or build step. Reports: `docs/RELEASE_NOTES_2.4.0.md`, `docs/QA_REPORT_2.4.0.md`, `docs/BALANCE_REPORT_2.4.0.md`, `docs/BALANCE_REPORT_CLASSIC_2.4.0.md`.

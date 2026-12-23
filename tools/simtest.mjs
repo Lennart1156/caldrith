@@ -1548,7 +1548,7 @@ const NAVAL_MATCHES = [
   const report = formatReport(analysis, { scenarios: 1, mapTypes: [m1.mapType], mapSizes: [m1.mapSize], maxSeconds: 30, adjustments: [] });
   check('balance framework: analysis aggregates all eight civilizations and report has all sections',
     analysis.civRows.length === 8 && analysis.ranked.length === 8 && analysis.civRows.reduce((s, r) => s + r.games, 0) === 2 &&
-    ['## Method', '## Civilization summary', '### Unique units', '### Economic bonuses', '### Civilization-specific technologies', '### Age progression', '## Proposed and applied adjustments'].every(h => report.includes(h)),
+    ['## Method', '## Civilization summary', '### Victory types', '### Unique units', '### Economic bonuses', '### Civilization-specific technologies', '### Age progression', '## Balance changes from earlier passes'].every(h => report.includes(h)),
     `reportChars=${report.length}`);
   check('balance framework: unique-unit and technology studies reference every civilization',
     analysis.uuRows.length === 8 && analysis.techRows.length === 8 && analysis.econRows.length === 8 && analysis.uuRows.every(u => u.cost > 0 && u.valueRatio > 0),

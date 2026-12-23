@@ -43,7 +43,7 @@ const app = {
   income: { food: 0, wood: 0, gold: 0, stone: 0 }, prevGathered: { food: 0, wood: 0, gold: 0, stone: 0 },
   idleVillagers: 0, acc: 0, incT: 0, hudT: 0, snapT: 0, autosaveT: 0, lastEvent: 0, endShown: false, mp: null,
   buildMenu: null, formation: 'box', lastCfg: null, lastAlertSound: 0, lastProposals: 0, agePrev: 0, zmode: 0, touch: { mode: 'select' },
-  mpHost: null, mpClient: null, mpRoster: null, spectating: false,
+  mpHost: null, mpClient: null, mpRoster: null, spectating: false, reconnectTimer: 0, reconnectTries: 0,
 };
 
 const STAGE = () => { /* debug hook (no-op) */ };
@@ -271,10 +271,23 @@ function sendHostSnapshot() {
   } catch (e) { console.error('multiplayer snapshot error', e); }
 }
 function leaveMultiplayer(message, kind = 'bad') {
+  clearTimeout(app.reconnectTimer); app.reconnectTimer = 0; app.reconnectTries = 0;
   quitToMenu();
   if (app.ui && message) app.ui.toast(message, kind);
 }
+// A client whose connection dropped tries to rejoin the running match a few times before giving up.
+function tryReconnectClient() {
+  if (!app.net || app.screen !== 'game' || app.mp !== 'mpClient' || app.net.mode !== 'ws') return;
+  if ((app.reconnectTries || 0) >= 5) { leaveMultiplayer(t('The connection to the host was lost.'), 'bad'); return; }
+  app.reconnectTries = (app.reconnectTries || 0) + 1;
+  clearTimeout(app.reconnectTimer);
+  app.reconnectTimer = setTimeout(() => {
+    if (!app.net || app.screen !== 'game' || app.mp !== 'mpClient' || app.net.connected) return;
+    if (!app.net.reconnectOnline()) tryReconnectClient();
+  }, 400 + app.reconnectTries * 300);
+}
 function quitToMenu() {
+  clearTimeout(app.reconnectTimer); app.reconnectTimer = 0; app.reconnectTries = 0;
   if (app.net && (app.net.connected || app.net.lobby)) app.net.close();
   app.audio.stopAmbient();
   app.screen = 'menu'; app.mode = 'menu'; app.mp = null; app.g = null; app.paused = false; app.uiOpen = false;
@@ -983,15 +996,49 @@ function boot() {
       if (app.screen === 'game' && app.mode !== 'game') app.ui.toast(`${from}: ${text}`);
     },
     onPeerLeft(from) {
-      if (app.screen === 'game' && app.mp === 'mpClient' && app.net && app.net.lobby && app.net.lobby.hostId === from) {
-        leaveMultiplayer(t('The host left the match.'), 'bad');
-        return;
-      }
+      if (app.screen === 'game' && app.mp && app.net && app.net.lobby && app.net.lobby.hostId === from) return; // the relay sends the new host next
       if (app.ui) app.ui.toast(t('A player left the room.'));
+    },
+    onRejoined() {
+      app.reconnectTries = 0;
+      clearTimeout(app.reconnectTimer); app.reconnectTimer = 0;
+      if (app.ui) app.ui.toast(t('Reconnected to the match.'), 'good');
+    },
+    onHostChanged(hostId, isSelf) {
+      if (app.screen !== 'game' || !app.net || !app.net.lobby) return;
+      if (isSelf) {
+        if (app.mode !== 'mpClient' || !app.g) return;
+        const me = (app.mpRoster || []).find(r => r.id === app.net.id);
+        app.pid = me && Number.isInteger(me.pid) && me.pid >= 0 ? me.pid : 0;
+        app.mode = 'mpHost'; app.mp = 'mpHost';
+        app.mpHost = new HostSession(app.mpRoster || [], { lastSnapSeq: app.mpClient ? app.mpClient.lastSnapSeq : 0 });
+        app.mpClient = null; app.acc = 0; app.snapT = 0;
+        ensureAI(app.g);
+        app.ui.toast(t('You are now the host.'), 'good');
+        sendHostSnapshot();
+      } else {
+        if (app.mpClient) { app.mpClient.lastSnapSeq = -1; app.mpClient.lastTick = -1; app.mpClient.lastHash = null; }
+        app.ui.toast(t('A new host took over the match.'));
+      }
+    },
+    onPeerRejoined(from) {
+      if (app.screen === 'game' && app.mp === 'mpHost' && app.net.isHost) {
+        const r = (app.mpRoster || []).find(x => x.id === from);
+        if (r && app.net.lobby && !app.net.lobby.members.some(m => m.id === from)) {
+          app.net.lobby.members.push({ id: r.id, name: r.name, inGame: r.inGame !== false, spectator: !!r.spectator, pid: r.pid });
+        }
+        sendHostSnapshot();
+      }
+      if (app.ui) app.ui.toast(t('A player rejoined the match.'), 'good');
     },
     onClosed() {
       if (app.ui) app.ui.setMpStatus(t('Connection closed.'), false);
       if (app.screen === 'game' && app.mp) {
+        if (app.mp === 'mpClient' && app.net.mode === 'ws') {
+          if (app.ui && !app.reconnectTries) app.ui.toast(t('Connection lost. Reconnecting…'), 'bad');
+          tryReconnectClient();
+          return;
+        }
         const msg = app.mp === 'mpClient' ? t('The connection to the host was lost.') : t('Connection closed.');
         leaveMultiplayer(msg, 'bad');
       }

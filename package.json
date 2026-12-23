@@ -1,9 +1,9 @@
 {
   "name": "caldrith",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "private": true,
   "type": "module",
-  "description": "Caldrith 2.3.0 — The Living Realm Update: a browser real-time strategy game with a living historical Grand Strategy mode on one 2D/3D world map",
+  "description": "Caldrith 2.4.0 — The Crown & Covenant Update: a browser real-time strategy game with a living historical Grand Strategy mode on one 2D/3D world map",
   "license": "MIT",
   "homepage": "https://lennart1156.github.io/caldrith/",
   "repository": {

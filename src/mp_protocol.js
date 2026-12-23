@@ -228,7 +228,7 @@ export function stateDigest(save) {
 
 // Host-side command validation, replay protection and snapshot acknowledgement tracking.
 export class HostSession {
-  constructor(roster) {
+  constructor(roster, opts = {}) {
     let nextPid = 0;
     this.roster = (Array.isArray(roster) ? roster : []).map((r) => {
       const inGame = r.inGame !== false && !r.spectator;
@@ -238,7 +238,8 @@ export class HostSession {
     }).filter(r => r.id);
     this.byId = new Map(this.roster.map(r => [r.id, r]));
     this.lastSeq = new Map();
-    this.lastSnapSeq = 0;
+    // A host promoted after host migration continues the snapshot sequence it last received from the old host.
+    this.lastSnapSeq = Number.isInteger(opts.lastSnapSeq) && opts.lastSnapSeq >= 0 ? opts.lastSnapSeq : 0;
     this.snapHistory = [];
     this.acks = new Map();
     this.desyncs = [];

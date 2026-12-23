@@ -162,6 +162,7 @@ function emptyCivAgg(civ) {
 
 export function analyzeResults(matches, cfg = BALANCE_TEST) {
   const byCiv = {};
+  const victoryTypes = { conquest: 0, wonder: 0, relic: 0, timeout: 0 };
   for (const c of CIVS) byCiv[c.id] = emptyCivAgg(c);
   const scenarios = {};
   const addAvg = (o, k, v) => { o[k] += v; };
@@ -169,6 +170,8 @@ export function analyzeResults(matches, cfg = BALANCE_TEST) {
     if (!scenarios[m.scenarioId]) scenarios[m.scenarioId] = { id: m.scenarioId, games: 0, wins: {}, mapType: m.mapType, mapSize: m.mapSize, startAge: m.startAge || 0, durationSum: 0, timeouts: 0 };
     const sc = scenarios[m.scenarioId];
     sc.games++; sc.durationSum += m.duration; if (!m.finished) sc.timeouts++;
+    const outcome = !m.finished ? 'timeout' : (m.winnerReason || 'other');
+    victoryTypes[outcome] = (victoryTypes[outcome] || 0) + 1;
     for (const p of m.players) {
       const a = byCiv[p.civ];
       if (!a) continue;
@@ -257,7 +260,7 @@ export function analyzeResults(matches, cfg = BALANCE_TEST) {
   const econOver = econRows.filter(e => e.excessiveGather || e.excessiveTrade).map(e => e.civ);
   const techRows = CIVS.map(c => techStudy(c, byCiv[c.id]));
   return {
-    matches: matches.length, civRows, ranked, byCiv, scenarios, thresholds: th,
+    matches: matches.length, civRows, ranked, byCiv, scenarios, thresholds: th, victoryTypes,
     highWinRate: high, lowWinRate: low, averageAgeTimes: ages, ageOutliers,
     uuRows, uuOver, uuUnder, uuUnderused, econRows, econOver, fieldGather, fieldTrade, techRows,
     determinism: null,
@@ -387,6 +390,19 @@ export function formatReport(analysis, meta = {}) {
   const spread = analysis.ranked.length ? analysis.ranked[0].winRate - analysis.ranked[analysis.ranked.length - 1].winRate : 0;
   L.push(`- Win-rate spread from first to last: ${pct(spread)}. A single match never decides a change; the thresholds and repeat counts are set in \`BALANCE_TEST\` in \`src/config.js\`.`);
   L.push('');
+  L.push('### Victory types');
+  L.push('');
+  const vt = analysis.victoryTypes || {};
+  L.push('| Outcome | Matches |');
+  L.push('|---|---:|');
+  L.push(`| Conquest | ${vt.conquest || 0} |`);
+  L.push(`| Wonder | ${vt.wonder || 0} |`);
+  L.push(`| Relic | ${vt.relic || 0} |`);
+  L.push(`| Timeout (no winner) | ${vt.timeout || 0} |`);
+  if (vt.other) L.push(`| Other | ${vt.other} |`);
+  L.push('');
+  L.push('Counts cover every match in the matrix. Timeouts reached the match time cap without a winner.');
+  L.push('');
   L.push('### Scenario coverage');
   L.push('');
   L.push('| Scenario | Map | Size | Start | Games | Avg duration | Timeouts | Winner distribution |');
@@ -466,10 +482,12 @@ export function formatReport(analysis, meta = {}) {
     L.push('- No civilization deviated from the field average age timing by the review threshold (35 seconds or 12%).');
   }
   L.push('');
-  L.push('## Proposed and applied adjustments');
+  L.push('## Balance changes from earlier passes');
   L.push('');
   const adj = meta.adjustments || [];
   if (adj.length) {
+    L.push('The entries below record balance changes from earlier passes (1.4.0–2.0.0) and the review against this run. No balance value was changed for this report; the findings above are the evidence base for a later, repeated change.');
+    L.push('');
     for (const a of adj) {
       L.push(`- **${a.civ} — ${a.change}.** ${a.reason}`);
     }

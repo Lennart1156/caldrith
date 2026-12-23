@@ -1,4 +1,4 @@
-// Caldrith 2.2.0 multiplayer integration tests.
+// Caldrith 2.4.0 multiplayer integration tests.
 // Runs the real tools/server.mjs relay, the real src/net.js transport, real src/game.js
 // simulation and the shared src/mp_protocol.js session validation. No mock game logic.
 // Usage: node tools/multiplayer-test.mjs
@@ -36,6 +36,7 @@ const { Net } = await import('../src/net.js');
 const { Game } = await import('../src/game.js');
 const { updateGame } = await import('../src/sim.js');
 const { DEFAULT_MATCH, CIVS, TS } = await import('../src/config.js');
+const { initAllAI, updateAI } = await import('../src/ai.js');
 const {
   buildMultiplayerCfg, HostSession, ClientSession, stateDigest, sanitizeAction, MP_MAX_PLAYERS, MP_MAX_MEMBERS,
 } = await import('../src/mp_protocol.js');
@@ -104,6 +105,32 @@ class TestClient {
       onChat: (from, text) => { this.chat.push({ from, text }); },
       onPeerLeft: (from) => { this.peerLeft.push(from); if (this.lobby && this.lobby.hostId === from) this.hostGone = true; },
       onClosed: () => { this.closedEvents++; this.isClosed = true; },
+      onRejoined: () => {
+        this.rejoined = (this.rejoined || 0) + 1;
+        if (this.clientSession) { this.clientSession.lastSnapSeq = -1; this.clientSession.lastTick = -1; this.clientSession.lastHash = null; }
+      },
+      onHostChanged: (hostId, isSelf) => {
+        this.hostChanges = (this.hostChanges || 0) + 1; this.currentHost = hostId;
+        if (isSelf) {
+          this.promoted = (this.promoted || 0) + 1;
+          const seedSeq = this.clientSession ? this.clientSession.lastSnapSeq : 0;
+          this.hostSession = new HostSession(this.startInfo.roster, { lastSnapSeq: seedSeq });
+          this.clientSession = null;
+          if (this.game) makeSnapshot(this);
+        } else if (this.clientSession) {
+          this.clientSession.lastSnapSeq = -1; this.clientSession.lastTick = -1; this.clientSession.lastHash = null;
+        }
+      },
+      onPeerRejoined: (from) => {
+        this.rejoinedPeers = (this.rejoinedPeers || 0) + 1; this.lastRejoinedPeer = from;
+        if (this.hostSession && this.net.isHost && this.game) {
+          if (this.lobby && !this.lobby.members.some(m => m.id === from)) {
+            const r = (this.startInfo?.roster || []).find(x => x.id === from);
+            if (r) this.lobby.members.push({ id: r.id, name: r.name, inGame: r.inGame !== false, spectator: !!r.spectator, pid: r.pid });
+          }
+          makeSnapshot(this);
+        }
+      },
     });
     active.add(this);
   }
@@ -793,22 +820,94 @@ section('Disconnects: guest loss, host loss, host migration');
   check('Dropped guest stops receiving and cannot apply new state', g2.lastSeq < p.seq + 1 && g2.net.connected === false);
   closeAll();
 
-  // Unexpected host disconnect.
+  // Unexpected host disconnect in a two-player match: the remaining client is promoted.
   room = `droph_${runId}`;
   s = await setupRoom(room, ['Host', 'Guest'], { base: baseCfg({ players: 2, seed: 1818 }) });
   host = s.host; const guest = s.guests[0];
   await syncAll(host, s.clients, 15, 15);
   const hostId = host.net.id;
+  const guestSeqBefore = guest.lastSeq;
   host.net.ws.close();
   await waitFor(() => host.closedEvents >= 1, 2500, 'host closed callback');
   await waitFor(() => guest.peerLeft.includes(hostId), 3000, 'guest notices host loss');
-  check('Client is told when the host disconnects', guest.peerLeft.includes(hostId) && guest.hostGone === true && guest.lobby.hostId === hostId);
+  await waitFor(() => guest.promoted === 1 && guest.net.isHost === true, 3000, 'guest promoted to host');
+  check('Client is told when the host disconnects', guest.peerLeft.includes(hostId) && guest.hostGone === true && guest.lobby.hostId === guest.net.id);
   check('Host itself sees the connection close and cannot send more snapshots', host.closedEvents === 1 && host.net.connected === false);
-  const lastSeq = guest.lastSeq; await sleep(150);
-  check('Client does not silently continue as if the match were alive', guest.lastSeq === lastSeq && guest.hostGone === true);
+  check('Remaining client is promoted to host instead of waiting for a dead match', guest.promoted === 1 && guest.net.isHost === true && !!guest.hostSession && guest.hostSession.lastSnapSeq === guestSeqBefore + 1 && guest.lobby.hostId === guest.net.id);
+  await sleep(60);
+  check('New host continues the snapshot sequence from its last authoritative snapshot', guest.hostSession.lastSnapSeq === guestSeqBefore + 1 && guest.lastSeq === guestSeqBefore);
   closeAll();
-  skip('Host migration after host disconnect', 'not implemented: clients are notified and the match ends; no host election or state transfer exists');
-  skip('Mid-match reconnect and state resync for a dropped player', 'not implemented: a dropped player cannot rejoin a running match; the relay answers match_started');
+
+  // Mid-match reconnect: a dropped guest rejoins the running match.
+  room = `recon_${runId}`;
+  s = await setupRoom(room, ['Host', 'G1', 'G2'], { base: baseCfg({ players: 3, seed: 2121 }) });
+  host = s.host; const [rg1, rg2] = s.guests;
+  await syncAll(host, s.clients, 30, 15);
+  const rg2id = rg2.net.id; const rg2pid = rg2.pid;
+  rg2.net.ws.close();
+  await waitFor(() => host.peerLeft.includes(rg2id), 2500, 'host notices dropped guest');
+  await waitFor(() => !host.lobby.members.some(m => m.id === rg2id), 2500, 'host removes dropped guest');
+  check('Reconnect setup: the dropped guest is removed before it rejoins', !host.lobby.members.some(m => m.id === rg2id) && rg2.net.connected === false && !!rg2.net.lobby.members.find(m => m.id === rg2id));
+  const rgSeqBefore = rg2.lastSeq;
+  check('Dropped client opens a fresh connection with the same peer id', rg2.net.reconnectOnline() === true);
+  await waitFor(() => rg2.net.connected && rg2.rejoined === 1, 3000, 'rejoin confirmation');
+  await waitFor(() => rg2.lastSeq > rgSeqBefore && !!rg2.game && sameDigest(rg2.game, host.game), 5000, 'fresh snapshot after rejoin');
+  check('Reconnected client gets a full authoritative snapshot with the latest state checksum', rg2.lastSeq > rgSeqBefore && sameDigest(rg2.game, host.game) && host.lobby.members.some(m => m.id === rg2id) && rg2.pid === rg2pid);
+  const rv = host.game.units.find(u => u.owner === rg2pid && u.type === 'villager' && !u.garrison && !u.dead);
+  const rt = freeLandTarget(host.game, rv, rg2pid);
+  const rcmdBefore = host.cmdResults.length;
+  rg2.net.sendCommand(rg2pid, { type: 'order', units: [rv.id], order: { type: 'move', x: rt.x, y: rt.y } });
+  await waitFor(() => host.cmdResults.length === rcmdBefore + 1, 2500, 'rejoined client command');
+  const rres = host.cmdResults[host.cmdResults.length - 1];
+  check('Reconnected client can command its own realm again', rres.ok === true && rres.simOk === true && rres.pid === rg2pid);
+  const rp = await syncAll(host, s.clients, 30, 10);
+  check('Reconnected client keeps receiving snapshots with the other peers', rg2.lastSeq === rp.seq && rg1.lastSeq === rp.seq && sameDigest(rg2.game, host.game) && sameDigest(rg1.game, host.game));
+  closeAll();
+
+  // Host migration in a three-client match with an AI opponent and an active battle.
+  room = `migr_${runId}`;
+  s = await setupRoom(room, ['Host', 'G1', 'G2'], { base: baseCfg({ players: 4, seed: 2222 }) });
+  host = s.host; const [mg1, mg2] = s.guests;
+  initAllAI(host.game); // the authoritative host initialises AI opponents, as the real game loop does
+  await syncAll(host, s.clients, 20, 10);
+  // Active battle: a host swordsman and a guest swordsman fight near the centre of the map.
+  const spot = freeLandTarget(host.game, host.game.units.find(u => u.owner === 0 && u.type === 'villager' && !u.garrison), 0);
+  const bAtt = host.game.addUnit('swordsman', 0, spot.x, spot.y);
+  const bDef = host.game.addUnit('swordsman', mg1.pid, spot.x + 12, spot.y);
+  host.game.act(0, { type: 'order', units: [bAtt.id], order: { type: 'attack', targetId: bDef.id } });
+  await syncAll(host, s.clients, 90, 15, 10);
+  const attId = bAtt.id, defId = bDef.id;
+  const uAttStart = host.game.byId.get(attId), uDefStart = host.game.byId.get(defId);
+  const battleStarted = !uAttStart || !uDefStart || uAttStart.dead || uDefStart.dead || uAttStart.hp < uAttStart.maxHp || uDefStart.hp < uDefStart.maxHp;
+  check('Migration setup: AI opponent and an active battle are present', host.game.players.some(p => p.isAI) && battleStarted);
+  host.net.ws.close();
+  await waitFor(() => host.closedEvents >= 1, 2500, 'migration host closed');
+  await waitFor(() => mg1.promoted === 1 && mg1.net.isHost === true, 3000, 'G1 promoted to host');
+  await waitFor(() => mg1.lobby.hostId === mg1.net.id && mg2.lobby.hostId === mg1.net.id && mg2.hostChanges >= 1, 3000, 'host change propagated');
+  check('Relay elects the first remaining player as the new host and tells every peer', mg1.net.isHost === true && mg2.net.isHost === false && mg1.lobby.hostId === mg1.net.id && mg2.lobby.hostId === mg1.net.id && mg1.hostSession.roster.length === 3);
+  const migPkt = makeSnapshot(mg1);
+  await waitFor(() => mg2.lastSeq === migPkt.seq && !!mg2.game && sameDigest(mg2.game, mg1.game), 5000, 'migration snapshot');
+  check('New host and surviving client continue from the same state checksum', sameDigest(mg1.game, mg2.game) && mg2.lastSeq === migPkt.seq && mg2.lastHash === migPkt.hash);
+  const aiPlayer = mg1.game.players.find(p => p.isAI);
+  const aiBefore = { units: mg1.game.units.filter(u => u.owner === aiPlayer.id && !u.dead).length, gathered: aiPlayer.stats.gatheredTotal || 0, buildings: mg1.game.buildings.filter(b => b.owner === aiPlayer.id).length };
+  const uAttMid = mg1.game.byId.get(attId), uDefMid = mg1.game.byId.get(defId);
+  for (let i = 0; i < 2400; i++) { for (const p of mg1.game.players) if (p.isAI) updateAI(mg1.game, p.id, DT); updateGame(mg1.game, DT); }
+  const uAttAfter = mg1.game.byId.get(attId), uDefAfter = mg1.game.byId.get(defId);
+  const battleContinues = !!uAttMid && !!uDefMid ? (!uAttAfter || !uDefAfter || uAttAfter.dead || uDefAfter.dead || uAttAfter.hp !== uAttMid.hp || uDefAfter.hp !== uDefMid.hp) : true;
+  const aiAfter = { units: mg1.game.units.filter(u => u.owner === aiPlayer.id && !u.dead).length, gathered: aiPlayer.stats.gatheredTotal || 0, buildings: mg1.game.buildings.filter(b => b.owner === aiPlayer.id).length };
+  const aiContinues = aiAfter.units !== aiBefore.units || aiAfter.gathered !== aiBefore.gathered || aiAfter.buildings !== aiBefore.buildings;
+  check('Active battle continues on the new host', battleContinues);
+  check('AI opponents keep playing on the new host', aiPlayer.isAI === true && aiContinues);
+  const mv = mg1.game.units.find(u => u.owner === mg2.pid && u.type === 'villager' && !u.garrison && !u.dead);
+  const mt = freeLandTarget(mg1.game, mv, mg2.pid);
+  const mcmdBefore = mg1.cmdResults.length;
+  mg2.net.sendCommand(mg2.pid, { type: 'order', units: [mv.id], order: { type: 'move', x: mt.x, y: mt.y } });
+  await waitFor(() => mg1.cmdResults.length === mcmdBefore + 1, 2500, 'client command after migration');
+  const mres = mg1.cmdResults[mg1.cmdResults.length - 1];
+  check('Surviving client can command the new host after migration', mres.ok === true && mres.simOk === true && mres.pid === mg2.pid);
+  const migEnd = await syncAll(mg1, [mg1, mg2], 30, 10);
+  check('Match continues and snapshots stay in sync after migration', mg2.lastSeq === migEnd.seq && mg2.lastHash === migEnd.hash && sameDigest(mg2.game, mg1.game));
+  closeAll();
 }
 
 // ------------------------------------------------------------------ 12. local BroadcastChannel transport

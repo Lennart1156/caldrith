@@ -873,7 +873,7 @@ section('Save, load, shared state and 3D modules');
   s.settings.historyYear = 1066; s.settings.mapMode = 'terrain';
   const saveRes = saveToSlot(storage, 1, s);
   check('save slot writes a preview with schema and metadata', saveRes.ok && saveRes.meta.schema === GS_SCHEMA && saveRes.meta.gameVersion === GS_GAME_VERSION && saveRes.meta.country === 'Iberia' && saveRes.meta.date === formatDate(s.date));
-  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 6 && GS_GAME_VERSION === '2.3.0' && saveRes.meta.worldDetail === 'expanded');
+  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 6 && GS_GAME_VERSION === '2.4.0' && saveRes.meta.worldDetail === 'expanded');
   check('Classic RTS save keys are untouched by GS saves', !storage.getItem('ec_save_0') && Object.keys(Object.fromEntries(storage.m)).every(k => k.startsWith('gs_save_')));
   const listed = listSaves(storage);
   check('save list contains slot 1 and other slots empty', listed.length === 8 && listed.find(x => x.slot === 1)?.empty === false && listed.find(x => x.slot === 2)?.empty === true);
@@ -1091,7 +1091,7 @@ section('1.7.0 deep simulation: projects, region profiles, diplomacy, chains and
   check('trade hub level, specialisation and landmarks follow real buildings', provinceTradeHubLevel(provP) >= 3 && provinceTradeHubLevel(provP) > hubBefore && provinceSpecialization(provP) === 'trade' && provP.landmarks.includes('merchant_exchange') && provP.landmarks.includes('great_market') && !!GS_PROVINCE_ROLES.trade && !!GS_LANDMARKS.merchant_exchange);
   const maxIntegration = Math.max(...countryProvinces(sP, 'iberia').map(p => provinceIntegration(sP, p)));
   check('regional integration rewards developed neighbouring provinces', maxIntegration > 0 && Number.isFinite(maxIntegration));
-  check('strategic resource balance and shortage fields exist after simulation', !!cP.resourceBalance && typeof cP.resourceBalance.iron === 'object' && Array.isArray(cP.shortages) && typeof cP.overextension === 'number' && GS_PROJECTS.length === 6 && GS_CHAIN_EVENTS.length === 16 && GS_BUILDINGS.some(b => b.id === 'exchange'));
+  check('strategic resource balance and shortage fields exist after simulation', !!cP.resourceBalance && typeof cP.resourceBalance.iron === 'object' && Array.isArray(cP.shortages) && typeof cP.overextension === 'number' && GS_PROJECTS.length === 14 && GS_CHAIN_EVENTS.length === 32 && GS_BUILDINGS.some(b => b.id === 'exchange'));
 
   // --- Diplomacy: aid, loans, swap, conference, mediation, coalition
   const gD = newGame({ seed: 1703 }); const sD = gD.state; const cD = sD.countries.iberia; cD.treasury = 3000; cD.influence = 120;
@@ -2083,6 +2083,117 @@ section('2.3.0 living realm: identities, society, diplomacy, AI transparency and
   const plOnly = t('Only {country}', { country: 'Francja' }); const plSoc = t('Put the economy first: unemployment is {unemployment}% and living standards are {living}/100.', { unemployment: 25, living: 25 });
   setLang('en');
   check('2.3.0 i18n: all new 2.3.0 interface, intent, decision and society texts are translated in German and Polish', deNewOk && plNewOk && deOnly.includes('Frankreich') && plOnly.includes('Francja') && deSoc.includes('25%') && deSoc.includes('100') && plSoc.includes('25%') && plSoc.includes('100'), `${deOnly} | ${plOnly}`);
+}
+
+// =================================================================== 16. 2.4.0 CROWN AND COVENANT
+section('2.4.0 crown and covenant: realm projects, realm event chains and fixes');
+{
+  // --- Realm projects: one unique long-term project per realm
+  const realmProjects = GS_PROJECTS.filter(def => def.country);
+  const sharedProjects = GS_PROJECTS.filter(def => !def.country);
+  check('2.4.0 projects: every realm owns exactly one realm project and all 14 projects resolve', sharedProjects.length === 6 && realmProjects.length === 8 && GS_PROJECTS.length === 14 && GS_COUNTRIES.every(def => realmProjects.filter(p => p.country === def.id).length === 1) && GS_PROJECTS.every(p => GS_PROJECT_BY_ID[p.id] === p));
+  check('2.4.0 projects: every realm project has a name, description, cost, duration, five levels and lasting effects', realmProjects.every(p => p.name && p.desc && p.cost && p.cost.gold > 0 && p.days > 0 && p.maxLevel === 5 && p.mods && Object.keys(p.mods).length >= 3 && p.provinceBoost && p.icon));
+
+  const gP = newGame({ seed: 2401 }); const sP = gP.state; const cP = sP.countries.iberia;
+  cP.treasury = 5000; cP.resources.timber = 500; cP.resources.stone = 500; cP.resources.iron = 500;
+  const foreignP = realmProjects.find(p => p.country === 'francia');
+  const ownP = realmProjects.find(p => p.country === 'iberia');
+  const goldP = cP.treasury;
+  const foreignRes = startNationalProject(sP, cP, foreignP.id, true);
+  check('2.4.0 projects: a foreign realm project is rejected without cost', foreignRes.ok === false && /another realm/.test(foreignRes.reason) && cP.treasury === goldP && !cP.activeProject);
+  const costP = projectCost(sP, cP, ownP);
+  const ownRes = startNationalProject(sP, cP, ownP.id, true);
+  check('2.4.0 projects: a realm can start its own project with real cost and duration', ownRes.ok === true && cP.activeProject.id === ownP.id && near(cP.treasury, goldP - costP.gold, 0.02) && ownRes.days === projectDays(cP, ownP));
+  const modsBeforeP = effectiveModifiers(sP, cP.id);
+  const capP = sP.provinces[cP.capital]; const infraBeforeP = capP.infrastructure, devBeforeP = capP.development, econBeforeP = capP.economy;
+  cP.activeProject.progress = cP.activeProject.days - 1;
+  processProjects(sP);
+  const modsAfterP = effectiveModifiers(sP, cP.id);
+  const modsDiffOk = Object.entries(ownP.mods).every(([k, v]) => (modsAfterP[k] || 0) >= (modsBeforeP[k] || 0) + v - 1e-9);
+  check('2.4.0 projects: completion raises the level, applies nationwide modifiers and writes history', projectLevel(cP, ownP.id) === 1 && !cP.activeProject && modsDiffOk && sP.history.some(h => h.key === 'history.projectDone' && h.vars && h.vars.project === ownP.name));
+  check('2.4.0 projects: completion boosts the realm’s own provinces through the existing province effects', capP.infrastructure > infraBeforeP || capP.development > devBeforeP || capP.economy > econBeforeP);
+  const sPL = deserializeState(serializeState(sP));
+  const modsLoadedP = effectiveModifiers(sPL, 'iberia');
+  check('2.4.0 projects: realm project levels and their modifiers survive save and load', sPL.countries.iberia.projects[ownP.id] === 1 && Object.entries(ownP.mods).every(([k, v]) => (modsLoadedP[k] || 0) >= (modsBeforeP[k] || 0) + v - 1e-9) && sPL.schema === GS_SCHEMA);
+  const ctxP = { game: gP, state: sP, ui: { selProvince: cP.capital, viewCountry: 'iberia', panel: 'economy', mapMode: 'political' }, lang: 'en', langs: ['en', 'de', 'pl'] };
+  const econHtmlP = renderPanel(ctxP, 'economy');
+  const byzP = realmProjects.find(p => p.country === 'byzantium');
+  check('2.4.0 projects: the projects panel shows the own realm project and hides foreign realm projects', econHtmlP.includes(ownP.name) && econHtmlP.includes('Realm project') && !econHtmlP.includes(foreignP.name) && !econHtmlP.includes(byzP.name));
+
+  // AI considers and completes its own project under the same rules (no bonuses or discounts)
+  const gA = newGame({ seed: 2402 }); const sA = gA.state; const cA = sA.countries.francia;
+  const ownA = realmProjects.find(p => p.country === 'francia');
+  for (const def of sharedProjects) cA.projects[def.id] = def.maxLevel;
+  cA.treasury = 3000; cA.resources.timber = 800; cA.resources.stone = 800; cA.resources.iron = 800;
+  cA.stability = 60; cA.warExhaustion = 0; cA.activeProject = null;
+  aiThink(sA, cA);
+  check('2.4.0 projects: AI realms start their own realm project when shared projects are complete', !!cA.activeProject && cA.activeProject.id === ownA.id);
+  gA.simulateDays(320);
+  const foreignOwnedByAI = realmProjects.filter(p => p.country !== 'francia' && (cA.projects[p.id] || 0) > 0).length;
+  check('2.4.0 projects: AI realms complete their own realm project under normal rules and never foreign ones', (cA.projects[ownA.id] || 0) >= 1 && (cA.projects[ownA.id] || 0) <= 5 && foreignOwnedByAI === 0);
+
+  // --- Realm chains: one chain per realm, trigger gating, choices, tempMods and history
+  const realmChains = {};
+  for (const def of GS_CHAIN_EVENTS) if (def.country) { (realmChains[def.chain] = realmChains[def.chain] || []).push(def); }
+  check('2.4.0 chains: every realm has one realm-specific chain of two stages', Object.keys(realmChains).length === 8 && GS_COUNTRIES.every(def => Object.values(realmChains).filter(st => st[0].country === def.id && st.length === 2 && st[0].stage === 0 && st[1].stage === 1).length === 1) && GS_CHAIN_EVENTS.length === 32);
+  const effectKeys = new Set(['gold', 'food', 'stability', 'legitimacy', 'prestige', 'influence', 'population', 'unrest', 'estate', 'tempMods', 'mods', 'relationAll', 'crisisRelief', 'inflationRelief', 'provinceEffect', 'provinceBoost', 'vassalEffect']);
+  const newChainDefs = GS_CHAIN_EVENTS.filter(def => def.country);
+  const shapesOk = newChainDefs.every(def => def.title && def.desc && Array.isArray(def.choices) && def.choices.length >= 2 && def.choices.every(ch => ch.text && ch.effects && Object.keys(ch.effects).length > 0));
+  const effectsOk = newChainDefs.every(def => def.choices.every(ch => Object.entries(ch.effects).every(([k, v]) => {
+    if (!effectKeys.has(k)) return false;
+    if (k === 'estate') return Object.keys(v).every(e => GS_ESTATE_KEYS.includes(e)) && Object.values(v).every(x => typeof x === 'number');
+    if (k === 'tempMods') return typeof v.days === 'number' && v.days > 0 && !!v.mods && Object.values(v.mods).every(x => typeof x === 'number');
+    if (k === 'provinceBoost') return Object.values(v).every(x => typeof x === 'number' || (x && typeof x === 'object'));
+    if (k === 'relationAll' || k === 'crisisRelief' || k === 'inflationRelief') return typeof v === 'number';
+    if (k === 'mods' || k === 'provinceEffect' || k === 'vassalEffect') return v && typeof v === 'object';
+    return typeof v === 'number';
+  })));
+  const choiceTexts = new Set(newChainDefs.flatMap(def => def.choices.map(ch => ch.text)));
+  check('2.4.0 chains: all 16 realm chain events have titles, descriptions, two distinct choices and real effect fields only', newChainDefs.length === 16 && shapesOk && effectsOk && new Set(newChainDefs.map(def => def.id)).size === 16 && newChainDefs.every(def => def.choices[0].text !== def.choices[1].text) && choiceTexts.size === 32);
+
+  const gC = newGame({ seed: 2403 }); const sC = gC.state;
+  sC.wars = [];
+  for (const c of Object.values(sC.countries)) {
+    c.peaceDays = 3700; c.stability = 65; c.legitimacy = 60; c.treasury = 600; c.warExhaustion = 0; c.unrest = 40;
+    c.lastSuccessionDay = sC.dayCount; c.lastWarLostDay = sC.dayCount; c.tradeIncome = 25;
+  }
+  for (const p of Object.values(sC.provinces)) {
+    if (p.controller !== p.owner) continue;
+    p.buildings = { ...(p.buildings || {}), market: 3, exchange: 1, port: 2 };
+  }
+  let gateOk = true, gateDetail = '';
+  for (const [chain, stages] of Object.entries(realmChains)) {
+    const def0 = stages[0], rightC = sC.countries[def0.country], wrongC = sC.countries[def0.country === 'iberia' ? 'francia' : 'iberia'];
+    if (chainTriggerMet(sC, wrongC, def0, chainContext(sC, wrongC, def0))) { gateOk = false; gateDetail = chain + ' wrong country'; break; }
+    const ctx0 = chainContext(sC, rightC, def0);
+    if (!ctx0 || !chainTriggerMet(sC, rightC, def0, ctx0)) { gateOk = false; gateDetail = chain + ' stage 0 not triggered'; break; }
+    const def1 = stages[1];
+    rightC.chains[chain] = def1.provinceContext ? { stage: 1, provinceId: countryProvinces(sC, rightC.id).find(p => p.controller === rightC.id).id } : { stage: 1 };
+    const ctx1 = chainContext(sC, rightC, def1);
+    if (chainTriggerMet(sC, wrongC, def1, ctx1) || !ctx1 || !chainTriggerMet(sC, rightC, def1, ctx1)) { gateOk = false; gateDetail = chain + ' stage 1 gate'; break; }
+    delete rightC.chains[chain];
+  }
+  check('2.4.0 chains: every realm chain stage triggers from real state for its own realm only', gateOk, gateDetail);
+
+  const gR = newGame({ seed: 2404 }); const sR = gR.state; const cR = sR.countries.francia;
+  const defFR = GS_CHAIN_EVENT_BY_ID.chain_francian_bailiffs;
+  const modsCountBefore = (cR.modifiers || []).length;
+  const adminBeforeR = effectiveModifiers(sR, 'francia').adminMult || 0;
+  const evR = { id: sR.nextId.event++, eventId: defFR.id, countryId: 'francia', day: sR.dayCount };
+  sR.events.queue.push(evR);
+  const resR = resolveEventChoice(sR, evR.id, 0);
+  const tempR = (cR.modifiers || []).find(m => m.id === 'event_chain_francian_bailiffs_temp');
+  const adminAfterR = effectiveModifiers(sR, 'francia').adminMult || 0;
+  check('2.4.0 chains: resolving a realm chain choice advances the chain, applies temporary modifiers and writes world history', resR.ok === true && cR.chains.capetian_crown.stage === 1 && (cR.modifiers || []).length === modsCountBefore + 1 && !!tempR && tempR.expiresDay === sR.dayCount + 1825 && near(tempR.mods.adminMult, 0.04, 1e-9) && adminAfterR > adminBeforeR && sR.history.some(h => h.key === 'history.eventChoice' && h.vars && h.vars.title === defFR.title));
+
+  // --- Translations for all new 2.4.0 strings
+  const newKeys = [...realmProjects.flatMap(p => [p.name, p.desc]), ...newChainDefs.flatMap(def => [def.title, def.desc, ...def.choices.map(ch => ch.text)]), 'Realm project', 'Reconnecting…', 'Connection lost. Reconnecting…', 'Reconnected to the match.', 'You are now the host.', 'A new host took over the match.', 'A player rejoined the match.'];
+  setLang('de'); const deBad = newKeys.filter(k => { const tr = t(k); return !tr || tr === k; });
+  const deProv = t(GS_CHAIN_EVENT_BY_ID.chain_british_staple.title, { province: 'London' });
+  setLang('pl'); const plBad = newKeys.filter(k => { const tr = t(k); return !tr || tr === k; });
+  const plProv = t(GS_CHAIN_EVENT_BY_ID.chain_british_staple.title, { province: 'Londyn' });
+  setLang('en');
+  check('2.4.0 i18n: all realm project, realm chain and multiplayer reconnect texts are translated in German and Polish', newKeys.length === 87 && deBad.length === 0 && plBad.length === 0 && deProv.includes('London') && plProv.includes('Londyn') && t(GS_CHAIN_EVENT_BY_ID.chain_iberian_pilgrims.title) === 'The Pilgrim Road', `${deBad.slice(0, 3).join('|')} / ${plBad.slice(0, 3).join('|')}`);
 }
 
 // =================================================================== SUMMARY

@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy AI Design
 
-Version 2.3.0 (The Living Realm Update; AI intentions and social reaction added, 2.2.0 AI statecraft retained) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
+Version 2.4.0 (The Crown & Covenant Update; realm project and realm chain AI added, 2.3.0 AI intentions and social reaction retained) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
 
 ## 1. Goals
 
@@ -123,7 +123,7 @@ The eight starting realms cover expansionist, balanced, naval (two realms), defe
 
 ## 10. Tests and observed behaviour
 
-`tools/gstest.mjs` (521 passed, 0 failed in 2.3.0) covers AI behaviour through:
+`tools/gstest.mjs` (536 passed, 0 failed in 2.4.0) covers AI behaviour through:
 
 - **Difficulty and explainability checks:** ordering of `GS_AI_DIFFICULTIES`, identical start resources across Easy and Expert, every AI realm has `lastPlan` with a valid difficulty and plan fields, threat scores are sorted, and a war raises threat and adds the `at_war` factor;
 
@@ -189,3 +189,12 @@ Version 2.3.0 adds no AI bonuses. It makes the existing AI more readable and mor
 - **Intentions in Intelligence.** Exported `aiIntentions(state, c)` derives, from current goals, wars, cycle, society summary and finances: the primary objective, an economic priority (`balanced`, `recovery`, `war_footing`, `development`, `trade`), a military intention (`peace`, `defend`, `prepare`, `attack`, ...), a diplomatic intention, the social condition (`stable`, `strained`, ...), and reason tags (war, recession, depression, high unemployment, low living standards, shortages, low treasury, debt, growth). `aiExplain` stores this in `lastPlan.intentions`; the Intelligence panel shows these lines with translated labels and reason phrases. The values are derived from the same state the player can inspect, not hidden information.
 - **Classic RTS victory-threat response (`src/ai.js`).** `findVictoryThreat(g, pid, st, naval, base)` checks enemy players with an active Wonder timer of 30 s or more (150 s or less remaining) or a winning Relic lead with a timer of 30 s or more (120 s or less remaining); only targets reachable by land are answered (`reachablePointNear` finds a reachable spot near the target; a Wonder or relic across water is not detected yet). `updateAI` enters an emergency attack with a minimum force of `max(3, ceil(attackThreshold * 0.4))` and gives the order immediately when there is no current threat or when 45 s or less remain. An attack already in progress is redirected to the Wonder or Relic instead of running out the clock. Wonder threats are attacked directly; relic threats attack-move to the relic while keeping the relic as the objective. The victory state is cleared when a normal attack begins or the AI retreats. The old `p.age >= 1` gate was removed so early rushes are answered. Tested by `simtest.mjs` Test 17 (7 checks).
 - **Tests and limits.** `gstest.mjs` section 15 tests intentions across prepared states, social weakness effects and decision logging, plus the 360-day cooldown and goal-ordering rule. Limits: social reaction changes priorities and budgets, not new construction types; intentions are a classification of existing behaviour, not a separate planner; Classic threat response covers land-reachable targets only (a Wonder or relic across water is not detected yet); `simtest.mjs` Test 17 checks it in 7 headless checks (no timer no threat; Wonder with timer 60, i.e. 120 s left, detected and army closes >100 px in 20 s; an AI already attacking switches to the Wonder; Relic lead with timer 60, i.e. 90 s left, detected and army attack-moves to the relic), but browser rendering was not viewed.
+
+## 2.4.0 — realm projects, realm chains and temporary modifiers
+
+Version 2.4.0 adds no AI bonuses either. It gives AI realms their own long-term building project, lets them take part in realm event chains and makes temporary event modifiers count in AI choices:
+
+- **Realm projects.** `aiProjects` in `ai.js` filters out projects whose `country` is not the AI realm, and scores the realm's own project higher (a flat bonus, with an extra bonus for the first level), so AI realms start and complete their own national project through the same validated `startNationalProject` path and pay the same costs. `processProjects` drops a foreign project from any active list as a safety net.
+- **Realm chains.** The 16 new realm events carry a `country` field. `chainTriggerMet` in `politics.js` rejects a stage whose country does not match, so AI and player realms only see their own realm's chains; AI choice scoring works on the same effects as the player's choices (gold, prestige, estates, `tempMods`, `provinceBoost`).
+- **Temporary modifiers in choices.** `chooseAIEvent` now also reads `e.tempMods` (as well as the earlier top-level `tempMods`), so AI choices value timed modifiers that `applyEffects` now really applies. Before 2.4.0, `effects.tempMods` was ignored in resolution and therefore also invisible to the AI.
+- **Tests and limits.** `gstest.mjs` section 16 checks that an AI realm starts and completes its own realm project, that the AI skips foreign projects, the country gate for both chain stages, AI/player choice resolution with `tempMods` and history, and translated UI text. Limits: AI project and chain choices use the existing utility heuristics, not a new planner; no long-run observer tournament was run specifically to tune every realm project's value (the balance matrix shows the overall economy, not per-project build counts); browser UI was not viewed.

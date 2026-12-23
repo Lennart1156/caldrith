@@ -513,6 +513,120 @@ export const GS_CHAIN_EVENTS = [
       { text: 'Grant the city a charter of self-government.', effects: { prestige: 2, stability: 2, estate: { burghers: 7, merchants: 5, guilds: 4, nobility: -3 } }, provinceBoost: { economy: 0.07, localMods: { taxMult: 0.02 }  } },
       { text: 'Keep the city under royal officials.', effects: { gold: 40, legitimacy: 2, estate: { officials: 5, nobility: 3, burghers: -6 } } },
     ] },
+
+  // 2.4.0 realm chains: one chain of two stages for each of the eight realms. The country field limits a chain to its realm;
+  // every trigger still depends on real state (peace, succession, trade hub, defeat, unrest).
+  // Iberia: frontier settlement -> pilgrim road
+  { id: 'chain_iberian_settlers', chain: 'iberian_frontier', stage: 0, country: 'iberia', category: 'Economic', trigger: 'long_peace', weight: 14, cooldownDays: 500,
+    title: 'Settlers for the Frontier', desc: 'Peace has brought settlers, mule trains and new ploughs to the frontier. The towns ask the crown to endow new villages beyond the old marches.',
+    choices: [
+      { text: 'Endow the frontier villages with land, seed and mules.', effects: { gold: -70, stability: 1, prestige: 2, estate: { peasantry: 5, nobility: 3, burghers: 2 }, tempMods: { days: 1825, mods: { foodMult: 0.04, popGrowth: 0.0008, marchSpeed: 0.03 } } } },
+      { text: 'Leave the frontier to the lords and their retainers.', effects: { stability: -1, estate: { nobility: 7, peasantry: -4, military: 3 } } },
+    ] },
+  { id: 'chain_iberian_pilgrims', chain: 'iberian_frontier', stage: 1, country: 'iberia', category: 'Economic', trigger: 'peace_high', weight: 14, cooldownDays: 600,
+    title: 'The Pilgrim Road', desc: 'Pilgrims now walk in safety to the holy city, and inns, hospitals and markets spring up along their road. The realm must decide who will guide and tax this traffic.',
+    choices: [
+      { text: 'Open the pilgrim road and endow hospices along it.', effects: { gold: -60, prestige: 4, stability: 2, estate: { clergy: 5, merchants: 4, burghers: 3 }, tempMods: { days: 3650, mods: { tradeMult: 0.04, prestigePerTurn: 0.08, cultureInfluence: 0.05 } } } },
+      { text: 'Tax the pilgrims and keep the road under crown officers.', effects: { gold: 80, legitimacy: 1, estate: { clergy: -4, officials: 4 } } },
+    ] },
+
+  // Francia: royal bailiffs -> assembly of the realm
+  { id: 'chain_francian_bailiffs', chain: 'capetian_crown', stage: 0, country: 'francia', category: 'Political', trigger: 'recent_succession', weight: 16, cooldownDays: 420,
+    title: 'The King’s Bailiffs', desc: 'A new king means new officers. The towns and lesser lords ask how far the royal domain and its bailiffs will reach.',
+    choices: [
+      { text: 'Send bailiffs into the royal domain to judge and collect dues.', effects: { gold: -60, legitimacy: 2, estate: { officials: 6, nobility: -3, peasantry: 3 }, tempMods: { days: 1825, mods: { taxMult: 0.04, adminMult: 0.04 } } } },
+      { text: 'Leave justice and dues to the great lords.', effects: { stability: 2, estate: { nobility: 8, peasantry: -4 } } },
+    ] },
+  { id: 'chain_francian_assembly', chain: 'capetian_crown', stage: 1, country: 'francia', category: 'Political', trigger: 'reform_movement', weight: 15, cooldownDays: 480,
+    title: 'An Assembly of the Realm', desc: 'Towns, clergy and lesser nobles demand a standing assembly to consent to taxes and advise the crown.',
+    choices: [
+      { text: 'Let the assembly of the realm meet and consent to taxes.', effects: { influence: -8, stability: 4, legitimacy: 1, estate: { burghers: 6, clergy: 4, peasantry: 4, nobility: -3 }, tempMods: { days: 3650, mods: { adminMult: 0.05, taxMult: 0.03, stability: 1 } } } },
+      { text: 'Rule without an assembly and humble its spokesmen.', effects: { gold: -50, stability: -3, estate: { burghers: -8, clergy: -4, officials: 4, nobility: 4 } } },
+    ] },
+
+  // Britannia: wool staple -> narrow sea trade
+  { id: 'chain_british_staple', chain: 'british_wool', stage: 0, country: 'britannia', category: 'Economic', trigger: 'trade_hub', provinceContext: 'trade_hub', weight: 16, cooldownDays: 480,
+    title: 'The Wool Staple of {province}', desc: 'Wool from the shires is gathered, weighed and sold in {province}. Merchants ask for a chartered staple and a walled hall.',
+    choices: [
+      { text: 'Charter the staple and build its hall and wharves.', effects: { gold: -70, prestige: 2, estate: { merchants: 6, burghers: 4, guilds: -2, peasantry: 2 } }, provinceBoost: { economy: 0.08, localMods: { tradeMult: 0.03 } } },
+      { text: 'Sell the staple rights to the highest bidder.', effects: { gold: 90, estate: { merchants: 3, officials: 3, guilds: -3 } } },
+    ] },
+  { id: 'chain_british_narrow_sea', chain: 'british_wool', stage: 1, country: 'britannia', category: 'Economic', trigger: 'long_peace', weight: 14, cooldownDays: 600,
+    title: 'The Narrow Sea Trade', desc: 'With the staple secure, merchants ask for convoy ships and a charter to carry wool and cloth across the Narrow Sea.',
+    choices: [
+      { text: 'Charter convoy ships and a company of the Narrow Sea trade.', effects: { gold: -80, prestige: 2, estate: { merchants: 6, guilds: 4, burghers: 4 }, tempMods: { days: 3650, mods: { tradeMult: 0.05, navalCap: 0.06, taxMult: 0.015 } } } },
+      { text: 'Keep the crown’s ships at home and lower the customs.', effects: { gold: -20, stability: 2, estate: { peasantry: 4, merchants: 2 }, tempMods: { days: 1825, mods: { tradeMult: 0.025, popGrowth: 0.0006 } } } },
+    ] },
+
+  // Germania: free cities -> imperial diet
+  { id: 'chain_germanic_cities', chain: 'germanic_diet', stage: 0, country: 'germania', category: 'Political', trigger: 'reform_movement', weight: 16, cooldownDays: 480,
+    title: 'The Free Cities Demand a Voice', desc: 'The chartered towns have grown rich and proud. Their burgomasters demand a seat in the imperial councils and firm charters for their markets.',
+    choices: [
+      { text: 'Confirm the city charters and let the towns send envoys.', effects: { gold: -50, stability: 2, estate: { burghers: 7, merchants: 5, guilds: 3, nobility: -4 }, tempMods: { days: 3650, mods: { tradeMult: 0.04, buildSpeed: 0.03, stability: 1 } } } },
+      { text: 'Place the towns under crown stewards.', effects: { gold: 40, legitimacy: 2, stability: -2, estate: { officials: 5, nobility: 4, burghers: -8, merchants: -4 } } },
+    ] },
+  { id: 'chain_imperial_diet', chain: 'germanic_diet', stage: 1, country: 'germania', category: 'Political', trigger: 'long_peace', weight: 14, cooldownDays: 600,
+    title: 'The Imperial Diet Convenes', desc: 'Princes, bishops and free cities gather in a general diet. They will confirm the imperial peace if the crown shares the power to tax and make war.',
+    choices: [
+      { text: 'Confirm the imperial peace and bind the diet to the crown.', effects: { influence: -8, prestige: 3, stability: 3, estate: { burghers: 5, officials: 4, nobility: 2 }, tempMods: { days: 3650, mods: { adminMult: 0.04, taxMult: 0.02, stability: 1 } } } },
+      { text: 'Dismiss the diet and rule by imperial decree.', effects: { gold: 30, legitimacy: 1, stability: -3, estate: { nobility: 4, officials: 3, burghers: -6, clergy: -3 } } },
+    ] },
+
+  // Italia: banking houses -> funded public debt
+  { id: 'chain_italian_banks', chain: 'italian_finance', stage: 0, country: 'italia', category: 'Economic', trigger: 'trade_hub', provinceContext: 'trade_hub', weight: 16, cooldownDays: 480,
+    title: 'The Bankers of {province}', desc: 'Banking families of {province} discount bills for half of Europe. They ask for patents of exchange and a hall beside the market.',
+    choices: [
+      { text: 'Grant the banking houses their patents and a merchant hall.', effects: { gold: -60, prestige: 2, estate: { merchants: 7, burghers: 4, guilds: -2 }, provinceBoost: { economy: 0.07, localMods: { tradeMult: 0.03, taxMult: 0.015 } } } },
+      { text: 'Tax the bankers’ profits and borrow from them on strict terms.', effects: { gold: 90, estate: { merchants: -4, officials: 4, clergy: 2 } } },
+    ] },
+  { id: 'chain_italian_debt', chain: 'italian_finance', stage: 1, country: 'italia', category: 'Economic', trigger: 'trade_hub_high', provinceContext: 'trade_hub_high', weight: 14, cooldownDays: 540,
+    title: 'The Public Debt of {province}', desc: 'The great houses of {province} offer to consolidate the crown’s loans into a funded public debt, paid from customs and secured on the city’s credit.',
+    choices: [
+      { text: 'Found a public debt secured on the customs of {province}.', effects: { influence: -6, prestige: 2, estate: { merchants: 6, burghers: 5, officials: 3, peasantry: -2 }, tempMods: { days: 3650, mods: { tradeMult: 0.04, taxMult: 0.02 } } }, provinceBoost: { economy: 0.06, localMods: { tradeMult: 0.02 } } },
+      { text: 'Refuse the debt and pay the bankers in coin.', effects: { gold: -90, legitimacy: 1, estate: { merchants: -5, officials: 3, guilds: 3 } } },
+    ] },
+
+  // Byzantium: restored themes -> league of the generals
+  { id: 'chain_byzantine_themes', chain: 'byzantine_restoration', stage: 0, country: 'byzantium', category: 'Military', trigger: 'recent_defeat', weight: 18, cooldownDays: 480,
+    title: 'The Themata Reborn', desc: 'After the defeat, the provinces ask to raise the old themes again: soldier-farmers holding land in return for service.',
+    choices: [
+      { text: 'Restore the themes and settle soldier-farmers on the land.', effects: { gold: -70, stability: 1, prestige: 1, estate: { peasantry: 5, military: 5, nobility: -3 }, tempMods: { days: 1825, mods: { armyDef: 0.06, recruitment: 0.04, supplyMult: 0.03 } } } },
+      { text: 'Hire mercenaries and pay them from the treasury.', effects: { gold: -60, prestige: 2, estate: { military: 4, merchants: -2, officials: 2 }, tempMods: { days: 1095, mods: { armyAtk: 0.04, armyDef: 0.015 } } } },
+    ] },
+  { id: 'chain_byzantine_strategoi', chain: 'byzantine_restoration', stage: 1, country: 'byzantium', category: 'Political', trigger: 'defeat_unrest', weight: 15, cooldownDays: 420,
+    title: 'The Strategoi’s League', desc: 'The generals of the themes have formed a league. They demand a permanent council of war and a share of the taxes for the armies.',
+    choices: [
+      { text: 'Create the council of war and grant the themes their tax share.', effects: { influence: -8, stability: 3, estate: { military: 6, peasantry: 4, nobility: -3, officials: 2 }, tempMods: { days: 3650, mods: { armyDef: 0.04, adminMult: 0.03, recruitment: 0.02 } } } },
+      { text: 'Dissolve the league and recall its generals.', effects: { stability: -3, estate: { military: -8, nobility: 4, officials: 3, peasantry: -3 } } },
+    ] },
+
+  // Scandinavia: summer fleet -> sea kingdom
+  { id: 'chain_norse_leidang', chain: 'norse_fleet', stage: 0, country: 'scandinavia', category: 'Military', trigger: 'recent_succession', weight: 16, cooldownDays: 420,
+    title: 'The New Jarl’s Fleet', desc: 'The thing has acclaimed a new ruler. Coastal districts offer to man the leidang, the summer fleet, if the crown confirms their old rights.',
+    choices: [
+      { text: 'Proclaim the leidang and confirm the coastal districts’ rights.', effects: { gold: -50, prestige: 2, stability: 2, estate: { peasantry: 4, military: 4, merchants: 3, nobility: -2 }, tempMods: { days: 1825, mods: { navalCap: 0.08, recruitment: 0.03, tradeMult: 0.02 } } } },
+      { text: 'Rely on the great men’s retinues and their ships.', effects: { stability: -1, estate: { nobility: 7, military: 2, peasantry: -4 } } },
+    ] },
+  { id: 'chain_norse_seas', chain: 'norse_fleet', stage: 1, country: 'scandinavia', category: 'Economic', trigger: 'long_peace', weight: 14, cooldownDays: 600,
+    title: 'The Sea Kingdom', desc: 'The fjords are quiet and the ships lie ready. Merchants and bonders ask for a royal charter to trade and settle across the northern seas.',
+    choices: [
+      { text: 'Charter trading voyages and settle the western isles.', effects: { gold: -70, prestige: 3, estate: { merchants: 6, peasantry: 4, military: 2 }, tempMods: { days: 3650, mods: { tradeMult: 0.045, navalCap: 0.05, prestigePerTurn: 0.05 } } } },
+      { text: 'Keep the fleet at home and turn to fishing and farming.', effects: { stability: 2, estate: { peasantry: 5, nobility: -2 }, tempMods: { days: 1825, mods: { foodMult: 0.04, popGrowth: 0.0006 } } } },
+    ] },
+
+  // Rus: river portage -> compact of the princes
+  { id: 'chain_rus_portages', chain: 'rus_river_trade', stage: 0, country: 'rus', category: 'Economic', trigger: 'trade_hub', provinceContext: 'trade_hub', weight: 16, cooldownDays: 480,
+    title: 'The River Portage of {province}', desc: 'Boats laden with furs, wax and timber are dragged over the portage at {province}. Merchants ask the prince to clear the way and charter their town.',
+    choices: [
+      { text: 'Clear the portage, charter the town and lower the tolls.', effects: { gold: -60, prestige: 2, estate: { merchants: 6, burghers: 4, peasantry: 2 }, provinceBoost: { economy: 0.07, infrastructure: 0.1, localMods: { tradeMult: 0.025 } } } },
+      { text: 'Raise the tolls and keep the portage for the prince’s men.', effects: { gold: 70, legitimacy: 1, estate: { officials: 4, merchants: -4, military: 2 } } },
+    ] },
+  { id: 'chain_rus_princes', chain: 'rus_river_trade', stage: 1, country: 'rus', category: 'Dynastic', trigger: 'recent_succession', weight: 15, cooldownDays: 480,
+    title: 'The Compact of the Princes', desc: 'The great towns and lesser princes will accept the new ruler if the prince swears a compact: a council, a common court and no new tolls without consent.',
+    choices: [
+      { text: 'Swear the compact and rule with the council of princes.', effects: { influence: -8, stability: 4, legitimacy: 2, estate: { burghers: 4, merchants: 4, nobility: 3, peasantry: 3 }, tempMods: { days: 3650, mods: { tradeMult: 0.035, adminMult: 0.04, supplyMult: 0.03 } } } },
+      { text: 'Refuse the compact and rule as the eldest prince alone.', effects: { prestige: 2, stability: -3, estate: { nobility: 4, military: 3, burghers: -6, merchants: -4 } } },
+    ] },
 ];
 export const GS_CHAIN_EVENT_BY_ID = Object.fromEntries(GS_CHAIN_EVENTS.map(e => [e.id, e]));
 export const GS_EVENT_IDS = new Set([...GS_EVENTS.map(e => e.id), ...GS_CHAIN_EVENTS.map(e => e.id)]);

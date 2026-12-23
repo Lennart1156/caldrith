@@ -1,6 +1,6 @@
 # Caldrith: The Ages of Civilization — developer handoff
 
-Caldrith: The Ages of Civilization is a browser strategy game written in plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step. Made by Lennart1156 and Freebuff 🤞. **Current version: 2.3.0** (The Living Realm Update; Grand Strategy save schema 6, compatible with older saves).
+Caldrith: The Ages of Civilization is a browser strategy game written in plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step. Made by Lennart1156 and Freebuff 🤞. **Current version: 2.4.0** (The Crown & Covenant Update; Grand Strategy save schema 6, compatible with older saves).
 
 - Repository: <https://github.com/Lennart1156/caldrith>
 - Project page: <https://lennart1156.github.io/caldrith/>
@@ -12,14 +12,14 @@ Caldrith: The Ages of Civilization is a browser strategy game written in plain J
 ```
 node tools/server.mjs 3000      # http://localhost:3000  (landing page; /game.html or /strategy.html)
 node tools/simtest.mjs          # Classic RTS headless checks — ALL CHECKS PASSED, exit 0 (290 PASS lines, includes 2.3.0 victory-threat regression)
-node tools/gstest.mjs           # Grand Strategy headless checks — 521 passed / 0 failed
+node tools/gstest.mjs           # Grand Strategy headless checks — 536 passed / 0 failed
 node tools/modtest.mjs          # modding layer checks — 299 passed / 0 failed
 node tools/savetest.mjs         # extreme save tests, Classic + GS — 82 passed / 0 failed / 2 skipped
-node tools/multiplayer-test.mjs # real Net/Game/relay multiplayer suite — 120 passed / 0 failed / 8 skipped
+node tools/multiplayer-test.mjs # real Net/Game/relay multiplayer suite — 133 passed / 0 failed / 6 skipped
 node tools/stresstest.mjs       # AI/simulation stress — 120 passed / 0 failed
-node tools/balancetest.mjs      # Grand Strategy observer-AI balance matrix (192 provinces, 50y) -> docs/BALANCE_REPORT_2.3.0.md (13 jobs, 891 s in 2.3.0)
-node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # Classic RTS 57-match study (not re-run in 2.1.0, 2.2.0 or 2.3.0)
-node tools/langcheck.mjs        # English dynamic defaults + German/Polish dictionaries: 4,299 keys each, 0 missing (--emit rebuilds tools/langkeys.json)
+node tools/balancetest.mjs      # Grand Strategy observer-AI balance matrix (192 provinces, 50y) -> docs/BALANCE_REPORT_2.4.0.md (13 jobs; runtime in the QA report)
+node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # Classic RTS 57-match study (re-run in 2.4.0; 57/57 matches completed in 280.8 s; determinism PASS)
+node tools/langcheck.mjs        # English dynamic defaults + German/Polish dictionaries: 4,386 keys each, 0 missing (--emit rebuilds tools/langkeys.json)
 ```
 
 ## Repository layout
@@ -34,6 +34,17 @@ node tools/langcheck.mjs        # English dynamic defaults + German/Polish dicti
 - `tools/` — static server + WebSocket relay, simulation tests (`simtest.mjs`, `gstest.mjs`, `modtest.mjs`), balance study, language check, icon generators (`makeicons.mjs`, `makeuiicons.mjs`, `makeheraldry.mjs`).
 - `BALANCE_REPORT.md` — latest Classic RTS 57-match balance report.
 - `shots/` — local screenshots and test captures. **Not in git** (see `.gitignore`).
+
+## What changed in 2.4.0
+
+- **Grand Strategy — realm projects (#9):** eight realm-owned projects appended to `GS_PROJECTS` in `src/grandstrategy/data_world.js` (14 total): `frontier_settlement` (iberia), `royal_bailiwick` (francia), `staple_port` (britannia), `imperial_city_charters` (germania), `banking_network` (italia), `theme_estates` (byzantium), `leidang_fleet` (scandinavia), `river_ports` (rus). Each has `country`, `maxLevel: 5`, cost with `costGrowth`, `days`, `mods`, `provinceBoost` and `icon`. `startNationalProject` in `economy.js` rejects foreign projects (`This national project belongs to another realm.`), `processProjects` drops a foreign active project, `aiProjects` in `ai.js` skips foreign projects and scores the own project higher, and the Projects panel in `ui_panels.js` lists only shared and own projects with the translated `Realm project` chip.
+- **Grand Strategy — realm event chains (#5):** eight two-stage realm chains with 16 events appended to `GS_CHAIN_EVENTS` in `src/grandstrategy/data_politics.js` (32 total): `iberian_frontier`, `capetian_crown`, `british_wool`, `germanic_diet`, `italian_finance`, `byzantine_restoration`, `norse_fleet`, `rus_river_trade`, each event with `country`. `chainTriggerMet` in `politics.js` honours the country gate. Trade-hub stages use the real province context; the debt and river-portage choices apply a real `provinceBoost`; the other stages use `effects.tempMods`.
+- **Bug fix — temporary modifiers in event effects:** `applyEffects` in `politics.js` ignored `tempMods` inside `effects`, so existing and new chain events lost their timed modifiers. It now pushes a timed modifier (`<id>_temp`, `expiresDay`), and `chooseAIEvent` reads `e.tempMods` as well.
+- **Classic RTS — reconnect and host migration (#2):** `tools/server.mjs` keeps `room.roster` from the start message, adds `electHost` (roster order, players before spectators), promotes a new host on `leaveRoom` and broadcasts `{t:'host', from:'server', hostId, previous}`; a `rejoin` message for roster members answers `{t:'rejoined', from:'server', hostId, started:true}` and broadcasts `rejoin`. `src/mp_protocol.js` `HostSession(roster, opts)` accepts `lastSnapSeq`. `src/net.js` adds `reconnectOnline(url)`, handles `rejoined`, `host`, `rejoin` and exposes `onRejoined`, `onHostChanged(hostId, isSelf, prev)`, `onPeerRejoined(from, name)`. `src/main.js` adds `tryReconnectClient()` (up to 5 retries on a timer), automatic reconnect for dropped WebSocket clients, host promotion with `HostSession(app.mpRoster, { lastSnapSeq })`, `ensureAI`, an immediate snapshot, rejoin snapshot resend and lobby-member restore; losing the host no longer ends the match. Limits: the relay does not pause or replay commands (the returning peer gets a full snapshot); a dropped host rejoins only as an ordinary client; BroadcastChannel tabs have no relay/migration. Tested headlessly in `tools/multiplayer-test.mjs` (133 passed / 0 failed / 6 skipped).
+- **Classic RTS — balance study re-run (#1):** `docs/BALANCE_REPORT_CLASSIC_2.4.0.md` and root `BALANCE_REPORT.md` (57 matches, determinism PASS, report generator now includes a Victory types table and labels the earlier-pass notes as historical). No balance value changed; Kaldmark/Valdoria high and Grimhold/Thalassara low are flagged with follow-up issues #12 and #13. Victory types: 36 conquest, 5 relic, 0 wonder, 16 timeouts.
+- **Tests, i18n, version:** 88 new EN keys in `src/lang/de.js` and `src/lang/pl.js` (4,386 keys each, 0 missing; EN dynamic 304/304). `gstest.mjs` new section 16 (15 checks, 536 passed / 0 failed); `multiplayer-test.mjs` 133 passed / 0 failed / 6 skipped; `simtest.mjs` 290 PASS lines (report header check updated for the new balance report sections); `modtest` 299/0; `savetest` 82/0/2 skipped; `stresstest` 120/0. Version 2.4.0 in `package.json`, `GS_GAME_VERSION`, `index.html`, `tools/balancetest.mjs` and test assertions; schema stays 6.
+- **Docs and reports:** `docs/RELEASE_NOTES_2.4.0.md`, `docs/QA_REPORT_2.4.0.md`, `docs/BALANCE_REPORT_CLASSIC_2.4.0.md`, `docs/BALANCE_REPORT_2.4.0.md`; README, ARCHITECTURE, AI_DESIGN, GRAND_STRATEGY_DESIGN and DEVELOPMENT_CHECKLIST updated. Browser UI still not viewed (no browser in the VM); see the QA report.
+- **GitHub:** issues #1, #2, #5 and #9 closed with evidence comments; follow-up issues #12 (Kaldmark/Valdoria) and #13 (Grimhold/Thalassara) for the Classic balance review; project board statuses updated; release `v2.4.0` published.
 
 ## What changed in 2.3.0
 
