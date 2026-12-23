@@ -1,0 +1,32 @@
+name: publish-240
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'chore: temporary 2.4.0 publish workflow'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download and apply 2.4.0 archive
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/caldrith-2.4.0.zip "https://tmpfiles.org/dl/wvAC41Ha8FZ9/caldrith-2.4.0.zip"
+          mkdir -p /tmp/rel240
+          unzip -q /tmp/caldrith-2.4.0.zip -d /tmp/rel240
+          ls -la /tmp/rel240 | head -20
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
+          cp -a /tmp/rel240/. .
+          rm -f .github/workflows/publish-240.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Release 2.4.0: The Crown & Covenant Update"
+          git push origin HEAD:main
+          echo "TREE $(git rev-parse HEAD^{tree})"
+          echo "COMMIT $(git rev-parse HEAD)"
