@@ -18,7 +18,7 @@ export function saveMeta(state) {
     date: formatDate(state.date), dateKey: dateKey(state.date), year: state.date.year, dayCount: state.dayCount,
     seed: state.seed, savedAt: new Date().toISOString(), provinces: provs.length, treasury: player ? Math.round(player.treasury) : 0,
     difficulty: state.settings?.difficulty || 'standard', camera: state.settings?.camera || null, mapMode: state.settings?.mapMode || 'political',
-    worldDetail: state.settings?.worldDetail || 'expanded',
+    worldDetail: state.settings?.worldDetail || 'expanded', multiplayerSeats: (state.multiplayer?.enabled && state.multiplayer.seats) ? Object.keys(state.multiplayer.seats).length : 0,
   };
 }
 
@@ -188,6 +188,11 @@ export function migrateSave(raw) {
       if (!p.religionShares) p.religionShares = null;
     }
     schema = 6;
+  }
+  if (schema < 7) {
+    // Schema 7 (3.0.0): shared-campaign seats live in state.multiplayer; single-player saves keep null.
+    if (state.multiplayer === undefined) state.multiplayer = null;
+    schema = 7;
   }
   if (!state.countries || typeof state.countries !== 'object' || !Object.keys(state.countries).length) throw new Error('Save data has no realms.');
   if (!state.provinces || typeof state.provinces !== 'object' || !Object.keys(state.provinces).length) throw new Error('Save data has no provinces.');

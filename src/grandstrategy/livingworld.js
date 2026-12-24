@@ -2,7 +2,7 @@
 // movements, prolonged-war costs and funded post-war reconstruction. Every change comes from real province and realm state.
 import {
   clampNum, addHistory, addProvinceHistory, notify, countryProvinces, areAtWar, getRelation, hasTreaty, pairKey,
-  provinceCarryingCapacity, provinceTradeHubLevel, provinceSpecialization, effectiveModifiers, hashStr,
+  provinceCarryingCapacity, provinceTradeHubLevel, provinceSpecialization, effectiveModifiers, hashStr, isHumanSeat,
 } from './state.js';
 import { GS_CULTURES } from './data_world.js';
 import {
@@ -167,7 +167,7 @@ export function movePeople(state, from, to, count, kind = 'internal', totals = n
   if (show && to.migrationNoticeDay !== state.dayCount) {
     to.migrationNoticeDay = state.dayCount;
     addProvinceHistory(state, to, 'migration', `${amount} ${kind === 'refugee' ? 'refugees fled' : 'settlers came'} from ${from.name} to ${to.name}.`, { key: kind === 'refugee' ? 'province.refugeesArrived' : 'province.migrantsArrived', vars: { province: to.name, origin: from.name, count: amount } });
-    if (state.playerId === to.owner) notify(state, to.owner, 'info', `${amount} ${kind === 'refugee' ? 'refugees arrived' : 'settlers arrived'} in ${to.name} from ${from.name}.`, { key: kind === 'refugee' ? 'notify.refugeesArrived' : 'notify.migrantsArrived', vars: { count: amount, province: to.name, origin: from.name } });
+    if (isHumanSeat(state, to.owner)) notify(state, to.owner, 'info', `${amount} ${kind === 'refugee' ? 'refugees arrived' : 'settlers arrived'} in ${to.name} from ${from.name}.`, { key: kind === 'refugee' ? 'notify.refugeesArrived' : 'notify.migrantsArrived', vars: { count: amount, province: to.name, origin: from.name } });
   }
   return amount;
 }
@@ -292,7 +292,7 @@ export function processIndependenceMonth(state, p) {
     p.lastMovementDay = state.dayCount;
     addProvinceHistory(state, p, 'autonomy', `An independence movement grew strong in ${p.name}.`, { key: 'province.independenceMovement', vars: { province: p.name } });
     addHistory(state, { type: 'politics', countryId: owner.id, text: `An independence movement grew strong in ${p.name}.`, importance: 2, key: 'history.independenceMovement', vars: { country: owner.name, province: p.name } });
-    if (state.playerId === owner.id) notify(state, owner.id, 'warn', `An independence movement is growing in ${p.name}.`, { key: 'notify.independenceMovement', vars: { province: p.name } });
+    if (isHumanSeat(state, owner.id)) notify(state, owner.id, 'warn', `An independence movement is growing in ${p.name}.`, { key: 'notify.independenceMovement', vars: { province: p.name } });
   }
   return p.independence;
 }
@@ -373,7 +373,7 @@ export function processWarReconstructionMonth(state, totals) {
           if (!p.rebuiltNotice) {
             p.rebuiltNotice = state.dayCount;
             addProvinceHistory(state, p, 'development', `${p.name} was rebuilt after the war.`, { key: 'province.rebuilt', vars: { province: p.name } });
-            if (state.playerId === c.id) notify(state, c.id, 'good', `${p.name} has been rebuilt after the war.`, { key: 'notify.rebuilt', vars: { province: p.name } });
+            if (isHumanSeat(state, c.id)) notify(state, c.id, 'good', `${p.name} has been rebuilt after the war.`, { key: 'notify.rebuilt', vars: { province: p.name } });
           }
         } else { p.rebuiltNotice = null; }
       }
@@ -403,7 +403,7 @@ export function processWarReconstructionMonth(state, totals) {
     } else if (c.warToll?.active) {
       c.warToll = { active: false, years: c.warToll.years || 0, recoveredDay: state.dayCount };
       addHistory(state, { type: 'military', countryId: c.id, text: `Peace returned to ${c.name}; veterans went home and rebuilding began.`, importance: 2, key: 'history.postWarPeace', vars: { country: c.name } });
-      if (state.playerId === c.id) notify(state, c.id, 'good', `Peace has returned. Veterans are returning home and reconstruction begins.`, { key: 'notify.postWarPeace' });
+      if (isHumanSeat(state, c.id)) notify(state, c.id, 'good', `Peace has returned. Veterans are returning home and reconstruction begins.`, { key: 'notify.postWarPeace' });
     }
     if (totals && c.warToll?.active) totals.realmsAtWar = (totals.realmsAtWar || 0) + 1;
   }

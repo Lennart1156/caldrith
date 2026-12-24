@@ -6,6 +6,7 @@ import { GS_NAMES } from './data_countries.js';
 import {
   getCountry, getProvince, countryProvinces, effectiveModifiers, addEstateLoyalty, addHistory, notify, nextRandom, randInt, pick, chance,
   clampNum, dateKey, seasonOf, pairKey, rulerAlignment, lineageEntry, addProvinceHistory, provinceTradeHubLevel, provinceSpecialization,
+  isHumanSeat,
 } from './state.js';
 import { addResource, canPayCost, payCost, applyProjectBoost } from './economy.js';
 
@@ -403,7 +404,7 @@ export function checkCountryEvents(state, c) {
     if (def.stage === 0) c.chains[def.chain] = { stage: 0, lastDay: ch0(c, def.chain)?.lastDay ?? null, provinceId: entry.provinceId || null, vassalId: entry.vassalId || null, projectId: entry.projectId || null, queued: true };
   }
   state.events.queue.push(entry);
-  if (state.playerId === c.id) notify(state, c.id, 'event', `Event: ${def.title}`, { key: 'notify.event', vars: { title: def.title } });
+  if (isHumanSeat(state, c.id)) notify(state, c.id, 'event', `Event: ${def.title}`, { key: 'notify.event', vars: { title: def.title } });
 }
 function ch0(c, chain) { return c.chains ? c.chains[chain] : null; }
 export function resolveEventChoice(state, eventId, choiceIndex) {
@@ -448,7 +449,7 @@ export function resolveEventChoice(state, eventId, choiceIndex) {
     c.chains[def.chain] = { stage: choice.chainEnd ? 99 : def.stage + 1, lastDay: state.dayCount, provinceId: entry.provinceId || prev.provinceId || null, vassalId: entry.vassalId || prev.vassalId || null, projectId: entry.projectId || prev.projectId || null };
   }
   addHistory(state, { type: 'event', countryId: c.id, text: `${def.title}: ${choice.text}`, importance: 2, key: 'history.eventChoice', vars: { title: def.title, choice: choice.text, ...vars } });
-  if (state.playerId === c.id) notify(state, c.id, 'info', `${def.title}: ${choice.text}`, { key: 'notify.eventChoice', vars: { title: def.title, choice: choice.text, ...vars } });
+  if (isHumanSeat(state, c.id)) notify(state, c.id, 'info', `${def.title}: ${choice.text}`, { key: 'notify.eventChoice', vars: { title: def.title, choice: choice.text, ...vars } });
   return { ok: true, event: def, choice, vars };
 }
 export function chooseAIEvent(state, c, def) {

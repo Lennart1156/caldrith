@@ -1,7 +1,7 @@
 // Grand Strategy 1.8.0 espionage: lasting spy networks in foreign realms, timed missions with real costs and discovery risk,
 // army and economy reports, exposed secret treaties, incitement and sabotage. Every effect changes real state values.
 import {
-  getCountry, getProvince, countryProvinces, areAtWar, addHistory, notify, clampNum, nextRandom, randInt, pairKey, formatDate,
+  getCountry, getProvince, countryProvinces, areAtWar, addHistory, notify, clampNum, nextRandom, randInt, pairKey, formatDate, isHumanSeat,
 } from './state.js';
 import { GS_SPY_MISSIONS, GS_SPY_MISSION_BY_ID } from './data_history.js';
 
@@ -125,7 +125,7 @@ export function resolveMission(state, c, m) {
         if (target.estates?.burghers) target.estates.burghers.loyalty = clampNum(target.estates.burghers.loyalty - 3, 0, 100);
         m.result = 'unrest';
         addHistory(state, { type: 'espionage', countryId: c.id, text: `Agents of ${c.name} spread unrest in ${target.name}.`, importance: 2, key: 'history.unrestIncited', vars: { country: c.name, target: target.name } });
-        if (state.playerId === target.id) notify(state, target.id, 'warn', 'Foreign agents are stirring unrest among the people.', { key: 'notify.unrestIncited' });
+        if (isHumanSeat(state, target.id)) notify(state, target.id, 'warn', 'Foreign agents are stirring unrest among the people.', { key: 'notify.unrestIncited' });
         break;
       }
       case 'sabotage': {
@@ -137,7 +137,7 @@ export function resolveMission(state, c, m) {
         target.resources.iron = Math.max(0, (target.resources.iron || 0) - 8);
         m.result = 'sabotage';
         addHistory(state, { type: 'espionage', countryId: c.id, text: `Agents of ${c.name} sabotaged the arsenals of ${target.name}.`, importance: 2, key: 'history.sabotage', vars: { country: c.name, target: target.name } });
-        if (state.playerId === target.id) notify(state, target.id, 'warn', 'Saboteurs have burned army stores and arsenals!', { key: 'notify.sabotage' });
+        if (isHumanSeat(state, target.id)) notify(state, target.id, 'warn', 'Saboteurs have burned army stores and arsenals!', { key: 'notify.sabotage' });
         break;
       }
       default: m.result = 'done';

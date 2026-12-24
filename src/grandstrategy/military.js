@@ -4,6 +4,7 @@ import { GS_TECH_BY_ID, GS_DOCTRINES } from './data_politics.js';
 import {
   getCountry, getProvince, countryProvinces, areAtWar, warBetween, haveMilitaryAccess, addHistory, notify, effectiveModifiers,
   clampNum, dateKey, formatDate, provinceWeather, seasonIndex, nextRandom, hashStr, countryScore, addProvinceHistory, priceLevel,
+  isHumanSeat,
 } from './state.js';
 import { GS_GENERAL_ABILITIES } from './data_history.js';
 import { canPayCost, payCost, marketPrice, addResource } from './economy.js';
@@ -248,7 +249,7 @@ export function occupyProvince(state, cid, p, silent = false, opts = {}) {
     if (owner) owner.stability = clampNum(owner.stability - (p.capital ? 2.5 : 0.5), 0, 100);
     addHistory(state, { type: 'occupation', countryId: cid, text: `${country.name} occupied ${p.name}${p.owner !== cid ? ' (' + (owner?.name || p.owner) + ')' : ''}.`, importance: p.capital ? 3 : 2, key: p.owner !== cid ? 'history.occupiedFrom' : 'history.occupied', vars: { country: country.name, province: p.name, owner: owner?.name || p.owner } });
     notify(state, p.owner, 'warn', `${country.name} occupied ${p.name}.`, { key: 'notify.occupiedEnemy', vars: { country: country.name, province: p.name } });
-    if (state.playerId === cid && !silent) notify(state, cid, 'good', `Your army occupied ${p.name}.`, { key: 'notify.occupiedSelf', vars: { province: p.name } });
+    if (isHumanSeat(state, cid) && !silent) notify(state, cid, 'good', `Your army occupied ${p.name}.`, { key: 'notify.occupiedSelf', vars: { province: p.name } });
   } else {
     addHistory(state, { type: 'liberation', countryId: cid, text: `${country.name} retook ${p.name}.`, importance: p.capital ? 3 : 2, key: 'history.retaken', vars: { country: country.name, province: p.name } });
     notify(state, old, 'warn', `${country.name} retook ${p.name}.`, { key: 'notify.retaken', vars: { country: country.name, province: p.name } });
@@ -274,7 +275,7 @@ export function beginBattle(state, provinceId, sideA, sideB) {
   for (const a of sideB) { battle.armies.push(a.id); battle.sideOf[a.id] = 'B'; a.battleId = battle.id; a.order = null; a.stance = 'fighting'; }
   state.battles.push(battle);
   addHistory(state, { type: 'battle', countryId: battle.leadA, text: `Battle of ${p.name} began between ${getCountry(state, battle.leadA)?.name} and ${getCountry(state, battle.leadB)?.name}.`, importance: 2, key: 'history.battleStart', vars: { province: p.name, a: getCountry(state, battle.leadA)?.name, b: getCountry(state, battle.leadB)?.name } });
-  if (state.playerId === battle.leadA || state.playerId === battle.leadB) notify(state, state.playerId, 'battle', `Battle in ${p.name}!`, { key: 'notify.battleStart', vars: { province: p.name } });
+  for (const seatId of [battle.leadA, battle.leadB]) if (isHumanSeat(state, seatId)) notify(state, seatId, 'battle', `Battle in ${p.name}!`, { key: 'notify.battleStart', vars: { province: p.name } });
   return battle;
 }
 export function armiesInProvince(state, provinceId) { return state.armies.filter(a => a.province === provinceId && !a.battleId && a.strength > 0.1); }
@@ -458,8 +459,9 @@ function finishBattle(state, battle, winnerSide) {
   state.battleReports.push(report);
   if (state.battleReports.length > 200) state.battleReports.shift();
   addHistory(state, { type: 'battle', countryId: lead, text: `Battle of ${p?.name || battle.province} ended: ${getCountry(state, lead)?.name || lead} was victorious.`, importance: 2, key: 'history.battleEnd', vars: { province: p?.name || battle.province, winner: getCountry(state, lead)?.name || lead } });
-  if (state.playerId === lead) notify(state, state.playerId, 'good', `Victory at ${p?.name || battle.province}!`, { key: 'notify.victoryBattle', vars: { province: p?.name || battle.province } });
-  else if (state.playerId === (winnerSide === 'A' ? battle.leadB : battle.leadA)) notify(state, state.playerId, 'warn', `Defeat at ${p?.name || battle.province}.`, { key: 'notify.defeatBattle', vars: { province: p?.name || battle.province } });
+  if (isHumanSeat(state, lead)) notify(state, lead, 'good', `Victory at ${p?.name || battle.province}!`, { key: 'notify.victoryBattle', vars: { province: p?.name || battle.province } });
+  const defeatedLead = winnerSide === 'A' ? battle.leadB : battle.leadA;
+  if (isHumanSeat(state, defeatedLead)) notify(state, defeatedLead, 'warn', `Defeat at ${p?.name || battle.province}.`, { key: 'notify.defeatBattle', vars: { province: p?.name || battle.province } });
   updateWarScores(state);
 }
 
@@ -506,7 +508,7 @@ export function processArmyMovement(state) {
     if (order.step >= order.steps.length) {
       army.order = null; army.stance = 'balanced';
       if (dest.controller === army.country) {
-        if (state.playerId === army.country) notify(state, army.country, 'info', `${army.name} arrived in ${dest.name}.`, { key: 'notify.arrived', vars: { army: army.name, province: dest.name } });
+        if (isHumanSeat(state, army.country)) notify(state, army.country, 'info', `${army.name} arrived in ${dest.name}.`, { key: 'notify.arrived', vars: { army: army.name, province: dest.name } });
       }
     } else {
       const nxt = order.steps[order.step];
@@ -608,7 +610,7 @@ export function startSiege(state, army, p) {
   army.stance = 'siege';
   addProvinceHistory(state, p, 'siege', `${c?.name || army.country} laid siege to ${p.name}.`, { key: 'province.siegeBegan', vars: { country: c?.name || army.country, province: p.name } });
   addHistory(state, { type: 'siege', countryId: army.country, text: `${c?.name || army.country} laid siege to ${p.name}.`, importance: 2, key: 'history.siegeBegan', vars: { country: c?.name || army.country, province: p.name, defender: defender?.name || '' } });
-  if (state.playerId === p.owner) notify(state, p.owner, 'warn', `${p.name} is under siege by ${c?.name || ''}.`, { key: 'notify.siegeBegan', vars: { province: p.name, country: c?.name || '' } });
+  if (isHumanSeat(state, p.owner)) notify(state, p.owner, 'warn', `${p.name} is under siege by ${c?.name || ''}.`, { key: 'notify.siegeBegan', vars: { province: p.name, country: c?.name || '' } });
   return p.siege;
 }
 
@@ -626,8 +628,8 @@ export function processSieges(state) {
     const besiegers = state.armies.filter(a => a.province === p.id && a.country === s.attacker && !a.battleId && !a.order && a.strength > 0.1);
     if (!besiegers.length) {
       addProvinceHistory(state, p, 'siege', `The siege of ${p.name} was lifted.`, { key: 'province.siegeLifted', vars: { province: p.name } });
-      if (state.playerId === p.owner) notify(state, p.owner, 'good', `The siege of ${p.name} has been lifted.`, { key: 'notify.siegeLifted', vars: { province: p.name } });
-      if (state.playerId === s.attacker) notify(state, s.attacker, 'warn', `The siege of ${p.name} has been lifted: no besieging army remains.`, { key: 'notify.siegeLiftedOwn', vars: { province: p.name } });
+      if (isHumanSeat(state, p.owner)) notify(state, p.owner, 'good', `The siege of ${p.name} has been lifted.`, { key: 'notify.siegeLifted', vars: { province: p.name } });
+      if (isHumanSeat(state, s.attacker)) notify(state, s.attacker, 'warn', `The siege of ${p.name} has been lifted: no besieging army remains.`, { key: 'notify.siegeLiftedOwn', vars: { province: p.name } });
       p.siege = null; continue;
     }
     s.paused = false;
@@ -653,11 +655,11 @@ export function processSieges(state) {
     if (s.phase === 'encirclement') {
       s.phase = 'bombardment'; s.phaseDays = Math.max(5, Math.round(9 + s.fort * 5)); s.phaseElapsed = 0; s.breaches = 1;
       addProvinceHistory(state, p, 'siege', `The ring around ${p.name} closed; bombardment began.`, { key: 'province.siegeBombardment', vars: { province: p.name } });
-      if (state.playerId === p.owner) notify(state, p.owner, 'warn', `Bombardment of ${p.name} has begun.`, { key: 'notify.siegeBombardment', vars: { province: p.name } });
+      if (isHumanSeat(state, p.owner)) notify(state, p.owner, 'warn', `Bombardment of ${p.name} has begun.`, { key: 'notify.siegeBombardment', vars: { province: p.name } });
     } else if (s.phase === 'bombardment') {
       s.phase = 'breach'; s.phaseDays = Math.max(2, 2 + Math.floor(s.fort / 2)); s.phaseElapsed = 0; s.breaches = 2;
       addProvinceHistory(state, p, 'siege', `A breach opened in the walls of ${p.name}; the assault began.`, { key: 'province.siegeBreach', vars: { province: p.name } });
-      if (state.playerId === p.owner) notify(state, p.owner, 'warn', `The walls of ${p.name} are breached and the assault has begun.`, { key: 'notify.siegeBreach', vars: { province: p.name } });
+      if (isHumanSeat(state, p.owner)) notify(state, p.owner, 'warn', `The walls of ${p.name} are breached and the assault has begun.`, { key: 'notify.siegeBreach', vars: { province: p.name } });
     } else {
       const lead = besiegers[0];
       p.siege = null;
@@ -675,7 +677,7 @@ export function setOccupationPolicy(state, cid, policy, silent = false) {
   c.occupationPolicy = policy;
   const label = { lenient: 'Lenient Occupation', measured: 'Measured Occupation', harsh: 'Harsh Occupation' }[policy];
   addHistory(state, { type: 'politics', countryId: c.id, text: `${c.name} adopted a ${label.toLowerCase()} policy in occupied lands.`, importance: 1, key: 'history.occupationPolicy', vars: { country: c.name, policy: label } });
-  if (!silent && state.playerId === c.id) notify(state, c.id, 'info', `Occupation policy: ${label}.`, { key: 'notify.occupationPolicy', vars: { policy: label } });
+  if (!silent && isHumanSeat(state, c.id)) notify(state, c.id, 'info', `Occupation policy: ${label}.`, { key: 'notify.occupationPolicy', vars: { policy: label } });
   return { ok: true, policy };
 }
 
@@ -700,7 +702,7 @@ export function entrenchArmy(state, cid, armyId) {
   army.org = clampNum((army.org || 50) - 4, 5, 100);
   army.readiness = clampNum((army.readiness || 50) - 2, 10, 100);
   addProvinceHistory(state, p, 'military', `Fieldworks were dug around ${p.name}.`, { key: 'province.entrenched', vars: { province: p.name } });
-  if (state.playerId === cid) notify(state, cid, 'info', `Defences prepared in ${p.name}: entrenchment ${Math.round(p.entrenchment)}%.`, { key: 'notify.entrenched', vars: { province: p.name, value: Math.round(p.entrenchment) } });
+  if (isHumanSeat(state, cid)) notify(state, cid, 'info', `Defences prepared in ${p.name}: entrenchment ${Math.round(p.entrenchment)}%.`, { key: 'notify.entrenched', vars: { province: p.name, value: Math.round(p.entrenchment) } });
   return { ok: true, entrenchment: p.entrenchment, cost };
 }
 // 1.9.0 reinforcement: replace losses from manpower, food, tools and gold up to the army's paper strength.
@@ -729,7 +731,7 @@ export function reinforceArmy(state, cid, armyId) {
   army.equipment = clampNum((army.equipment ?? 70) - 3, 10, 100);
   if (army.shaken && fill > missing * 0.5) army.shaken = null;
   addHistory(state, { type: 'military', countryId: cid, text: `${c.name} brought ${army.name} back up to strength (${army.strength.toFixed(1)}/${max}).`, importance: 1, key: 'history.armyReinforced', vars: { country: c.name, army: army.name, strength: army.strength.toFixed(1), max } });
-  if (state.playerId === cid) notify(state, cid, 'info', `${army.name} received replacements.`, { key: 'notify.armyReinforced', vars: { army: army.name } });
+  if (isHumanSeat(state, cid)) notify(state, cid, 'info', `${army.name} received replacements.`, { key: 'notify.armyReinforced', vars: { army: army.name } });
   return { ok: true, strength: army.strength, maxStrength: max, cost };
 }
 
@@ -784,7 +786,7 @@ export function planNavalInvasion(state, cid, armyId, targetId) {
   }
   c.ai = c.ai || { personality: c.personality || 'balanced', lastThink: -999 };
   c.ai.invasionPlan = { armyId, targetId, fleetId: fleet.id, from: army.province, step: fleet.province === army.province ? 'embark' : 'gather_fleet', createdDay: state.dayCount, status: 'planned', targetName: p.name };
-  if (state.playerId === cid) notify(state, cid, 'info', `Naval invasion planned: ${army.name} against ${p.name}.`, { key: 'notify.invasionPlanned', vars: { army: army.name, province: p.name } });
+  if (isHumanSeat(state, cid)) notify(state, cid, 'info', `Naval invasion planned: ${army.name} against ${p.name}.`, { key: 'notify.invasionPlanned', vars: { army: army.name, province: p.name } });
   return { ok: true, plan: c.ai.invasionPlan, needTransports: need };
 }
 function fleetCanReach(state, fleet, targetId) {
@@ -818,7 +820,7 @@ export function processInvasionPlans(state) {
       plan.step = 'landed'; plan.status = 'active'; plan.landedDay = plan.landedDay ?? state.dayCount;
       if (target.controller === c.id) {
         addHistory(state, { type: 'military', countryId: c.id, text: `${c.name} landed and took ${target.name} by naval invasion.`, importance: 3, key: 'history.invasionLanded', vars: { country: c.name, province: target.name, army: army.name } });
-        if (state.playerId === c.id) notify(state, c.id, 'good', `Naval invasion succeeded: ${target.name} is taken.`, { key: 'notify.invasionLanded', vars: { province: target.name } });
+        if (isHumanSeat(state, c.id)) notify(state, c.id, 'good', `Naval invasion succeeded: ${target.name} is taken.`, { key: 'notify.invasionLanded', vars: { province: target.name } });
         c.ai.invasionPlan = null;
       } else if (!target.siege && state.dayCount - (plan.landedDay || 0) > 500) c.ai.invasionPlan = null;
       continue;

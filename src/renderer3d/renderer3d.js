@@ -14,6 +14,7 @@ import {
 } from './province3d.js';
 import { pickProvince3D } from './picking.js';
 import { resolveGraphics, FrameCounter } from './effects.js';
+import { MAP_LABEL_STYLE } from './map_style.js';
 import { buildProvinceStyles } from '../grandstrategy/ui_map2d.js';
 import { seasonOf } from '../grandstrategy/state.js';
 
@@ -560,21 +561,27 @@ export class Renderer3D {
       heightScale: relief, selectedProvince: this.selProvince, hoverProvince: this.hoverId, selectedCountry: this.selCountry,
     });
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const ls = MAP_LABEL_STYLE;
     for (const lb of labels) {
+      const box = lb.rect || (() => { const tw = lb.tw || 40; return { x0: lb.x - tw / 2, x1: lb.x + tw / 2, y0: lb.y - (lb.th || 16) / 2, y1: lb.y + (lb.th || 16) / 2 }; })();
+      const bw = box.x1 - box.x0, bh = box.y1 - box.y0;
       if (lb.kind === 'country') {
-        const size = this.camera.viewBlend < 0.5 ? 15 : 13;
-        ctx.font = `700 ${size}px Cinzel, "Cormorant Garamond", Georgia, serif`; const tw = ctx.measureText(lb.text).width;
-        ctx.fillStyle = 'rgba(12,10,8,0.78)'; ctx.fillRect(lb.x - tw / 2 - 8, lb.y - 18, tw + 16, 23);
-        ctx.strokeStyle = 'rgba(216,184,120,0.82)'; ctx.lineWidth = 1; ctx.strokeRect(lb.x - tw / 2 - 8, lb.y - 18, tw + 16, 23);
-        ctx.fillStyle = 'rgba(226,199,140,0.9)'; ctx.fillRect(lb.x - tw / 2 - 8, lb.y + 4, tw + 16, 1);
-        ctx.fillStyle = '#f6e6c2'; ctx.fillText(lb.text, lb.x, lb.y - 6.5);
+        const size = this.camera.viewBlend < 0.5 ? ls.country.fontSize3d : ls.country.fontSize3dTilted;
+        ctx.font = `700 ${size}px Cinzel, "Cormorant Garamond", Georgia, serif`;
+        ctx.fillStyle = 'rgba(12,10,8,0.80)'; ctx.fillRect(box.x0, box.y0, bw, bh);
+        ctx.strokeStyle = 'rgba(216,184,120,0.84)'; ctx.lineWidth = 1; ctx.strokeRect(box.x0, box.y0, bw, bh);
+        ctx.fillStyle = 'rgba(226,199,140,0.9)'; ctx.fillRect(box.x0 + 1, box.y1 - 2, bw - 2, 1);
+        ctx.strokeStyle = ls.halo.color; ctx.lineWidth = ls.halo.width3d; ctx.strokeText(lb.text, lb.x, lb.y + 0.5);
+        ctx.fillStyle = '#f6e6c2'; ctx.fillText(lb.text, lb.x, lb.y + 0.5);
       } else if (lb.kind === 'province') {
-        ctx.font = `${lb.selected ? '700' : '600'} ${lb.selected ? 12.5 : 11.5}px "Cormorant Garamond", Georgia, serif`; const tw = ctx.measureText(lb.text).width;
-        ctx.fillStyle = lb.selected ? 'rgba(34,26,14,0.94)' : 'rgba(12,10,8,0.62)'; ctx.fillRect(lb.x - tw / 2 - 4, lb.y - 8, tw + 8, 16);
-        if (lb.selected) { ctx.strokeStyle = 'rgba(216,184,120,0.85)'; ctx.lineWidth = 1; ctx.strokeRect(lb.x - tw / 2 - 4, lb.y - 8, tw + 8, 16); }
-        ctx.fillStyle = lb.selected ? '#ffefc0' : '#f2e4c4'; ctx.fillText(lb.text, lb.x, lb.y);
+        ctx.font = `${lb.selected ? '700' : '600'} ${lb.selected ? ls.province.selectedFontSize3d : ls.province.fontSize3d}px "Cormorant Garamond", Georgia, serif`;
+        ctx.fillStyle = lb.selected ? ls.plate.selectedCss : 'rgba(12,10,8,0.66)'; ctx.fillRect(box.x0, box.y0, bw, bh);
+        if (lb.selected) { ctx.strokeStyle = 'rgba(216,184,120,0.88)'; ctx.lineWidth = 1; ctx.strokeRect(box.x0, box.y0, bw, bh); }
+        ctx.strokeStyle = ls.halo.color; ctx.lineWidth = ls.halo.width3d; ctx.strokeText(lb.text, lb.x, lb.y + 0.5);
+        ctx.fillStyle = lb.selected ? '#ffefc0' : '#f2e4c4'; ctx.fillText(lb.text, lb.x, lb.y + 0.5);
       } else {
-        ctx.font = '700 11px "Barlow Semi Condensed", "Segoe UI", sans-serif'; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 3; ctx.strokeText(lb.text, lb.x, lb.y);
+        ctx.font = `700 ${ls.army.fontSize3d}px "Barlow Semi Condensed", "Segoe UI", sans-serif`;
+        ctx.strokeStyle = ls.halo.color; ctx.lineWidth = ls.halo.width3d + 0.6; ctx.strokeText(lb.text, lb.x, lb.y);
         ctx.fillStyle = lb.color; ctx.fillText(lb.text, lb.x, lb.y);
       }
     }
@@ -679,8 +686,12 @@ export class Renderer3D {
     on(c, 'pointerleave', () => { this.hoverId = null; if (this.opts.onHover) this.opts.onHover(null); });
     on(window, 'keydown', (e) => {
       if (!this.active) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = e.target?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.target?.isContentEditable || e.target?.closest?.('[contenteditable="true"]')) return;
+      // Do not move the camera behind an open dialog (modal background is inert).
+      const modal = document.getElementById('gsModal');
+      if (modal && !modal.classList.contains('hidden')) return;
       if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) { this.keys.add(e.code); e.preventDefault(); }
       else if (e.code === 'KeyR') { this.resetCamera(); e.preventDefault(); }
       else if (e.code === 'KeyV') { const to3d = !this.camera.target3D; this.setViewPreset(to3d ? '3d' : '2d', false); e.preventDefault(); }

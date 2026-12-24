@@ -4,7 +4,7 @@ import { GS_NAMES } from './data_countries.js';
 import { GS_CIVIL_WAR_FACTIONS } from './data_history.js';
 import {
   getCountry, getProvince, countryProvinces, areAtWar, addHistory, addProvinceHistory, notify, clampNum, nextRandom, randInt, pick,
-  chance, hashStr, createArmy, effectiveModifiers, formatDate, dateKey, pairKey,
+  chance, hashStr, createArmy, effectiveModifiers, formatDate, dateKey, pairKey, isHumanSeat,
 } from './state.js';
 import { GS_ESTATE_KEYS } from './data_politics.js';
 import { independencePressure } from './livingworld.js';
@@ -85,7 +85,7 @@ export function updateCrisisState(state, c) {
     if (important && state.dayCount - (c.lastCrisisDay ?? -999) > 180) {
       c.lastCrisisDay = state.dayCount;
       addHistory(state, { type: 'crisis', countryId: c.id, text: `${c.name} entered a stage of ${CRISIS_STAGE_LABELS[stage] || stage}.`, importance: stage === 'crisis' ? 3 : 2, key: 'history.crisisStage', vars: { country: c.name, stage: CRISIS_STAGE_LABELS[stage] || stage } });
-      if (state.playerId === c.id) notify(state, c.id, stage === 'crisis' ? 'warn' : 'info', `Political crisis: the realm is in a stage of ${CRISIS_STAGE_LABELS[stage] || stage}.`, { key: 'notify.crisisStage', vars: { stage: CRISIS_STAGE_LABELS[stage] || stage } });
+      if (isHumanSeat(state, c.id)) notify(state, c.id, stage === 'crisis' ? 'warn' : 'info', `Political crisis: the realm is in a stage of ${CRISIS_STAGE_LABELS[stage] || stage}.`, { key: 'notify.crisisStage', vars: { stage: CRISIS_STAGE_LABELS[stage] || stage } });
     }
   }
   return c.crisis;
@@ -440,7 +440,7 @@ export function processCivilWarMonth(state) {
       continue;
     }
     // AI governments seek a settlement when the war drags on or turns against them; the player decides for their own realm.
-    const isAI = state.observer || state.playerId !== c.id;
+    const isAI = state.observer || !isHumanSeat(state, c.id);
     if (isAI) {
       if (totalDays > 720 && (c.warExhaustion || 0) > 40 && rebelShare < 0.6) { endCivilWar(state, c.id, 'victory', { merciful: true }); continue; }
       if (totalDays > 480 && rebelShare >= 0.4 && (c.warExhaustion || 0) > 22) { endCivilWar(state, c.id, 'compromise'); continue; }

@@ -106,3 +106,12 @@ Environment: Cloud preview Chromium through the chat preview hostname, `strategy
 - **Two world sizes, one renderer:** new games build the 192-province expanded world; the original 96-province world remains as Classic World. Both use the same 2D/3D renderer, picking, camera and saves; geography, capitals and historical starting locations of the original provinces are unchanged.
 - **New map modes:** industrialisation, language, regional wealth and civilisation stage (28 modes total) read real simulation fields (province industrialisation, language, regional wealth, country stage) in both 2D and 3D. Legends show real ranges.
 - **No renderer regression:** the unified camera, context-loss recovery, adaptive quality and 2D fallback from 1.9.0 are unchanged. The 2D/3D map still derives coastlines from the 160×100 raster.
+
+## 3.0.0 map readability notes (#3)
+
+- **Shared style tokens** live in `src/renderer3d/map_style.js` and feed both the 2D canvas (`ui_map2d.js`) and the WebGL2 borders/routes (`province3d.js`, `renderer3d.js`): realm border, province border, selected realm, selected province, trade route, own army movement and foreign army movement each have a distinct colour, width and dash pattern with halo contrast.
+- **Labels:** capital and realm labels avoid collisions at default zoom and handle long German and Polish names (measured in `tools/maptest.mjs`).
+- **Legend:** `routeLegendHtml(ctx)` in `ui_map2d.js` is appended to the Grand Strategy legend (`#gsLegend`) in `renderAll()` and `renderTopOnly()`, labelled **Map key** with translated entries.
+- **Colour-blind check:** measured palette separation ΔE 14.5 in normal mode and 17.4 with colour-blind mode.
+- **Headless timings:** borders 1.76 ms, 3D borders 6.84 ms, routes 0.12 ms, labels 0.29 ms, 2D preparation 1.10–5.43 ms. New suite `tools/maptest.mjs`: 41 passed / 0 failed.
+- **Not viewed in a browser:** no Chromium was available, so the final 2D/3D look was verified only by headless geometry, colour and markup tests. Real browser and GPU frame time was not measured.

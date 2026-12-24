@@ -4,6 +4,7 @@ import { GS_TECH_BY_ID, GS_FOCUS_BY_ID, GS_GOVERNMENTS, GS_ESTATE_KEYS, GS_DOCTR
 import { GS_BUILDINGS, GS_BUILDING_BY_ID, GS_RESOURCE_IDS, GS_TEMPLATE_BY_ID, GS_BUILDING_BY_ID as BLD, GS_MAP_MODES } from './data_world.js';
 import {
   getCountry, getProvince, countryProvinces, addHistory, notify, clampNum, dateKey, addEstateLoyalty, haveMilitaryAccess,
+  isMultiplayer, isHostSeat,
 } from './state.js';
 import { canPayCost, payCost, buildingCostFor, doMarketTrade, addResource, developProvince, setBudgetPriority, startNationalProject } from './economy.js';
 import { changeLaw, changePolicy, reformGovernment, enactDecision, decisionAvailable, appointAdvisor, dismissAdvisor, resolveEventChoice } from './politics.js';
@@ -52,18 +53,21 @@ function validateBuild(state, c, p, def) {
 export function dispatchCommand(state, playerId, command) {
   if (!state || !command || typeof command !== 'object' || typeof command.type !== 'string') return fail('Invalid command.');
   const type = command.type;
-  const isPlayer = playerId === state.playerId && !state.observer;
-  // Time controls are allowed for the player and for observers.
+  const seated = isMultiplayer(state) && !!(state.multiplayer.seats && state.multiplayer.seats[playerId]);
+  const isPlayer = seated || (playerId === state.playerId && !state.observer);
+  // Time controls: single-player player or observer; in a shared campaign only the host seat.
+  const mayControlTime = seated ? isHostSeat(state, playerId) : (isPlayer || state.playerId === null);
+  const timeDenied = isMultiplayer(state) && seated ? 'Only the host controls time.' : 'You do not control the timeline.';
   if (type === 'setSpeed') {
-    if (!isPlayer && state.playerId !== null) return fail('You do not control the timeline.');
+    if (!mayControlTime) return fail(timeDenied);
     const s = Number(command.speed);
     if (!Number.isFinite(s) || s < 0 || s > 5) return fail('Speed must be between 0 and 5.');
     state.speed = Math.floor(s); state.paused = state.speed === 0;
     return { ok: true, speed: state.speed };
   }
-  if (type === 'pause') { if (!isPlayer && state.playerId !== null) return fail('Permission denied.'); state.paused = true; return { ok: true, paused: true }; }
-  if (type === 'resume') { if (!isPlayer && state.playerId !== null) return fail('Permission denied.'); state.paused = false; if (!state.speed) state.speed = 1; return { ok: true, paused: false, speed: state.speed }; }
-  if (type === 'togglePause') { if (!isPlayer && state.playerId !== null) return fail('Permission denied.'); state.paused = !state.paused; return { ok: true, paused: state.paused }; }
+  if (type === 'pause') { if (!mayControlTime) return fail(timeDenied); state.paused = true; return { ok: true, paused: true }; }
+  if (type === 'resume') { if (!mayControlTime) return fail(timeDenied); state.paused = false; if (!state.speed) state.speed = 1; return { ok: true, paused: false, speed: state.speed }; }
+  if (type === 'togglePause') { if (!mayControlTime) return fail(timeDenied); state.paused = !state.paused; return { ok: true, paused: state.paused }; }
   if (state.observer || state.playerId === null) return fail('Observers cannot issue realm commands.');
   if (!isPlayer) return fail('You do not control this realm.');
   const c = state.countries[playerId];

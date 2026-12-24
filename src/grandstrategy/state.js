@@ -14,14 +14,32 @@ import { GS_CITY_IDENTITIES } from './data_history.js';
 import { GS_CIV_STAGE_BY_ID, GS_COUNCILS, GS_REFORM_BY_ID, GS_ORGANIZATION_TYPES, GS_TARIFF_BY_ID } from './data_empires.js';
 import { initializeEmpires, professionOutput } from './empires.js';
 
-export const GS_SCHEMA = 6;
-export const GS_GAME_VERSION = '2.4.0';
+export const GS_SCHEMA = 7;
+export const GS_GAME_VERSION = '3.0.0';
 export const FACTIONS = GS_ESTATE_KEYS;
 export const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'];
 
 // ------------------------------------------------------------------ calendar
 export function parseDate(s) { const [y, m, d] = String(s).split('-').map(Number); return { year: y, month: m, day: d }; }
 export const GS_MONTH_KEYS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+// ------------------------------------------------------------------ multiplayer seats
+// A shared campaign stores its human seats in the deterministic state. Single-player keeps multiplayer = null.
+export function isMultiplayer(state) { return !!(state && state.multiplayer && state.multiplayer.enabled); }
+export function isHumanSeat(state, cid) {
+  if (cid == null || !state) return false;
+  if (isMultiplayer(state)) return !!(state.multiplayer.seats && state.multiplayer.seats[cid]);
+  return !state.observer && state.playerId === cid;
+}
+export function humanSeatIds(state) {
+  if (isMultiplayer(state)) return Object.keys(state.multiplayer.seats || {});
+  return (!state.observer && state.playerId) ? [state.playerId] : [];
+}
+export function isHostSeat(state, cid) {
+  if (!state || cid == null) return false;
+  if (isMultiplayer(state)) return cid === (state.multiplayer.hostCountry || state.playerId) && !!(state.multiplayer.seats && state.multiplayer.seats[cid]);
+  return !state.observer && state.playerId === cid;
+}
 export function formatDate(date) {
   const key = GS_MONTH_KEYS[(Number(date.month) || 1) - 1] || GS_MONTH_KEYS[0];
   return `${date.day} ${t(key)} ${date.year}`;
@@ -647,7 +665,7 @@ export function createState(opts = {}) {
     trade: { prices: {}, agreements: [], regional: {}, priceHistory: [], pressures: {} }, events: { queue: [], cooldowns: {} }, history: [], notifications: [],
     inflation: { index: 100, rate: 0, moneySupply: 0, output: 0, history: [] },
     demographics: { history: [], last: null, yearAcc: null },
-    stats: { yearly: [] }, mapHistory: [], nextId: { army: 1, fleet: 1, war: 1, battle: 1, treaty: 1, trade: 1, history: 1, notification: 1, event: 1, front: 1, mission: 1, sanction: 1, ultimatum: 1, rebel: 1 },
+    stats: { yearly: [] }, mapHistory: [], multiplayer: null, nextId: { army: 1, fleet: 1, war: 1, battle: 1, treaty: 1, trade: 1, history: 1, notification: 1, event: 1, front: 1, mission: 1, sanction: 1, ultimatum: 1, rebel: 1 },
     settings: { mapMode: 'political', showBorders: true, showLabels: true, textScale: 1, colorblind: false, historyYear: null, difficulty, worldDetail },
   };
   Object.defineProperty(state, 'world', { value: world, enumerable: false, writable: true, configurable: true });

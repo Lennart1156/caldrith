@@ -7,7 +7,7 @@ import { GS_TECH_BY_ID, GS_ESTATES, GS_ESTATE_KEYS, GS_LAWS, GS_GOVERNMENTS } fr
 import {
   getCountry, getProvince, countryProvinces, countryProvinceIds, effectiveModifiers, provinceOutput, addHistory, notify,
   clampNum, dateKey, formatDate, provinceWeather, hashStr, seasonIndex, addProvinceHistory,
-  provinceSpecialization, provinceTradeHubLevel, provinceLandmarks, priceLevel, provinceCarryingCapacity,
+  provinceSpecialization, provinceTradeHubLevel, provinceLandmarks, priceLevel, provinceCarryingCapacity, isHumanSeat,
 } from './state.js';
 import { GS_CREDIT, GS_INVESTMENT, GS_TRADE, GS_RECONSTRUCTION } from './data_living.js';
 
@@ -27,7 +27,7 @@ export function setBudgetPriority(state, c, area, level, silent = false) {
   c.budget[area] = lv;
   if (!silent) {
     addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} set its ${area} budget to ${BUDGET_LEVEL_NAMES[lv]}.`, importance: 1, key: 'history.budget', vars: { country: c.name, area, level: BUDGET_LEVEL_NAMES[lv] } });
-    if (state.playerId === c.id) notify(state, c.id, 'info', `Budget priority set: ${area} ${BUDGET_LEVEL_NAMES[lv]}.`, { key: 'notify.budget', vars: { area, level: BUDGET_LEVEL_NAMES[lv] } });
+    if (isHumanSeat(state, c.id)) notify(state, c.id, 'info', `Budget priority set: ${area} ${BUDGET_LEVEL_NAMES[lv]}.`, { key: 'notify.budget', vars: { area, level: BUDGET_LEVEL_NAMES[lv] } });
   }
   return { ok: true, budget: c.budget, area, level: lv };
 }
@@ -80,7 +80,7 @@ export function updateEconomicCycle(state, c, output) {
     if (cyc.history.length > 12) cyc.history.shift();
     const label = { Boom: 'an economic boom', Stable: 'stable conditions', Recession: 'a recession', Depression: 'a deep depression' }[phase];
     addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} entered ${label}.`, importance: phase === 'Boom' || phase === 'Depression' ? 3 : 2, key: 'history.economyPhase', vars: { country: c.name, phase: label } });
-    if (state.playerId === c.id) notify(state, c.id, phase === 'Boom' ? 'good' : (phase === 'Stable' ? 'info' : 'warn'), `The economy entered ${label}.`, { key: 'notify.economyPhase', vars: { phase: label } });
+    if (isHumanSeat(state, c.id)) notify(state, c.id, phase === 'Boom' ? 'good' : (phase === 'Stable' ? 'info' : 'warn'), `The economy entered ${label}.`, { key: 'notify.economyPhase', vars: { phase: label } });
   } else cyc.phase = phase;
   void atWar;
   return cyc;
@@ -370,7 +370,7 @@ export function processMonth(state) {
       c.approval = clampNum(c.approval - 3, 0, 100);
       c.unrest = clampNum(c.unrest + 2.5, 0, 100);
       if (c.estates && c.estates.peasantry) c.estates.peasantry.loyalty = clampNum(c.estates.peasantry.loyalty - 3, 0, 100);
-      if (state.playerId === c.id) notify(state, c.id, 'warn', `Food shortage in ${c.name}: the granaries are empty.`, { key: 'notify.foodShortage', vars: { country: c.name } });
+      if (isHumanSeat(state, c.id)) notify(state, c.id, 'warn', `Food shortage in ${c.name}: the granaries are empty.`, { key: 'notify.foodShortage', vars: { country: c.name } });
     } else c.foodShortage = false;
 
     const controlled = Object.values(state.provinces).filter(p => p.controller === c.id);
@@ -431,7 +431,7 @@ export function processMonth(state) {
       c.approval = clampNum(c.approval - consumerHits * GS_TRADE.shortageApprovalDrop - militaryHits * 0.2, 0, 100);
       c.supplyCrisis = shortageList.length >= 3 || (consumerHits + militaryHits) >= 2;
       if (c.supplyCrisis) c.stability = clampNum(c.stability - 0.3, 0, 100);
-      if (state.playerId === c.id) {
+      if (isHumanSeat(state, c.id)) {
         for (const r of shortageList) if (!prevShort.has(r)) notify(state, c.id, 'warn', `Strategic shortage: ${GS_RESOURCE_BY_ID[r]?.name || r} is scarce. Armies and towns feel the lack.`, { key: 'notify.strategicShortage', vars: { resource: GS_RESOURCE_BY_ID[r]?.name || r } });
       }
     } else c.supplyCrisis = false;
@@ -539,11 +539,11 @@ export function processMonth(state) {
       c.focus = null;
       if (c.estates) { for (const k of ['nobility', 'merchants', 'guilds']) if (c.estates[k]) c.estates[k].loyalty = clampNum(c.estates[k].loyalty - 8, 0, 100); }
       addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} defaulted on its debts; the crown's credit is ruined.`, importance: 3, key: 'history.debtDefault', vars: { country: c.name } });
-      if (state.playerId === c.id) notify(state, c.id, 'warn', 'The treasury defaulted: debts were written off at a heavy cost.', { key: 'notify.debtDefault' });
+      if (isHumanSeat(state, c.id)) notify(state, c.id, 'warn', 'The treasury defaulted: debts were written off at a heavy cost.', { key: 'notify.debtDefault' });
       c.debt = 0; c.debtWarned = false;
     } else if (c.treasury < 0) {
       c.debt = Math.max(0, -c.treasury);
-      if (c.debt > 400) { c.stability = clampNum(c.stability - 0.4, 0, 100); if (state.playerId === c.id && !c.debtWarned) { notify(state, c.id, 'warn', 'The treasury is in debt. Reduce spending or raise income.', { key: 'notify.debtWarn' }); c.debtWarned = true; } }
+      if (c.debt > 400) { c.stability = clampNum(c.stability - 0.4, 0, 100); if (isHumanSeat(state, c.id) && !c.debtWarned) { notify(state, c.id, 'warn', 'The treasury is in debt. Reduce spending or raise income.', { key: 'notify.debtWarn' }); c.debtWarned = true; } }
     } else { c.debt = 0; c.debtWarned = false; }
     updateCreditRating(state, c);
     c.bondLine = { interest: Math.round(bondLine.interest * 100) / 100, principal: Math.round(bondLine.principal * 100) / 100, defaulted: bondLine.defaulted };
@@ -658,7 +658,7 @@ export function startNationalProject(state, country, projectId, silent = false) 
   c.projects = c.projects || {};
   c.activeProject = { id: def.id, level: lv + 1, progress: 0, days, cost, startedDay: state.dayCount };
   addHistory(state, { type: 'construction', countryId: c.id, text: `${c.name} began the ${def.name} (level ${lv + 1}).`, importance: 2, key: 'history.projectStart', vars: { country: c.name, project: def.name, level: lv + 1 } });
-  if (!silent && state.playerId === c.id) notify(state, c.id, 'info', `National project started: ${def.name}.`, { key: 'notify.projectStart', vars: { project: def.name } });
+  if (!silent && isHumanSeat(state, c.id)) notify(state, c.id, 'info', `National project started: ${def.name}.`, { key: 'notify.projectStart', vars: { project: def.name } });
   return { ok: true, project: c.activeProject, cost, days };
 }
 export function processProjects(state) {
@@ -685,7 +685,7 @@ export function processProjects(state) {
     c.activeProject = null;
     addHistory(state, { type: 'construction', countryId: c.id, text: `${def.name} (level ${lv}) was completed in ${c.name}.`, importance: 3, key: 'history.projectDone', vars: { country: c.name, project: def.name, level: lv } });
     if (home) addProvinceHistory(state, home, 'project', `${def.name} was completed and the region around ${home.name} prospered.`, { key: 'province.projectDone', vars: { project: def.name, province: home.name } });
-    if (state.playerId === c.id) notify(state, c.id, 'good', `National project completed: ${def.name}.`, { key: 'notify.projectDone', vars: { project: def.name } });
+    if (isHumanSeat(state, c.id)) notify(state, c.id, 'good', `National project completed: ${def.name}.`, { key: 'notify.projectDone', vars: { project: def.name } });
     for (const p of owned) syncProvinceLandmarks(state, p);
   }
 }
@@ -712,7 +712,7 @@ export function finishBuilding(state, country, proj) {
   addHistory(state, { type: 'construction', countryId: country.id, text: `${def.name} completed in ${p.name}.`, importance: 1, key: 'history.buildingDone', vars: { building: def.name, province: p.name } });
   addProvinceHistory(state, p, 'building', `${def.name} completed in ${p.name}.`, { key: 'province.buildingDone', vars: { building: def.name, province: p.name } });
   syncProvinceLandmarks(state, p);
-  if (state.playerId === country.id) notify(state, country.id, 'good', `${def.name} completed in ${p.name}.`, { key: 'notify.buildingDone', vars: { building: def.name, province: p.name } });
+  if (isHumanSeat(state, country.id)) notify(state, country.id, 'good', `${def.name} completed in ${p.name}.`, { key: 'notify.buildingDone', vars: { building: def.name, province: p.name } });
 }
 export function applyBuildingEffects(state, p, def) {
   const e = def.effects || {};
@@ -830,7 +830,7 @@ export function updateCreditRating(state, c) {
   if (prev && prev !== rating.id) {
     // A downgrade is public news for the player; upgrades are silent unless it crosses into investment grade.
     const order = GS_CREDIT.ratings.map(r => r.id);
-    if (state.playerId === c.id && order.indexOf(rating.id) > order.indexOf(prev)) {
+    if (isHumanSeat(state, c.id) && order.indexOf(rating.id) > order.indexOf(prev)) {
       notify(state, c.id, 'warn', `Credit rating changed: ${rating.id}.`, { key: 'notify.creditRating', vars: { rating: rating.id } });
     }
   }
@@ -858,7 +858,7 @@ export function issueBond(state, c, amount) {
   c.bonds.push(bond);
   c.treasury += amt;
   addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} issued crown bonds for ${amt} gold at ${(rating.rate * 100).toFixed(2)}% monthly interest.`, importance: 2, key: 'history.bondIssued', vars: { country: c.name, amount: amt, rate: (rating.rate * 100).toFixed(2) } });
-  if (state.playerId === c.id) notify(state, c.id, 'info', `Crown bonds issued: ${amt} gold at ${(rating.rate * 100).toFixed(2)}% monthly interest.`, { key: 'notify.bondIssued', vars: { amount: amt, rate: (rating.rate * 100).toFixed(2) } });
+  if (isHumanSeat(state, c.id)) notify(state, c.id, 'info', `Crown bonds issued: ${amt} gold at ${(rating.rate * 100).toFixed(2)}% monthly interest.`, { key: 'notify.bondIssued', vars: { amount: amt, rate: (rating.rate * 100).toFixed(2) } });
   return { ok: true, bond, rating: rating.id };
 }
 export function repayBond(state, c, bondId) {
@@ -871,7 +871,7 @@ export function repayBond(state, c, bondId) {
   c.bonds = bonds.filter(b => b !== bond);
   c.lastBondRepayDay = state.dayCount;
   addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} repaid crown bonds of ${bond.principal} gold.`, importance: 1, key: 'history.bondRepaid', vars: { country: c.name, amount: bond.principal } });
-  if (state.playerId === c.id) notify(state, c.id, 'good', `Repaid crown bonds of ${bond.principal} gold.`, { key: 'notify.bondRepaid', vars: { amount: bond.principal } });
+  if (isHumanSeat(state, c.id)) notify(state, c.id, 'good', `Repaid crown bonds of ${bond.principal} gold.`, { key: 'notify.bondRepaid', vars: { amount: bond.principal } });
   return { ok: true, amount: bond.principal };
 }
 // Monthly bond settlement: coupons always fall due; maturities are paid from available funds or extended at a higher rate.
@@ -893,7 +893,7 @@ function settleBonds(state, c, available) {
         c.lastDefaultDay = state.dayCount;
         c.stability = clampNum((c.stability || 55) - 1.2, 0, 100);
         addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} could not repay its maturing bonds; creditors extended the loan at a higher rate.`, importance: 2, key: 'history.bondExtended', vars: { country: c.name } });
-        if (state.playerId === c.id) notify(state, c.id, 'warn', 'Maturing bonds could not be repaid and were extended at a higher rate.', { key: 'notify.bondExtended' });
+        if (isHumanSeat(state, c.id)) notify(state, c.id, 'warn', 'Maturing bonds could not be repaid and were extended at a higher rate.', { key: 'notify.bondExtended' });
       }
     }
   }
@@ -924,6 +924,6 @@ export function investProvince(state, c, provinceId) {
   p.livingStandard = clampNum((p.livingStandard || 45) + 1, 10, 95);
   addProvinceHistory(state, p, 'development', `Crown investment reached level ${p.investment} in ${p.name}.`, { key: 'province.crownInvestment', vars: { province: p.name, level: p.investment } });
   addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} invested ${cost} gold in ${p.name} (level ${p.investment}).`, importance: 1, key: 'history.crownInvestment', vars: { country: c.name, province: p.name, amount: cost, level: p.investment } });
-  if (state.playerId === c.id) notify(state, c.id, 'good', `Crown investment completed in ${p.name} (level ${p.investment}).`, { key: 'notify.crownInvestment', vars: { province: p.name, level: p.investment } });
+  if (isHumanSeat(state, c.id)) notify(state, c.id, 'good', `Crown investment completed in ${p.name} (level ${p.investment}).`, { key: 'notify.crownInvestment', vars: { province: p.name, level: p.investment } });
   return { ok: true, level: p.investment, cost };
 }

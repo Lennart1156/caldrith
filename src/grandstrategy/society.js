@@ -2,7 +2,7 @@
 // countries, big-city identities and occupation resistance. All changes are small monthly drifts from real state.
 import {
   countryProvinces, effectiveModifiers, addHistory, addProvinceHistory, notify, clampNum, nextRandom, chance,
-  provinceTradeHubLevel, provinceCityIdentityId, settlementTierOf, provinceOutput, pairKey, areAtWar,
+  provinceTradeHubLevel, provinceCityIdentityId, settlementTierOf, provinceOutput, pairKey, areAtWar, isHumanSeat,
 } from './state.js';
 import { GS_CULTURES } from './data_world.js';
 import { GS_CITY_IDENTITIES } from './data_history.js';
@@ -179,8 +179,8 @@ export function processResistanceMonth(state) {
         owner.stability = clampNum(owner.stability + 1.5, 0, 100);
         addHistory(state, { type: 'revolt', countryId: owner.id, text: `${p.name} rose against the occupying army of ${ctrl.name} and returned to ${owner.name}.`, importance: 3, key: 'history.provinceRevolt', vars: { province: p.name, country: owner.name, occupier: ctrl.name } });
         addProvinceHistory(state, p, 'revolt', `${p.name} rose and threw out the garrison of ${ctrl.name}.`, { key: 'province.revolt', vars: { province: p.name, occupier: ctrl.name } });
-        if (state.playerId === old) notify(state, old, 'warn', `${p.name} has risen in revolt and thrown out your garrison!`, { key: 'notify.provinceRevoltLost', vars: { province: p.name } });
-        if (state.playerId === owner.id) notify(state, owner.id, 'good', `${p.name} rose and returned to your rule.`, { key: 'notify.provinceRevoltWon', vars: { province: p.name } });
+        if (isHumanSeat(state, old)) notify(state, old, 'warn', `${p.name} has risen in revolt and thrown out your garrison!`, { key: 'notify.provinceRevoltLost', vars: { province: p.name } });
+        if (isHumanSeat(state, owner.id)) notify(state, owner.id, 'good', `${p.name} rose and returned to your rule.`, { key: 'notify.provinceRevoltWon', vars: { province: p.name } });
       }
       for (const war2 of state.wars) if (!war2.ended && (war2.attackers.includes(old) || war2.defenders.includes(old) || war2.attackers.includes(p.owner) || war2.defenders.includes(p.owner))) { war2.dirty = true; }
     }

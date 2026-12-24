@@ -23,6 +23,13 @@ import { initializeEmpires, processEmpiresMonth, processEmpiresLateMonth } from 
 export function initializeState(state, worldOverride = null) {
   if (!state || typeof state !== 'object') throw new Error('Invalid Grand Strategy state.');
   if (state.schema === undefined) state.schema = 1;
+  if (state.multiplayer === undefined) state.multiplayer = null;
+  if (state.multiplayer && typeof state.multiplayer === 'object') {
+    state.multiplayer.enabled = state.multiplayer.enabled !== false;
+    state.multiplayer.version = state.multiplayer.version || 1;
+    state.multiplayer.seats = state.multiplayer.seats || {};
+    if (!state.multiplayer.hostCountry) state.multiplayer.hostCountry = state.playerId;
+  }
   // Saves made before 2.0.0 keep their original 96-province world; new games default to the expanded world.
   const provCount = Object.keys(state.provinces || {}).length;
   const worldDetail = state.settings?.worldDetail || (provCount > 0 && provCount <= 96 ? 'classic' : 'expanded');

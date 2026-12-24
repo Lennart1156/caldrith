@@ -4,6 +4,7 @@
 import { t } from '../i18n.js';
 import { heightAtNorm, MAP_HALF_W, MAP_HALF_H, hexRgb } from './terrain3d.js';
 import { projectPoint } from './picking.js';
+import { MAP_BORDER_STYLE, BORDER_DRAW_ORDER, MAP_ROUTE_STYLE, MAP_LABEL_STYLE, computeBorderSegments, buildRouteFeatures, layoutLabels } from './map_style.js';
 
 export function nxToX(nx) { return (nx - 0.5) * MAP_HALF_W * 2; }
 export function nyToZ(ny) { return (ny - 0.5) * MAP_HALF_H * 2; }
@@ -20,45 +21,43 @@ function hash01(str) {
 }
 
 // Province and country borders as GL_LINES geometry that follows the terrain height.
+// Uses the shared border hierarchy from map_style.js: province edges are a single quiet line,
+// realm edges are an opaque dark ink line flanked by a brass halo, and the selected realm is a
+// bright gold line with a dark underlay. WebGL line width is fixed on most drivers, so the
+// thicker hierarchy levels are emitted as three parallel lines in world space.
 export function buildBorders(state, selectedProvince = null, selectedCountry = null, showBorders = true, heightScale = 1) {
-  const w = state.world.w, h = state.world.h;
+  const empty = { positions: new Float32Array(0), colors: new Float32Array(0), count: 0, roles: { coast: 0, province: 0, realm: 0, selectedRealm: 0 } };
+  if (!showBorders) return empty;
+  const layers = computeBorderSegments(state, { selectedCountry, showBorders });
   const positions = [], colors = [];
-  const push = (x, z, col) => {
-    const nx = x / (MAP_HALF_W * 2) + 0.5, nz = z / (MAP_HALF_H * 2) + 0.5;
-    const y = heightAtNorm(state, Math.max(0, Math.min(0.9999, nx)), Math.max(0, Math.min(0.9999, nz))) * heightScale + 0.004;
+  const roles = { coast: 0, province: 0, realm: 0, selectedRealm: 0 };
+  const push = (nx, ny, col, lift) => {
+    const x = nxToX(nx), z = nyToZ(ny);
+    const y = heightAtNorm(state, Math.max(0.0001, Math.min(0.9999, nx)), Math.max(0.0001, Math.min(0.9999, ny))) * heightScale + lift;
     positions.push(x, y, z); colors.push(col[0], col[1], col[2], col[3]);
   };
-  if (!showBorders) return { positions: new Float32Array(0), colors: new Float32Array(0), count: 0 };
-  const selProv = selectedProvince ? state.world.provinces.find(g => g.id === selectedProvince) : null;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const a = state.world.cellProv[y * w + x]; if (a < 0) continue;
-    const pa = state.provinces[state.world.provinces[a].id];
-    const ax0 = (x / w - 0.5) * MAP_HALF_W * 2, ax1 = ((x + 1) / w - 0.5) * MAP_HALF_W * 2;
-    const az0 = (y / h - 0.5) * MAP_HALF_H * 2, az1 = ((y + 1) / h - 0.5) * MAP_HALF_H * 2;
-    const edge = (bx, by, x0, z0, x1, z1) => {
-      if (bx < 0 || by < 0 || bx >= w || by >= h) return;
-      const b = state.world.cellProv[by * w + bx];
-      if (b === a) return;
-      if (b < 0) {
-        // Coastline: a subtle dark edge gives the land a clear silhouette against the water.
-        push(x0, z0, [0.06, 0.1, 0.12, 0.55]); push(x1, z1, [0.06, 0.1, 0.12, 0.55]);
-        return;
+  for (const role of BORDER_DRAW_ORDER) {
+    const style = MAP_BORDER_STYLE[role];
+    const segs = layers[role] || [];
+    roles[role] = segs.length;
+    const thick = style.thickness3d > 1;
+    for (const seg of segs) {
+      const [x1, y1, x2, y2] = seg;
+      const lift = role === 'realm' || role === 'selectedRealm' ? 0.006 : 0.004;
+      if (!thick) {
+        push(x1, y1, style.rgba, lift); push(x2, y2, style.rgba, lift);
+        continue;
       }
-      const pb = state.provinces[state.world.provinces[b].id];
-      const countryDiff = pa && pb && (pa.owner !== pb.owner || pa.controller !== pb.controller);
-      const selEdge = selProv && (a === selProv.index) !== (b === selProv.index);
-      const countrySel = selectedCountry && pa && pb && ((pa.owner === selectedCountry) !== (pb.owner === selectedCountry) || (pa.controller === selectedCountry) !== (pb.controller === selectedCountry));
-      let col;
-      if (selEdge) col = [1.0, 0.86, 0.42, 0.98];
-      else if (countrySel) col = [1.0, 0.8, 0.35, 0.95];
-      else if (countryDiff) col = [0.09, 0.06, 0.03, 0.92];
-      else col = [0.07, 0.055, 0.035, 0.6];
-      push(x0, z0, col); push(x1, z1, col);
-    };
-    edge(x + 1, y, ax1, az0, ax1, az1);
-    edge(x, y + 1, ax0, az1, ax1, az1);
+      // Parallel offsets in normalised map space (~0.0024 world units across the map width).
+      const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+      const ox = -dy / len * 0.0018, oy = dx / len * 0.0018;
+      for (const k of [-1, 0, 1]) {
+        const col = k === 0 ? style.rgba : style.haloRgba;
+        push(x1 + ox * k, y1 + oy * k, col, lift); push(x2 + ox * k, y2 + oy * k, col, lift);
+      }
+    }
   }
-  return { positions: new Float32Array(positions), colors: new Float32Array(colors), count: positions.length / 3 };
+  return { positions: new Float32Array(positions), colors: new Float32Array(colors), count: positions.length / 3, roles };
 }
 
 // Bright outline around the selected province derived from its real polygon rings.
@@ -71,8 +70,9 @@ export function buildProvinceHighlight(state, provinceId, heightScale = 1) {
       const a = ring[i], b = ring[(i + 1) % ring.length];
       for (const pt of [a, b]) {
         const nx = Math.max(0, Math.min(0.9999, pt[0] / state.world.w)), ny = Math.max(0, Math.min(0.9999, pt[1] / state.world.h));
-        positions.push(nxToX(nx), heightAtNorm(state, nx, ny) * heightScale + 0.012, nyToZ(ny));
-        colors.push(1.0, 0.9, 0.5, 1.0);
+        positions.push(nxToX(nx), heightAtNorm(state, nx, ny) * heightScale + 0.014, nyToZ(ny));
+        const sp = MAP_BORDER_STYLE.selectedProvince.rgba;
+        colors.push(sp[0], sp[1], sp[2], sp[3]);
       }
     }
   }
@@ -218,11 +218,18 @@ export function buildRoads(state, heightScale = 1, detail = 1) {
 }
 
 // Lines for trade routes and army movement orders (army orders follow their full path when known).
+// Both views share buildRouteFeatures() and MAP_ROUTE_STYLE: trade routes are soft dotted cream
+// lines, friendly army movement is solid azure, foreign army movement is solid coral. That keeps
+// routes distinct from each other and from the dark ink / gold borders.
 export function buildRoutes(state, heightScale = 1) {
   const positions = [], colors = [];
-  const line = (nx1, ny1, nx2, ny2, col, lift = 0.012, steps = 14, dashed = false, arc = 0.012) => {
+  const features = buildRouteFeatures(state);
+  const line = (nx1, ny1, nx2, ny2, col, style) => {
+    const steps = style.steps || 18;
+    const lift = style.lift ?? 0.012, arc = style.arc ?? 0.012;
+    const dottedEvery = style.dottedEvery || 0;
     for (let i = 0; i < steps; i++) {
-      if (dashed && i % 2 === 1) continue;
+      if (dottedEvery && i % dottedEvery !== 0) continue;
       const f1 = i / steps, f2 = (i + 1) / steps;
       for (const f of [f1, f2]) {
         const nx = Math.max(0, Math.min(0.9999, nx1 + (nx2 - nx1) * f)), ny = Math.max(0, Math.min(0.9999, ny1 + (ny2 - ny1) * f));
@@ -231,27 +238,19 @@ export function buildRoutes(state, heightScale = 1) {
       }
     }
   };
-  const byId = geoIndex(state);
-  const center = (cid) => { const c = state.countries[cid]; const p = c ? state.provinces[c.capital] : null; return p ? byId.get(p.id)?.centerNorm : null; };
-  // Trade routes are quiet dotted ink lines that follow the terrain gently.
-  for (const ag of state.trade.agreements) {
-    const a = center(ag.a), b = center(ag.b);
-    if (a && b) line(a.x, a.y, b.x, b.y, [0.85, 0.76, 0.55, 0.16], 0.007, 28, true, 0.003);
+  const tradeStyle = MAP_ROUTE_STYLE.trade;
+  for (const tr of features.trade) {
+    line(tr.from.x, tr.from.y, tr.to.x, tr.to.y, tradeStyle.rgba, tradeStyle);
   }
-  for (const army of state.armies) {
-    if (!army.order || army.order.type !== 'move') continue;
-    const stepList = (army.order.steps || []).slice(army.order.step || 0);
-    if (!stepList.length) continue;
-    const startGeo = byId.get(army.province); if (!startGeo) continue;
-    const col = army.country === state.playerId ? [1.0, 0.84, 0.35, 0.85] : [1.0, 0.4, 0.3, 0.58];
-    let prev = startGeo.centerNorm;
-    for (const st of stepList) {
-      const g = byId.get(st.to); if (!g) continue;
-      line(prev.x, prev.y, g.centerNorm.x, g.centerNorm.y, col, 0.03, 18, false, 0.016);
-      prev = g.centerNorm;
+  const friendlyStyle = MAP_ROUTE_STYLE.army, foreignStyle = MAP_ROUTE_STYLE.armyForeign;
+  for (const army of features.armies) {
+    const style = army.friendly ? friendlyStyle : foreignStyle;
+    for (let i = 0; i + 1 < army.points.length; i++) {
+      const a = army.points[i], b = army.points[i + 1];
+      line(a.x, a.y, b.x, b.y, style.rgba, style);
     }
   }
-  return { positions: new Float32Array(positions), colors: new Float32Array(colors), count: positions.length / 3 };
+  return { positions: new Float32Array(positions), colors: new Float32Array(colors), count: positions.length / 3, tradeRoutes: features.trade.length, armyRoutes: features.armies.length };
 }
 
 // Animated army position: interpolates along the current movement step using its order progress.
@@ -380,8 +379,11 @@ export function buildMarkers(state, opts = {}) {
   return { positions: new Float32Array(positions), colors: new Float32Array(colors), count: positions.length / 3 };
 }
 
-// Visible labels with a simple collision pass and priority order.
-// Flat 2D, tilted 3D, close and far zoom levels each use a different level of label detail.
+// Visible labels placed by the shared truncation and collision helper in map_style.js.
+// Country names have priority and may move further to avoid overlapping each other; long EN/DE/PL
+// names are truncated with an ellipsis to the shared width budget instead of spilling over
+// neighbours. The full name stays available as fullText (tooltip/tests). Flat 2D, tilted 3D,
+// close and far zoom levels each use their own level of label detail.
 export function buildLabels(state, camera, width, height, density = 1, showLabels = true, opts = {}) {
   if (!showLabels || !state) return [];
   const { viewProj } = camera.matrices();
@@ -398,20 +400,24 @@ export function buildLabels(state, camera, width, height, density = 1, showLabel
     return { x: (pr.x * 0.5 + 0.5) * width, y: (0.5 - pr.y * 0.5) * height, w: pr.w };
   };
   const visible = (s, marginX = 70, marginY = 28) => s && s.x > -marginX && s.x < width + marginX && s.y > -marginY && s.y < height + marginY;
+  const measureCountry = (str) => str.length * 11.2;
+  const measureSelected = (str) => str.length * 7.2;
+  const measureProvince = (str) => str.length * 6.2;
+  const measureArmy = (str) => str.length * 6.6;
 
   for (const c of Object.values(state.countries)) {
     if (c.defeated) continue;
     const p = state.provinces[c.capital]; if (!p) continue;
     const geo = byId.get(c.capital); if (!geo) continue;
     const s = toScreen(geo.centerNorm.x, geo.centerNorm.y, 0.11);
-    if (visible(s, 110, 35)) candidates.push({ text: t(c.name), x: s.x, y: s.y, kind: 'country', color: '#ffe7a8', priority: opts.selectedCountry === c.id ? 112 : 90 });
+    if (visible(s, 120, 40)) candidates.push({ id: 'country:' + c.id, text: t(c.name), fullText: t(c.name), x: s.x, y: s.y - 6, kind: 'country', color: '#ffe7a8', priority: opts.selectedCountry === c.id ? MAP_LABEL_STYLE.country.selectedPriority : MAP_LABEL_STYLE.country.priority, maxWidth: MAP_LABEL_STYLE.country.maxWidth, padX: 11, height: 23, measure: measureCountry });
   }
   if (opts.selectedProvince) {
     const p = state.provinces[opts.selectedProvince];
     const geo = p ? byId.get(p.id) : null;
     if (p && geo) {
       const s = toScreen(geo.centerNorm.x, geo.centerNorm.y, 0.05);
-      if (visible(s, 70, 30)) candidates.push({ text: t(p.name), x: s.x, y: s.y, kind: 'province', color: '#fff3c9', priority: 122, selected: true });
+      if (visible(s, 70, 30)) candidates.push({ id: 'province:' + p.id, text: t(p.name), x: s.x, y: s.y, kind: 'province', color: '#fff3c9', priority: MAP_LABEL_STYLE.province.selectedPriority, selected: true, maxWidth: MAP_LABEL_STYLE.province.maxWidth, padX: 8, height: 18, measure: measureSelected });
     }
   }
   if (opts.hoverProvince && opts.hoverProvince !== opts.selectedProvince) {
@@ -419,7 +425,7 @@ export function buildLabels(state, camera, width, height, density = 1, showLabel
     const geo = p ? byId.get(p.id) : null;
     if (p && geo) {
       const s = toScreen(geo.centerNorm.x, geo.centerNorm.y, 0.05);
-      if (visible(s, 60, 30)) candidates.push({ text: t(p.name), x: s.x, y: s.y, kind: 'province', color: '#fff0c0', priority: 118 });
+      if (visible(s, 60, 30)) candidates.push({ id: 'province:' + p.id, text: t(p.name), x: s.x, y: s.y, kind: 'province', color: '#fff0c0', priority: MAP_LABEL_STYLE.province.hoverPriority, maxWidth: MAP_LABEL_STYLE.province.maxWidth, padX: 5, height: 16, measure: measureProvince });
     }
   }
   const showProvinceNames = density > 0.55 && (flat ? dist < 1.46 : dist < 1.32);
@@ -428,7 +434,7 @@ export function buildLabels(state, camera, width, height, density = 1, showLabel
       if (opts.selectedProvince === p.id || opts.hoverProvince === p.id || p.capital) continue;
       const geo = byId.get(p.id); if (!geo) continue;
       const s = toScreen(geo.centerNorm.x, geo.centerNorm.y, 0.032);
-      if (visible(s, 50, 24)) candidates.push({ text: t(p.name), x: s.x, y: s.y, kind: 'province', color: '#f4e6c4', priority: 30 });
+      if (visible(s, 50, 24)) candidates.push({ id: 'province:' + p.id, text: t(p.name), x: s.x, y: s.y, kind: 'province', color: '#f4e6c4', priority: MAP_LABEL_STYLE.province.priority, maxWidth: MAP_LABEL_STYLE.province.maxWidth, padX: 4, height: 16, measure: measureProvince });
     }
   }
   const armyDist = flat ? 1.82 : 1.55;
@@ -437,32 +443,9 @@ export function buildLabels(state, camera, width, height, density = 1, showLabel
       if (a.strength <= 0.2) continue;
       const pos = armyDisplayNorm(state, a, byId);
       const s = toScreen(pos.x, pos.y, 0.1);
-      if (visible(s, 36, 24)) candidates.push({ text: `${Math.round(a.strength)}`, x: s.x, y: s.y, kind: 'army', color: '#ffffff', priority: 55 });
+      if (visible(s, 36, 24)) candidates.push({ id: 'army:' + a.id, text: `${Math.round(a.strength)}`, x: s.x, y: s.y, kind: 'army', color: '#ffffff', priority: MAP_LABEL_STYLE.army.priority, maxWidth: 60, padX: 5, height: 14, measure: measureArmy });
     }
   }
-  // Place higher-priority labels first and skip overlapping lower-priority text.
-  candidates.sort((a, b) => (b.priority || 0) - (a.priority || 0) || a.y - b.y || a.x - b.x);
-  const placed = [];
-  const out = [];
-  for (const lb of candidates) {
-    const wide = lb.kind === 'country' || lb.selected;
-    const tw = lb.kind === 'country' ? lb.text.length * 11.2 + 22 : lb.text.length * (wide ? 7.2 : 6.2) + (wide ? 16 : 10);
-    const th = wide ? 23 : 16;
-    const makeRect = (y) => ({ x0: lb.x - tw / 2, x1: lb.x + tw / 2, y0: y - th, y1: y + (wide ? 4 : 2) });
-    const collides = (r) => placed.some(p => !(r.x1 + 3 < p.x0 || r.x0 - 3 > p.x1 || r.y1 + 2 < p.y0 || r.y0 - 2 > p.y1));
-    let rect = makeRect(lb.y);
-    // Country names are essential: nudge them upward/downward instead of dropping them when capitals are close.
-    if (lb.kind === 'country' && collides(rect)) {
-      for (const dy of [-24, 24, -48, 48]) {
-        const alt = makeRect(lb.y + dy);
-        if (alt.x1 < 0 || alt.x0 > width || alt.y1 < 0 || alt.y0 > height) continue;
-        if (!collides(alt)) { lb.y += dy; rect = alt; break; }
-      }
-    }
-    if (rect.x1 < 0 || rect.x0 > width || rect.y1 < 0 || rect.y0 > height) continue;
-    if (collides(rect) && (lb.priority || 0) < 100) continue;
-    placed.push(rect);
-    out.push(lb);
-  }
-  return out;
+  const placed = layoutLabels(candidates, { x0: 0, y0: 0, x1: width, y1: height }, (str) => String(str).length * 7);
+  return placed.map((lb) => { const out = { ...lb }; delete out.measure; return out; });
 }

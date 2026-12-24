@@ -31,6 +31,7 @@ import { CRISIS_STAGE_LABELS, CIVIL_WAR_ACTION_COSTS, crisisPressure, factionSup
 import { networkOf, missionChance, discoveryRisk, missionAvailable } from './espionage.js';
 import { OCCUPATION_POLICIES, SETTLEMENT_TIER_NAMES } from './society.js';
 import { renderEmpirePanel, renderTutorial, GS_WORLD_DETAILS, GS_TUTORIALS } from './ui_empires.js';
+import { GS_SHORTCUTS, GS_SHORTCUT_GROUPS, GS_SHORTCUT_HELP_TITLE } from './a11y.js';
 
 export const PANELS = [
   { id: 'overview', name: 'Country overview', icon: 'crown', group: 'Realm' },
@@ -80,7 +81,7 @@ function panelIcon(ctx, panelId) {
   const p = PANELS.find(x => x.id === panelId);
   return p ? gsi(p.icon) : '';
 }
-function meOf(ctx) { return ctx.state.playerId ? ctx.state.countries[ctx.state.playerId] : null; }
+function meOf(ctx) { const id = ctx.game?.playerId ?? ctx.state.playerId; return id ? ctx.state.countries[id] : null; }
 function viewCountry(ctx) { return ctx.ui.viewCountry && ctx.state.countries[ctx.ui.viewCountry] ? ctx.state.countries[ctx.ui.viewCountry] : meOf(ctx) || Object.values(ctx.state.countries)[0]; }
 function nameOf(ctx, cid) { return t(ctx.state.countries[cid]?.name || cid); }
 function provName(ctx, pid) { return t(ctx.state.provinces[pid]?.name || pid); }
@@ -161,9 +162,9 @@ export function tooltipForProvince(state, p) {
 }
 
 export function renderTopbar(ctx) {
-  const s = ctx.state; const c = s.playerId ? s.countries[s.playerId] : null;
+  const s = ctx.state; const myId = ctx.game?.playerId ?? s.playerId; const c = myId ? s.countries[myId] : null;
   const pop = c ? countryProvinces(s, c.id).reduce((n, p) => n + p.population, 0) : Object.values(s.provinces).reduce((n, p) => n + p.population, 0);
-  const unread = s.notifications.filter(n => !n.read && (s.playerId == null || n.countryId === s.playerId || n.countryId === undefined)).length;
+  const unread = s.notifications.filter(n => !n.read && (myId == null || n.countryId === myId || n.countryId === undefined)).length;
   const focus = c ? (c.focus ? GS_FOCUS_BY_ID[c.focus.id] : null) : null;
   const research = c && c.research ? GS_TECH_BY_ID[c.research.id] : null;
   const balance = c && c.economy?.lastMonth ? c.economy.lastMonth.balance : null;
@@ -188,26 +189,27 @@ export function renderTopbar(ctx) {
       <span class="tb-status">${gsi('book')}<span class="tb-k">${t('Research')}</span><b>${research ? `${esc(t(research.name))} <em>${Math.round(c.research.progress)}/${research.days} ${t('days')}</em>` : esc(t('None'))}</b></span>
       <span class="tb-status tb-diplo ${wars.length ? 'war' : ''}" title="${t('International tension')} ${fmt(tension, 0)}">${gsi('alert')}<span class="tb-k">${t('Diplomacy')}</span><b>${wars.length ? `${wars.length} ${t('At war')}` : t('At peace')}${wars.length ? ` <em>${t('War exhaustion')} ${fmt(c.warExhaustion, 0)}%</em>` : ''}</b></span>` : `<span class="tb-status"><span class="tb-k">${t('Scenario')}</span><b>${esc(t(GS_SCENARIO_BY_ID[s.scenarioId]?.objective || ''))}</b></span>`}</div>
     <div class="tb-time">
-      <button class="tb-btn tb-play ${s.paused ? 'on' : ''}" data-gs-cmd='${esc(JSON.stringify({ type: 'togglePause' }))}' title="${t('Pause or resume')} (Space)" aria-label="${t('Pause or resume')}">${s.paused ? gsi('play') : gsi('pause')}</button>
-      <span class="tb-speeds">${[1, 2, 3, 4, 5].map(n => `<button class="tb-btn speed ${!s.paused && s.speed === n ? 'on' : ''}" data-gs-cmd='${esc(JSON.stringify({ type: 'setSpeed', speed: n }))}' title="${t('Speed')} ${n}">${n}×</button>`).join('')}</span>
+      <button type="button" class="tb-btn tb-play ${s.paused ? 'on' : ''}" data-gs-cmd='${esc(JSON.stringify({ type: 'togglePause' }))}' title="${t('Pause or resume')} (Space)" aria-label="${t('Pause or resume')}" aria-pressed="${s.paused ? 'true' : 'false'}">${s.paused ? gsi('play') : gsi('pause')}</button>
+      <span class="tb-speeds" role="group" aria-label="${t('Speed')}">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="tb-btn speed ${!s.paused && s.speed === n ? 'on' : ''}" data-gs-cmd='${esc(JSON.stringify({ type: 'setSpeed', speed: n }))}' title="${t('Speed')} ${n}" aria-label="${t('Speed')} ${n}" aria-pressed="${!s.paused && s.speed === n ? 'true' : 'false'}">${n}×</button>`).join('')}</span>
       ${feedPaused ? `<span class="tb-paused">${t('Paused')}</span>` : ''}
     </div>
     <div class="tb-actions">
-      <span class="tb-view-pair"><button class="tb-btn ${!ctx.ui.mode3d ? 'on' : ''}" data-gs-act="view-2d" title="${t('Top-down 2D political map')}">${gsi('map2d')}<span>2D</span></button><button class="tb-btn ${ctx.ui.mode3d ? 'on' : ''}" data-gs-act="view-3d" title="${t('3D world view')}">${gsi('map3d')}<span>3D</span></button></span>
-      <button class="tb-btn tb-icon ${unread ? 'bell-on' : ''}" data-gs-act="notifications" title="${t('Notifications')}" aria-label="${t('Notifications')}">${gsi('bell')}${unread ? `<span class="tb-badge">${unread}</span>` : ''}</button>
-      <button class="tb-btn tb-icon" data-gs-act="save-modal" title="${t('Saves')} (S)" aria-label="${t('Saves')}">${gsi('save')}</button>
-      <button class="tb-btn tb-icon" data-gs-act="help-modal" title="${t('Help')} (H)" aria-label="${t('Help')}">${gsi('help')}</button>
-      <button class="tb-btn tb-icon" data-gs-act="settings-modal" title="${t('Settings')}" aria-label="${t('Settings')}">${gsi('settings')}</button>
-      <button class="tb-btn tb-icon danger" data-gs-act="exit-menu" title="${t('Return to main menu')}" aria-label="${t('Return to main menu')}">${gsi('close')}</button>
+      <span class="tb-view-pair"><button type="button" class="tb-btn ${!ctx.ui.mode3d ? 'on' : ''}" data-gs-act="view-2d" title="${t('Top-down 2D political map')}" aria-label="${t('Top-down 2D political map')}" aria-pressed="${!ctx.ui.mode3d ? 'true' : 'false'}">${gsi('map2d')}<span>2D</span></button><button type="button" class="tb-btn ${ctx.ui.mode3d ? 'on' : ''}" data-gs-act="view-3d" title="${t('3D world view')}" aria-label="${t('3D world view')}" aria-pressed="${ctx.ui.mode3d ? 'true' : 'false'}">${gsi('map3d')}<span>3D</span></button></span>
+      <button type="button" class="tb-btn tb-icon ${unread ? 'bell-on' : ''}" data-gs-act="notifications" title="${t('Notifications')}" aria-label="${t('Notifications')}">${gsi('bell')}${unread ? `<span class="tb-badge">${unread}</span>` : ''}</button>
+      <button type="button" class="tb-btn tb-icon" data-gs-act="save-modal" title="${t('Saves')} (Shift + S)" aria-label="${t('Saves')}">${gsi('save')}</button>
+      <button type="button" class="tb-btn tb-icon" data-gs-act="help-modal" title="${t('Help')} (H / ?)" aria-label="${t('Help')}">${gsi('help')}</button>
+      <button type="button" class="tb-btn tb-icon" data-gs-act="settings-modal" title="${t('Settings')}" aria-label="${t('Settings')}">${gsi('settings')}</button>
+      <button type="button" class="tb-btn tb-icon danger" data-gs-act="exit-menu" title="${t('Return to main menu')}" aria-label="${t('Return to main menu')}">${gsi('close')}</button>
     </div>`;
 }
 
 export function renderNav(ctx) {
   let lastGroup = null;
   return PANELS.map(p => {
-    const groupHead = p.group && p.group !== lastGroup ? `<div class="nav-group"><span>${esc(t(p.group))}</span></div>` : '';
+    const groupHead = p.group && p.group !== lastGroup ? `<div class="nav-group" role="presentation"><span>${esc(t(p.group))}</span></div>` : '';
     lastGroup = p.group;
-    return `${groupHead}<button class="nav-btn ${ctx.ui.panel === p.id ? 'on' : ''}" data-gs-act="panel" data-panel="${p.id}" title="${esc(t(p.name))}">${gsi(p.icon)}<em>${esc(t(p.name))}</em></button>`;
+    const on = ctx.ui.panel === p.id;
+    return `${groupHead}<button type="button" class="nav-btn ${on ? 'on' : ''}" data-gs-act="panel" data-panel="${p.id}" title="${esc(t(p.name))}"${on ? ' aria-current="page"' : ''}>${gsi(p.icon)}<em>${esc(t(p.name))}</em></button>`;
   }).join('');
 }
 
@@ -303,7 +305,7 @@ export function renderProvincePanel(ctx) {
     <div class="chips">${(geo?.neighbors || []).map(i => { const q = s.world.provinces[i]; return `<button class="chip" data-gs-act="select-province" data-id="${q.id}">${esc(t(s.provinces[q.id]?.name || q.name))}</button>`; }).join('')}</div>
     ${(geo?.seaNeighbors || []).length ? `<div class="chips">${geo.seaNeighbors.map(i => { const q = s.world.provinces[i]; return `<button class="chip sea" data-gs-act="select-province" data-id="${q.id}">⚓ ${esc(t(s.provinces[q.id]?.name || q.name))}</button>`; }).join('')}</div>` : ''}
     <div class="gs-sec-title">${t('Present forces')}</div>
-    ${hereArmies.length ? hereArmies.map(a => `<div class="gs-row-card"><span>${flag(s.countries[a.country], 22)} <b>${esc(a.name)}</b> — ${fmt(a.strength, 1)} ${t('regiments')}, ${t('Supply')} ${fmt(a.supply)}%</span><span>${a.country === s.playerId ? actBtn(t('Select'), 'select-army', { id: a.id }, 'tiny') : ''}</span></div>`).join('') : `<div class="muted small">${t('No armies here.')}</div>`}
+    ${hereArmies.length ? hereArmies.map(a => `<div class="gs-row-card"><span>${flag(s.countries[a.country], 22)} <b>${esc(a.name)}</b> — ${fmt(a.strength, 1)} ${t('regiments')}, ${t('Supply')} ${fmt(a.supply)}%</span><span>${a.country === (ctx.game?.playerId ?? s.playerId) ? actBtn(t('Select'), 'select-army', { id: a.id }, 'tiny') : ''}</span></div>`).join('') : `<div class="muted small">${t('No armies here.')}</div>`}
     ${hereFleets.length ? `<div class="chips">${hereFleets.map(f => `<span class="chip">⚓ ${esc(f.name)} (${f.ships} / ${f.transports})</span>`).join('')}</div>` : ''}
     ${me && ctx.ui.selArmy && own && hereArmies.every(a => a.country !== me.id || a.id !== ctx.ui.selArmy) ? `<div class="gs-actions">${cmdBtn(t('Move selected army here'), { type: 'moveArmy', armyId: ctx.ui.selArmy, provinceId: p.id }, 'primary')}</div>` : ''}
     ${me && ctx.ui.selArmy && !own ? `<div class="gs-actions">${cmdBtn(t('Move selected army here'), { type: 'moveArmy', armyId: ctx.ui.selArmy, provinceId: p.id }, 'primary')}</div>` : ''}
@@ -1066,7 +1068,7 @@ function renderStatistics(ctx) {
     <div class="chips">${cats.map(([id, label]) => `<button class="chip ${cat === id ? 'gold' : ''}" data-gs-act="stats-cat" data-id="${id}">${esc(t(label))}</button>`).join('')}</div>
     <div class="gs-sec-title">${esc(t(labels[cat]))}</div>
     <table class="gs-tbl"><thead><tr><th>#</th><th>${t('Realm')}</th><th>${esc(t(labels[cat]))}</th></tr></thead><tbody>
-      ${rows.map((r, i) => `<tr class="${r.id === s.playerId ? 'me' : ''}"><td>${i + 1}</td><td>${flag(s.countries[r.id], 20)} ${esc(t(r.name))}</td><td>${fmtVal(r[cat] || 0)}</td></tr>`).join('')}
+      ${rows.map((r, i) => `<tr class="${r.id === (ctx.game?.playerId ?? s.playerId) ? 'me' : ''}"><td>${i + 1}</td><td>${flag(s.countries[r.id], 20)} ${esc(t(r.name))}</td><td>${fmtVal(r[cat] || 0)}</td></tr>`).join('')}
     </tbody></table>
     ${c ? `<div class="gs-sec-title">${t('Charts over time')}</div><div class="chips">${[['population', 'Population'], ['economy', 'Economy'], ['output', 'Economic output'], ['industry', 'Industry'], ['stability', 'Stability'], ['legitimacy', 'Legitimacy'], ['prestige', 'Prestige'], ['treasury', 'Treasury'], ['army', 'Army']].map(([id, label]) => `<button class="chip ${(ctx.ui.chartCat || 'population') === id ? 'gold' : ''}" data-gs-act="chart-cat" data-id="${id}">${esc(t(label))}</button>`).join('')}</div>
     <canvas id="gsStatChart" width="560" height="170" class="gs-chart"></canvas><div class="small muted">${t('Points show yearly values for your realm.')}</div>` : ''}
@@ -1211,14 +1213,18 @@ export const UI_KEYS = {
   statusLabels: { war: 'At war', federation: 'Federation', alliance: 'Alliance', defensive_pact: 'Defensive pact', vassal: 'Vassal', overlord: 'Overlord', access: 'Military access', marriage: 'Royal marriage', guarantee: 'Guarantee', trade: 'Trade agreement', truce: 'Non-aggression pact', rival: 'Rival', peace: 'Peace', self: 'Self' },
   effectLabels: EFFECT_LABELS, costLabels: COST_LABELS,
   extra: ['Economy', 'Politics', 'Military', 'Diplomacy', 'Culture', 'Administration', 'Observer Mode', 'Standard', 'At peace', 'None', 'Autosave', 'Quick save', 'Slot {n}', 'Empty slot', 'Unreadable save', 'Active modifiers', 'National ideas and modifiers', 'Ranks', 'Population', 'Economic output', 'Army strength', 'Trade volume', 'Development', 'Diplomatic influence', 'Technologies', 'Prestige', 'Stability', 'Controlled provinces', 'Largest population', 'Strongest economy', 'Largest armies', 'Highest trade volume', 'Most developed provinces', 'Greatest diplomatic influence', 'Technological leadership', 'Highest prestige', 'Highest stability', 'Most controlled provinces',
-    ...Object.values(GOAL_LABELS), ...Object.values(THREAT_LEVELS), ...Object.values(THREAT_FACTORS), ...Object.values(ECONOMY_INTENTS), ...Object.values(MILITARY_INTENTS), ...Object.values(DIPLOMACY_INTENTS), ...Object.values(SOCIETY_INTENTS), ...Object.values(INTENT_REASON_LABELS), 'Objectives', 'Economic priority', 'Military intention', 'Diplomatic intention', 'Social conditions', 'National decision', 'Only {country}', 'World demography by year', 'Year', 'Yearly records of the whole world, kept as the campaign runs. They show how births, deaths, migration and urbanisation changed the population.', 'founding', 'ownership', 'occupation', 'liberation', 'building', 'development', 'peace', 'collapse'],
+    ...Object.values(GOAL_LABELS), ...Object.values(THREAT_LEVELS), ...Object.values(THREAT_FACTORS), ...Object.values(ECONOMY_INTENTS), ...Object.values(MILITARY_INTENTS), ...Object.values(DIPLOMACY_INTENTS), ...Object.values(SOCIETY_INTENTS), ...Object.values(INTENT_REASON_LABELS), 'Objectives', 'Economic priority', 'Military intention', 'Diplomatic intention', 'Social conditions', 'National decision', 'Only {country}', 'World demography by year', 'Year', 'Yearly records of the whole world, kept as the campaign runs. They show how births, deaths, migration and urbanisation changed the population.', 'founding', 'ownership', 'occupation', 'liberation', 'building', 'development', 'peace', 'collapse',
+    GS_SHORTCUT_HELP_TITLE, ...GS_SHORTCUT_GROUPS, ...GS_SHORTCUTS.map(s => s.label)],
 };
 
 export function renderHelp(ctx, query = '') {
   const q = query.toLowerCase();
   const topics = GS_HELP_TOPICS.filter(h => !q || (h.title + ' ' + (h.text || h.body || '')).toLowerCase().includes(q));
-  return `<div class="gs-modal-body"><div class="gs-row"><h3>${t('Encyclopedia')}</h3><input id="gsHelpSearch" class="gs-input" placeholder="${esc(t('Search topics'))}" value="${esc(query)}"></div>
-    <div class="help-list">${topics.map(h => `<div class="gs-card"><b>${esc(t(h.title))}</b><p class="small">${esc(t(h.text || h.body || ''))}</p></div>`).join('') || `<div class="muted">${t('No topics found.')}</div>`}</div></div>`;
+  return `<div class="gs-modal-body"><div class="gs-row"><h3 id="gsModalTitle">${t('Encyclopedia')}</h3><input id="gsHelpSearch" class="gs-input" aria-label="${esc(t('Search topics'))}" placeholder="${esc(t('Search topics'))}" value="${esc(query)}"></div>
+    <div class="help-list">${topics.map(h => `<div class="gs-card"><b>${esc(t(h.title))}</b><p class="small">${esc(t(h.text || h.body || ''))}</p></div>`).join('') || `<div class="muted">${t('No topics found.')}</div>`}</div>
+    <div class="gs-card a11y-shortcuts" id="gsShortcuts"><b>${esc(t(GS_SHORTCUT_HELP_TITLE))}</b><p class="small">${esc(t('Press Tab and Shift+Tab to move focus. Enter or Space activates a focused button. Escape closes a dialog and returns focus to the button that opened it.'))}</p>
+      ${GS_SHORTCUT_GROUPS.map(g => { const rows = GS_SHORTCUTS.filter(sc => sc.group === g); if (!rows.length) return ''; return `<div class="a11y-shortcut-group"><div class="gs-sec-title">${esc(t(g))}</div><div class="a11y-shortcut-list">${rows.map(sc => `<div class="a11y-shortcut-row"><kbd>${esc(sc.keys)}</kbd><span>${esc(t(sc.label))}</span></div>`).join('')}</div></div>`; }).join('')}
+    </div></div>`;
 }
 
 export function renderEventModal(ctx, entry) {
@@ -1236,12 +1242,12 @@ export function renderEventModal(ctx, entry) {
     if (ch.provinceEffect) parts.push(t('Province effect'));
     return parts.filter(Boolean).join(' · ');
   };
-  return `<div class="gs-modal-body event-modal">
+  return `<div class="gs-modal-body event-modal" data-event-id="${esc(entry.id)}">
     <div class="event-art"><img src="assets/art/events/${art}.jpg" alt=""><div class="event-art-shade"></div><div class="event-category">${gsi('seal')} ${esc(t(cat))}</div></div>
     <div class="event-body">
       <div class="event-seal"><img src="assets/heraldry/_crown.svg" alt=""></div>
-      <h3>${esc(t(def.title, vars))}</h3><p>${esc(t(def.text || def.desc || '', vars))}</p>
-      <div class="event-choices">${(def.choices || []).map((ch, i) => { const extra = extraText(ch); return `<button class="gs-choice" data-gs-act="event-choice" data-id="${entry.id}" data-choice="${i}"><span class="choice-mark">${i === 0 ? 'I' : i === 1 ? 'II' : i === 2 ? 'III' : 'IV'}</span><span class="choice-copy"><b>${esc(t(ch.text))}</b><span class="small">${esc([effectText(ch.effects || {}, true), extra].filter(Boolean).join(' · '))}</span></span><span class="choice-go">${gsi('chevronRight')}</span></button>`; }).join('')}</div>
+      <h3 id="gsModalTitle">${esc(t(def.title, vars))}</h3><p>${esc(t(def.text || def.desc || '', vars))}</p>
+      <div class="event-choices" role="group" aria-labelledby="gsModalTitle">${(def.choices || []).map((ch, i) => { const extra = extraText(ch); return `<button type="button" class="gs-choice" data-gs-act="event-choice" data-id="${entry.id}" data-choice="${i}"><span class="choice-mark">${i === 0 ? 'I' : i === 1 ? 'II' : i === 2 ? 'III' : 'IV'}</span><span class="choice-copy"><b>${esc(t(ch.text))}</b><span class="small">${esc([effectText(ch.effects || {}, true), extra].filter(Boolean).join(' · '))}</span></span><span class="choice-go">${gsi('chevronRight')}</span></button>`; }).join('')}</div>
     </div>
   </div>`;
 }
@@ -1352,7 +1358,7 @@ export function renderStartScreen(state, ui, scenarios = GS_SCENARIOS) {
 
 export function renderSavesModal(ctx) {
   const slots = ctx.ui.saves || [];
-  return `<div class="gs-modal-body"><div class="gs-row"><h3>${t('Save and load')}</h3><button class="gs-btn tiny" data-gs-act="modal-close">${t('Close')}</button></div>
+  return `<div class="gs-modal-body"><div class="gs-row"><h3 id="gsModalTitle">${t('Save and load')}</h3><button type="button" class="gs-btn tiny" data-gs-act="modal-close">${t('Close')}</button></div>
     <div class="small muted">${t('Grand Strategy saves use their own slots. Classic RTS saves are never changed.')}</div>
     <div class="gs-card"><div class="gs-row"><b>${t('Export and import')}</b><span class="small muted">${t('Grand Strategy saves only')}</span></div><div class="small muted">${t('Export the current game as a JSON file, or import a Grand Strategy save file. Old saves are migrated on load and a backup of the original is kept in the browser.')}</div><div class="gs-actions wrap" style="margin-top:5px"><button class="gs-btn tiny primary" data-gs-act="export-save">${t('Export current game')}</button><input type="file" id="gsImportFile" accept=".json,application/json" class="gs-input tiny"><button class="gs-btn tiny" data-gs-act="import-save">${t('Import save')}</button></div></div>
     ${slots.map(sl => {
@@ -1367,7 +1373,7 @@ export function renderSavesModal(ctx) {
 
 export function renderSettingsModal(ctx) {
   const ui = ctx.ui; const set = ui.settings || {};
-  return `<div class="gs-modal-body"><div class="gs-row"><h3>${t('Settings')}</h3><button class="gs-btn tiny" data-gs-act="modal-close">${t('Close')}</button></div>
+  return `<div class="gs-modal-body"><div class="gs-row"><h3 id="gsModalTitle">${t('Settings')}</h3><button type="button" class="gs-btn tiny" data-gs-act="modal-close">${t('Close')}</button></div>
     <div class="gs-grid2">
       <label class="gs-field"><span>${t('Interface scale')}</span><input type="range" min="80" max="140" step="5" value="${Math.round((set.uiScale || 1) * 100)}" data-gs-change="setting" data-key="uiScale" data-div="100"></label>
       <label class="gs-field"><span>${t('Text size')}</span><input type="range" min="90" max="140" step="5" value="${Math.round((set.textScale || 1) * 100)}" data-gs-change="setting" data-key="textScale" data-div="100"></label>
@@ -1383,6 +1389,7 @@ export function renderSettingsModal(ctx) {
     <div class="chips">${ctx.langs.map(l => `<button class="chip ${ctx.lang === l.id ? 'gold' : ''}" data-gs-act="lang" data-id="${l.id}">${esc(l.name)}</button>`).join('')}</div>
     <div class="gs-sec-title">${t('Controls')}</div>
     <div class="small muted">${t('Space: pause · 1–5: speed · M: next map mode · B: borders · L: labels · F: focus capital · T: tutorial · H: help · S: saves · arrows or WASD: pan · +/−: zoom · Esc: close')}</div>
+    <div class="small muted">${t('Press H or ? for the full list of keyboard shortcuts.')}</div>
     <div class="gs-sec-title">${t('Mods')}</div>
     <div class="small muted">${t('Validated JSON mod packs can add technologies, focuses, events, decisions, buildings, army templates and map modes. A bad pack is rejected as a whole.')}</div>
     <div class="gs-actions"><input type="file" id="gsModFile" accept=".json,application/json" class="gs-input tiny"><button class="gs-btn tiny primary" data-gs-act="apply-mod">${t('Load mod pack')}</button><button class="gs-btn tiny" data-gs-act="remove-mods">${t('Remove mods')}</button></div>
@@ -1394,10 +1401,11 @@ export function renderSettingsModal(ctx) {
 export function renderNotifications(ctx) {
   const s = ctx.state;
   const filter = ctx.ui.notifFilter || 'all';
-  const all = s.notifications.filter(n => s.playerId == null || n.countryId === s.playerId || n.countryId === undefined);
+  const myId = ctx.game?.playerId ?? s.playerId;
+  const all = s.notifications.filter(n => myId == null || n.countryId === myId || n.countryId === undefined);
   const counts = { all: all.length, info: all.filter(n => n.type !== 'good' && n.type !== 'warn' && n.type !== 'bad').length, good: all.filter(n => n.type === 'good').length, warn: all.filter(n => n.type === 'warn').length };
   const list = all.filter(n => filter === 'all' || (filter === 'info' ? n.type !== 'good' && n.type !== 'warn' && n.type !== 'bad' : n.type === filter)).slice(-60).reverse();
-  return `<div class="panel-pad"><div class="gs-row"><h3>${t('Notifications')}</h3><button class="gs-btn tiny" data-gs-act="clear-notifications">${t('Mark all read')}</button></div>
-    <div class="chips">${[['all', 'All'], ['good', 'Good news'], ['info', 'Information'], ['warn', 'Warnings']].map(([id, label]) => `<button class="chip ${filter === id ? 'gold' : ''}" data-gs-act="notif-filter" data-id="${id}">${t(label)} (${counts[id] ?? 0})</button>`).join('')}</div>
+  return `<div class="panel-pad"><div class="gs-row"><h3 id="gsModalTitle">${t('Notifications')}</h3><button type="button" class="gs-btn tiny" data-gs-act="clear-notifications">${t('Mark all read')}</button></div>
+    <div class="chips">${[['all', 'All'], ['good', 'Good news'], ['info', 'Information'], ['warn', 'Warnings']].map(([id, label]) => `<button type="button" class="chip ${filter === id ? 'gold' : ''}" data-gs-act="notif-filter" data-id="${id}">${t(label)} (${counts[id] ?? 0})</button>`).join('')}</div>
     ${list.length ? list.map(n => `<div class="gs-row-card notif-${n.type}"><div><span class="small muted">${esc(n.date)}</span> · <span>${esc(entryText(n))}</span></div></div>`).join('') : `<div class="muted">${t('No notifications.')}</div>`}</div>`;
 }

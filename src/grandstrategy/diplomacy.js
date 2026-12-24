@@ -3,7 +3,7 @@ import { GS_COUNTRIES } from './data_countries.js';
 import { GS_RESOURCE_IDS, GS_RESOURCE_BY_ID, GS_RESOURCE_IDS as RES_IDS } from './data_world.js';
 import {
   getCountry, getProvince, countryProvinces, areAtWar, warBetween, getRelation, pairKey, getTreaty, hasTreaty, addHistory, notify,
-  clampNum, formatDate, dateKey, hashStr, addProvinceHistory,
+  clampNum, formatDate, dateKey, hashStr, addProvinceHistory, isHumanSeat, humanSeatIds,
 } from './state.js';
 import { canPayCost, payCost, marketPrice } from './economy.js';
 import { GS_AI_RISK, GS_AI_DIFFICULTIES } from './data_politics.js';
@@ -323,7 +323,7 @@ export function signTreaty(state, from, to, type, silent = false, opts = {}) {
   if (type === 'trade_company') { a.prestige += 2; b.prestige += 2; setRelation(state, from, to, 6); setTrust(state, from, to, 5); addFavor(state, from, to, 2); addFavor(state, to, from, 2); }
   if (type === 'strategic_partnership') { a.prestige += 4; b.prestige += 4; setRelation(state, from, to, 12); setTrust(state, from, to, 10); addFavor(state, from, to, 3); addFavor(state, to, from, 3); }
   if (type === 'guarantee') { setRelation(state, from, to, 8); setTrust(state, from, to, 6); addFavor(state, to, from, 3); }
-  if (state.playerId === to && (type === 'infrastructure_pact' || type === 'trade_company')) notify(state, to, 'good', `${a.name} and your realm began joint works and trade.`, { key: 'notify.treatySigned', vars: { country: a.name, treaty: TREATY_NAMES[type] } });
+  if (isHumanSeat(state, to) && (type === 'infrastructure_pact' || type === 'trade_company')) notify(state, to, 'good', `${a.name} and your realm began joint works and trade.`, { key: 'notify.treatySigned', vars: { country: a.name, treaty: TREATY_NAMES[type] } });
   addHistory(state, { type: 'diplomacy', countryId: from, text: `${a.name} and ${b.name} signed a ${TREATY_NAMES[type]}.`, importance: type === 'federation' || type === 'strategic_partnership' ? 3 : 2, key: 'history.treatySigned', vars: { a: a.name, b: b.name, treaty: TREATY_NAMES[type] } });
   if (!silent) notify(state, to, 'info', `${a.name} signed a ${TREATY_NAMES[type]} with you.`, { key: 'notify.treatySigned', vars: { country: a.name, treaty: TREATY_NAMES[type] } });
   return { ok: true, treaty, sweetener: paidSweetener };
@@ -398,8 +398,8 @@ export function demandVassalTribute(state, overlordId, vassalId, silent = false)
   o.prestige += 1;
   addHistory(state, { type: 'diplomacy', countryId: overlordId, text: `${v.name} paid ${amount} gold in tribute to ${o.name}.`, importance: 2, key: 'history.vassalTribute', vars: { overlord: o.name, vassal: v.name, amount } });
   addDiplomaticHistory(state, overlordId, vassalId, 'tribute', `${v.name} paid ${amount} gold in tribute to ${o.name}.`, { key: 'history.vassalTribute', vars: { overlord: o.name, vassal: v.name, amount }, importance: 2 });
-  if (state.playerId === overlordId && !silent) notify(state, overlordId, 'info', `${v.name} paid ${amount} gold in tribute.`, { key: 'notify.tributeReceived', vars: { vassal: v.name, amount } });
-  if (state.playerId === vassalId && !silent) notify(state, vassalId, 'warn', `${o.name} demanded ${amount} gold in tribute.`, { key: 'notify.tributePaid', vars: { overlord: o.name, amount } });
+  if (isHumanSeat(state, overlordId) && !silent) notify(state, overlordId, 'info', `${v.name} paid ${amount} gold in tribute.`, { key: 'notify.tributeReceived', vars: { vassal: v.name, amount } });
+  if (isHumanSeat(state, vassalId) && !silent) notify(state, vassalId, 'warn', `${o.name} demanded ${amount} gold in tribute.`, { key: 'notify.tributePaid', vars: { overlord: o.name, amount } });
   return { ok: true, amount, libertyDesire: v.libertyDesire };
 }
 export function grantVassalPrivileges(state, overlordId, vassalId, silent = false) {
@@ -417,8 +417,8 @@ export function grantVassalPrivileges(state, overlordId, vassalId, silent = fals
   addFavor(state, overlordId, vassalId, 2); changeReputation(state, o, 1);
   addHistory(state, { type: 'diplomacy', countryId: overlordId, text: `${o.name} confirmed the privileges of ${v.name}, easing its desire for liberty.`, importance: 2, key: 'history.vassalPrivileges', vars: { overlord: o.name, vassal: v.name } });
   addDiplomaticHistory(state, overlordId, vassalId, 'privileges', `${o.name} confirmed the privileges of ${v.name}.`, { key: 'history.vassalPrivileges', vars: { overlord: o.name, vassal: v.name }, importance: 2 });
-  if (state.playerId === overlordId && !silent) notify(state, overlordId, 'good', `${v.name} received privileges; its desire for liberty fell.`, { key: 'notify.vassalPrivileges', vars: { vassal: v.name } });
-  if (state.playerId === vassalId && !silent) notify(state, vassalId, 'good', `${o.name} confirmed your privileges.`, { key: 'notify.vassalPrivilegesWon', vars: { overlord: o.name } });
+  if (isHumanSeat(state, overlordId) && !silent) notify(state, overlordId, 'good', `${v.name} received privileges; its desire for liberty fell.`, { key: 'notify.vassalPrivileges', vars: { vassal: v.name } });
+  if (isHumanSeat(state, vassalId) && !silent) notify(state, vassalId, 'good', `${o.name} confirmed your privileges.`, { key: 'notify.vassalPrivilegesWon', vars: { overlord: o.name } });
   return { ok: true, libertyDesire: v.libertyDesire, cost };
 }
 function finishIndependence(state, vassal, overlord, paid) {
@@ -431,8 +431,8 @@ function finishIndependence(state, vassal, overlord, paid) {
   }
   addHistory(state, { type: 'diplomacy', countryId: vassal.id, text: `${vassal.name} became independent from ${overlord.name} by negotiation.`, importance: 3, key: 'history.independenceNegotiated', vars: { vassal: vassal.name, overlord: overlord.name, amount: paid } });
   addDiplomaticHistory(state, vassal.id, overlord.id, 'independence', `${vassal.name} became independent from ${overlord.name} by negotiation for ${paid} gold.`, { key: 'history.independenceNegotiated', vars: { vassal: vassal.name, overlord: overlord.name, amount: paid }, importance: 3 });
-  if (state.playerId === overlord.id) notify(state, overlord.id, 'info', `${vassal.name} is now independent after negotiation.`, { key: 'notify.independenceNegotiated', vars: { vassal: vassal.name, amount: paid } });
-  if (state.playerId === vassal.id) notify(state, vassal.id, 'good', `${overlord.name} recognised your independence.`, { key: 'notify.independenceWon', vars: { overlord: overlord.name } });
+  if (isHumanSeat(state, overlord.id)) notify(state, overlord.id, 'info', `${vassal.name} is now independent after negotiation.`, { key: 'notify.independenceNegotiated', vars: { vassal: vassal.name, amount: paid } });
+  if (isHumanSeat(state, vassal.id)) notify(state, vassal.id, 'good', `${overlord.name} recognised your independence.`, { key: 'notify.independenceWon', vars: { overlord: overlord.name } });
 }
 // Independence negotiation: a vassal buys its freedom, or an overlord offers it, without war.
 export function negotiateIndependence(state, initiatorId, otherId, opts = {}) {
@@ -526,8 +526,8 @@ export function applyProvinceSale(state, buyerId, sellerId, pid, price) {
   addFavor(state, buyerId, sellerId, 2);
   addHistory(state, { type: 'diplomacy', countryId: buyerId, text: `${buyer.name} bought ${p.name} from ${seller.name} for ${ask} gold.`, importance: 3, key: 'history.bought', vars: { buyer: buyer.name, province: p.name, seller: seller.name, price: ask } });
   addHistory(state, { type: 'diplomacy', countryId: sellerId, text: `${seller.name} sold ${p.name} to ${buyer.name} for ${ask} gold.`, importance: 2, key: 'history.sold', vars: { seller: seller.name, province: p.name, buyer: buyer.name, price: ask } });
-  if (state.playerId === buyerId) notify(state, buyerId, 'good', `${p.name} joined your realm for ${ask} gold.`, { key: 'notify.bought', vars: { province: p.name, price: ask } });
-  if (state.playerId === sellerId) notify(state, sellerId, 'info', `${p.name} was sold to ${buyer.name} for ${ask} gold.`, { key: 'notify.sold', vars: { province: p.name, buyer: buyer.name, price: ask } });
+  if (isHumanSeat(state, buyerId)) notify(state, buyerId, 'good', `${p.name} joined your realm for ${ask} gold.`, { key: 'notify.bought', vars: { province: p.name, price: ask } });
+  if (isHumanSeat(state, sellerId)) notify(state, sellerId, 'info', `${p.name} was sold to ${buyer.name} for ${ask} gold.`, { key: 'notify.sold', vars: { province: p.name, buyer: buyer.name, price: ask } });
   return { ok: true, accepted: true, price: ask, provinceId: pid, provinceName: p.name };
 }
 export function offerProvincePurchase(state, buyerId, sellerId, pid) {
@@ -604,7 +604,7 @@ export function proposeProvinceSwap(state, aId, bId, pidA, pidB) {
   addProvinceHistory(state, pA, 'ownership', `${pA.name} was exchanged with ${b.name} for ${pB.name}.`, { key: 'province.swapGiven', vars: { province: pA.name, other: b.name, otherProvince: pB.name } });
   addProvinceHistory(state, pB, 'ownership', `${pB.name} was exchanged with ${a.name} for ${pA.name}.`, { key: 'province.swapGiven', vars: { province: pB.name, other: a.name, otherProvince: pA.name } });
   addHistory(state, { type: 'diplomacy', countryId: aId, text: `${a.name} and ${b.name} exchanged ${pA.name} and ${pB.name}.`, importance: 3, key: 'history.provinceSwap', vars: { a: a.name, b: b.name, aProvince: pA.name, bProvince: pB.name } });
-  if (state.playerId === aId || state.playerId === bId) notify(state, state.playerId, 'good', `Province exchange agreed: ${pA.name} for ${pB.name}.`, { key: 'notify.provinceSwap', vars: { aProvince: pA.name, bProvince: pB.name } });
+  for (const seatId of [aId, bId]) if (isHumanSeat(state, seatId)) notify(state, seatId, 'good', `Province exchange agreed: ${pA.name} for ${pB.name}.`, { key: 'notify.provinceSwap', vars: { aProvince: pA.name, bProvince: pB.name } });
   return { ok: true, accepted: true, evaluation: ev, compensation: ev.compensation };
 }
 
@@ -627,8 +627,8 @@ export function sendAid(state, fromId, toId, amount = 60, silent = false) {
   addHistory(state, { type: 'diplomacy', countryId: fromId, text: `${from.name} sent ${amount} gold in aid to ${to.name}.`, importance: 2, key: 'history.aidSent', vars: { from: from.name, to: to.name, amount } });
   addDiplomaticHistory(state, fromId, toId, 'aid', `${from.name} sent ${amount} gold in aid to ${to.name}.`, { key: 'history.aidSent', vars: { from: from.name, to: to.name, amount }, importance: 2 });
   if (!silent) {
-    if (state.playerId === fromId) notify(state, fromId, 'good', `You sent ${amount} gold to ${to.name}.`, { key: 'notify.aidSent', vars: { country: to.name, amount } });
-    if (state.playerId === toId) notify(state, toId, 'good', `${from.name} sent ${amount} gold in aid.`, { key: 'notify.aidReceived', vars: { country: from.name, amount } });
+    if (isHumanSeat(state, fromId)) notify(state, fromId, 'good', `You sent ${amount} gold to ${to.name}.`, { key: 'notify.aidSent', vars: { country: to.name, amount } });
+    if (isHumanSeat(state, toId)) notify(state, toId, 'good', `${from.name} sent ${amount} gold in aid.`, { key: 'notify.aidReceived', vars: { country: from.name, amount } });
   }
   return { ok: true, accepted: true, amount, relation: getRelation(state, fromId, toId) };
 }
@@ -682,7 +682,7 @@ export function proposeLoan(state, lenderId, borrowerId, amount = 100, months = 
   if (!lender || !borrower || lenderId === borrowerId) return { ok: false, reason: 'Invalid realm.' };
   const ev = evaluateLoan(state, lenderId, borrowerId, amount, months);
   if (!ev.accept) return { ok: true, accepted: false, reason: ev.reason, evaluation: ev };
-  const lenderIsPlayer = state.playerId === lenderId, borrowerIsPlayer = state.playerId === borrowerId;
+  const lenderIsPlayer = isHumanSeat(state, lenderId), borrowerIsPlayer = isHumanSeat(state, borrowerId);
   if (!lenderIsPlayer && !ev.acceptL) return { ok: true, accepted: false, reason: 'The lender refuses to risk its gold.', evaluation: ev };
   if (!borrowerIsPlayer && !ev.acceptB) return { ok: true, accepted: false, reason: 'The borrower refuses the loan terms.', evaluation: ev };
   if (!canPayCost(lender, { gold: ev.amount })) return { ok: false, reason: 'Not enough gold.' };
@@ -712,8 +712,8 @@ export function repayLoan(state, borrowerId, loanId) {
   loan.totalPaid = (loan.totalPaid || 0) + due; loan.balance = 0; loan.monthsLeft = 0; loan.status = 'repaid'; loan.repaidDay = state.dayCount;
   setRelation(state, borrowerId, loan.lender, 3); setTrust(state, borrowerId, loan.lender, 3);
   addHistory(state, { type: 'diplomacy', countryId: borrowerId, text: `${borrower.name} repaid its loan to ${lender.name}.`, importance: 1, key: 'history.loanRepaid', vars: { borrower: borrower.name, lender: lender.name } });
-  if (state.playerId === borrowerId) notify(state, borrowerId, 'good', `Loan repaid to ${lender.name}.`, { key: 'notify.loanRepaid', vars: { country: lender.name } });
-  if (state.playerId === loan.lender) notify(state, loan.lender, 'good', `${borrower.name} repaid its loan ahead of time.`, { key: 'notify.loanRepaidBy', vars: { country: borrower.name } });
+  if (isHumanSeat(state, borrowerId)) notify(state, borrowerId, 'good', `Loan repaid to ${lender.name}.`, { key: 'notify.loanRepaid', vars: { country: lender.name } });
+  if (isHumanSeat(state, loan.lender)) notify(state, loan.lender, 'good', `${borrower.name} repaid its loan ahead of time.`, { key: 'notify.loanRepaidBy', vars: { country: borrower.name } });
   return { ok: true, loan };
 }
 export function processLoans(state) {
@@ -722,7 +722,7 @@ export function processLoans(state) {
     const lender = state.countries[loan.lender], borrower = state.countries[loan.borrower];
     if (!lender || !borrower || borrower.defeated) {
       loan.status = 'defaulted'; loan.defaultedDay = state.dayCount; loan.balance = 0;
-      if (lender) { changeReputation(state, borrower, -4, 'defaulted on a loan'); addHistory(state, { type: 'economy', countryId: loan.lender, text: `${borrower?.name || loan.borrower} defaulted on a loan from ${lender.name}.`, importance: 3, key: 'history.loanDefault', vars: { borrower: borrower?.name || loan.borrower, lender: lender.name } }); if (state.playerId === loan.lender) notify(state, loan.lender, 'warn', `${borrower?.name || loan.borrower} defaulted on its loan.`, { key: 'notify.loanDefault', vars: { country: borrower?.name || loan.borrower } }); }
+      if (lender) { changeReputation(state, borrower, -4, 'defaulted on a loan'); addHistory(state, { type: 'economy', countryId: loan.lender, text: `${borrower?.name || loan.borrower} defaulted on a loan from ${lender.name}.`, importance: 3, key: 'history.loanDefault', vars: { borrower: borrower?.name || loan.borrower, lender: lender.name } }); if (isHumanSeat(state, loan.lender)) notify(state, loan.lender, 'warn', `${borrower?.name || loan.borrower} defaulted on its loan.`, { key: 'notify.loanDefault', vars: { country: borrower?.name || loan.borrower } }); }
       continue;
     }
     const interest = loan.balance * (loan.rate || 0.05) / 12;
@@ -732,7 +732,7 @@ export function processLoans(state) {
       loan.totalPaid = (loan.totalPaid || 0) + due;
       loan.balance = Math.max(0, loan.balance + interest - due);
       loan.monthsLeft = Math.max(0, loan.monthsLeft - 1);
-      if (loan.balance <= 0.01 || loan.monthsLeft <= 0) { loan.balance = 0; loan.status = 'repaid'; loan.repaidDay = state.dayCount; setRelation(state, loan.borrower, loan.lender, 2); setTrust(state, loan.borrower, loan.lender, 2); addHistory(state, { type: 'economy', countryId: loan.borrower, text: `${borrower.name} repaid its loan from ${lender.name}.`, importance: 1, key: 'history.loanFinished', vars: { borrower: borrower.name, lender: lender.name } }); if (state.playerId === loan.lender || state.playerId === loan.borrower) notify(state, state.playerId, 'good', `A loan between ${lender.name} and ${borrower.name} was repaid in full.`, { key: 'notify.loanFinished', vars: { lender: lender.name, borrower: borrower.name } }); }
+      if (loan.balance <= 0.01 || loan.monthsLeft <= 0) { loan.balance = 0; loan.status = 'repaid'; loan.repaidDay = state.dayCount; setRelation(state, loan.borrower, loan.lender, 2); setTrust(state, loan.borrower, loan.lender, 2); addHistory(state, { type: 'economy', countryId: loan.borrower, text: `${borrower.name} repaid its loan from ${lender.name}.`, importance: 1, key: 'history.loanFinished', vars: { borrower: borrower.name, lender: lender.name } }); for (const seatId of [loan.lender, loan.borrower]) if (isHumanSeat(state, seatId)) notify(state, seatId, 'good', `A loan between ${lender.name} and ${borrower.name} was repaid in full.`, { key: 'notify.loanFinished', vars: { lender: lender.name, borrower: borrower.name } }); }
     } else {
       // Missed payment: partial payment is handed over, interest is added to the balance and trust falls.
       const partial = Math.max(0, borrower.treasury);
@@ -747,11 +747,11 @@ export function processLoans(state) {
         changeReputation(state, borrower, -5, 'defaulted on a loan');
         addMemory(state, loan.borrower, loan.lender, 'broken_treaty', `${borrower.name} defaulted on a loan from ${lender.name}.`, 10, 8);
         addHistory(state, { type: 'economy', countryId: loan.borrower, text: `${borrower.name} defaulted on its loan from ${lender.name}.`, importance: 3, key: 'history.loanDefault', vars: { borrower: borrower.name, lender: lender.name } });
-        if (state.playerId === loan.lender) notify(state, loan.lender, 'warn', `${borrower.name} defaulted on its loan.`, { key: 'notify.loanDefault', vars: { country: borrower.name } });
-        if (state.playerId === loan.borrower) notify(state, loan.borrower, 'warn', `Your realm defaulted on a loan from ${lender.name}; credit is damaged.`, { key: 'notify.loanDefaultedSelf', vars: { country: lender.name } });
+        if (isHumanSeat(state, loan.lender)) notify(state, loan.lender, 'warn', `${borrower.name} defaulted on its loan.`, { key: 'notify.loanDefault', vars: { country: borrower.name } });
+        if (isHumanSeat(state, loan.borrower)) notify(state, loan.borrower, 'warn', `Your realm defaulted on a loan from ${lender.name}; credit is damaged.`, { key: 'notify.loanDefaultedSelf', vars: { country: lender.name } });
       } else {
         addHistory(state, { type: 'economy', countryId: loan.borrower, text: `${borrower.name} missed a loan payment to ${lender.name}.`, importance: 2, key: 'history.loanMissed', vars: { borrower: borrower.name, lender: lender.name } });
-        if (state.playerId === loan.borrower) notify(state, loan.borrower, 'warn', `Missed loan payment to ${lender.name}.`, { key: 'notify.loanMissed', vars: { country: lender.name } });
+        if (isHumanSeat(state, loan.borrower)) notify(state, loan.borrower, 'warn', `Missed loan payment to ${lender.name}.`, { key: 'notify.loanMissed', vars: { country: lender.name } });
       }
     }
   }
@@ -802,7 +802,7 @@ export function hostConference(state, hostId, topic = 'peace', silent = false) {
   host.prestige += topic === 'peace' ? 4 : 3; host.legitimacy = clampNum(host.legitimacy + 2, 0, 100);
   changeReputation(state, host, 2, 'hosted a conference');
   addHistory(state, { type: 'diplomacy', countryId: hostId, text: `${host.name} hosted an international conference on ${topic === 'peace' ? 'peace' : 'trade'}.`, importance: 3, key: topic === 'peace' ? 'history.conferencePeace' : 'history.conferenceTrade', vars: { host: host.name, n: participants.length } });
-  if (!silent && state.playerId === hostId) notify(state, hostId, 'good', participants.length >= 3 ? 'The conference was well attended.' : 'The conference brought the courts to the table.', { key: 'notify.conferenceHeld', vars: { topic: topic === 'peace' ? 'peace' : 'trade', n: participants.length } });
+  if (!silent && isHumanSeat(state, hostId)) notify(state, hostId, 'good', participants.length >= 3 ? 'The conference was well attended.' : 'The conference brought the courts to the table.', { key: 'notify.conferenceHeld', vars: { topic: topic === 'peace' ? 'peace' : 'trade', n: participants.length } });
   return { ok: true, accepted: true, conference: conf, participants: conf.participants.length, cost };
 }
 function mediationSideWilling(state, war, cid, mediatorId) {
@@ -832,11 +832,14 @@ export function mediatePeace(state, mediatorId, aId, bId, silent = false) {
   payCost(state, mediator, chk.cost);
   const wa = mediationSideWilling(state, chk.war, aId, mediatorId), wb = mediationSideWilling(state, chk.war, bId, mediatorId);
   if (wa.accept && wb.accept) {
-    if (state.playerId === aId || state.playerId === bId) {
-      const enemy = state.playerId === aId ? bId : aId, enemyC = getCountry(state, enemy);
+    const humanParties = [aId, bId].filter(id => isHumanSeat(state, id));
+    if (humanParties.length) {
       state.diplomacy.offers = state.diplomacy.offers || [];
-      state.diplomacy.offers.push({ id: 'O' + (state.nextId.notification++), kind: 'peace', from: enemy, to: state.playerId, warId: chk.war.id, proposer: enemy, accepter: state.playerId, terms: { transfer: [], reparations: 0 }, day: state.dayCount, mediatedBy: mediatorId });
-      notify(state, state.playerId, 'diplomacy', `${mediator.name} mediated a white peace offer from ${enemyC.name}. Open Diplomacy to answer.`, { key: 'notify.mediatedOffer', vars: { mediator: mediator.name, country: enemyC.name } });
+      for (const party of humanParties) {
+        const enemy = party === aId ? bId : aId, enemyC = getCountry(state, enemy);
+        state.diplomacy.offers.push({ id: 'O' + (state.nextId.notification++), kind: 'peace', from: enemy, to: party, warId: chk.war.id, proposer: enemy, accepter: party, terms: { transfer: [], reparations: 0 }, day: state.dayCount, mediatedBy: mediatorId });
+        notify(state, party, 'diplomacy', `${mediator.name} mediated a white peace offer from ${enemyC.name}. Open Diplomacy to answer.`, { key: 'notify.mediatedOffer', vars: { mediator: mediator.name, country: enemyC.name } });
+      }
       addHistory(state, { type: 'diplomacy', countryId: mediatorId, text: `${mediator.name} mediated between ${a.name} and ${b.name}.`, importance: 2, key: 'history.mediation', vars: { mediator: mediator.name, a: a.name, b: b.name } });
       return { ok: true, accepted: true, offered: true, mediation: { a: wa, b: wb } };
     }
@@ -847,13 +850,13 @@ export function mediatePeace(state, mediatorId, aId, bId, silent = false) {
       setRelation(state, mediatorId, bId, 6); setTrust(state, mediatorId, bId, 5);
       addFavor(state, aId, mediatorId, 2); addFavor(state, bId, mediatorId, 2);
       addHistory(state, { type: 'diplomacy', countryId: mediatorId, text: `${mediator.name} mediated a white peace between ${a.name} and ${b.name}.`, importance: 3, key: 'history.mediationSuccess', vars: { mediator: mediator.name, a: a.name, b: b.name } });
-      if (!silent && state.playerId === mediatorId) notify(state, mediatorId, 'good', `Your mediation brought peace between ${a.name} and ${b.name}.`, { key: 'notify.mediationSuccess', vars: { a: a.name, b: b.name } });
+      if (!silent && isHumanSeat(state, mediatorId)) notify(state, mediatorId, 'good', `Your mediation brought peace between ${a.name} and ${b.name}.`, { key: 'notify.mediationSuccess', vars: { a: a.name, b: b.name } });
       return { ok: true, accepted: true, peace: res, mediation: { a: wa, b: wb } };
     }
   }
   for (const cid of [aId, bId]) { const c = getCountry(state, cid); if (c) c.warExhaustion = clampNum((c.warExhaustion || 0) - 3, 0, 100); }
   addHistory(state, { type: 'diplomacy', countryId: mediatorId, text: `${mediator.name} tried to mediate between ${a.name} and ${b.name}, but the talks failed.`, importance: 2, key: 'history.mediationFailed', vars: { mediator: mediator.name, a: a.name, b: b.name } });
-  if (!silent && state.playerId === mediatorId) notify(state, mediatorId, 'warn', `The mediation failed: ${wa.accept ? b.name : a.name} refused a white peace.`, { key: 'notify.mediationFailed', vars: { country: wa.accept ? b.name : a.name } });
+  if (!silent && isHumanSeat(state, mediatorId)) notify(state, mediatorId, 'warn', `The mediation failed: ${wa.accept ? b.name : a.name} refused a white peace.`, { key: 'notify.mediationFailed', vars: { country: wa.accept ? b.name : a.name } });
   return { ok: true, accepted: false, mediation: { a: wa, b: wb }, reason: 'One side refused a mediated peace.' };
 }
 
@@ -916,8 +919,8 @@ export function formCoalition(state, leaderId, targetId, silent = false) {
   leader.prestige += 3; changeReputation(state, leader, 2, 'formed a defensive coalition');
   const memberNames = accepted.map(id => getCountry(state, id)?.name || id);
   addHistory(state, { type: 'diplomacy', countryId: leaderId, text: `${leader.name} formed a coalition with ${memberNames.join(', ')} against ${target.name}.`, importance: 3, key: 'history.coalitionFormed', vars: { leader: leader.name, members: memberNames.join(', '), target: target.name } });
-  if (state.playerId === leaderId) notify(state, leaderId, 'good', `${memberNames.join(', ')} joined your coalition against ${target.name}.`, { key: 'notify.coalitionFormed', vars: { members: memberNames.join(', '), target: target.name } });
-  if (state.playerId === targetId) notify(state, targetId, 'warn', `${leader.name}, ${memberNames.join(', ')} formed a coalition against you!`, { key: 'notify.coalitionAgainst', vars: { leader: leader.name, members: memberNames.join(', ') } });
+  if (isHumanSeat(state, leaderId)) notify(state, leaderId, 'good', `${memberNames.join(', ')} joined your coalition against ${target.name}.`, { key: 'notify.coalitionFormed', vars: { members: memberNames.join(', '), target: target.name } });
+  if (isHumanSeat(state, targetId)) notify(state, targetId, 'warn', `${leader.name}, ${memberNames.join(', ')} formed a coalition against you!`, { key: 'notify.coalitionAgainst', vars: { leader: leader.name, members: memberNames.join(', ') } });
   return { ok: true, coalition, members: coalition.members, invited, cost, aggression: agg };
 }
 export function leaveCoalition(state, cid, coalitionId) {
@@ -987,7 +990,7 @@ export function applyDiplomaticPressure(state, fromId, targetId, kind, extra = {
   if (!ev.accept) {
     setRelation(state, fromId, targetId, -4);
     addHistory(state, { type: 'diplomacy', countryId: fromId, text: `${from.name} pressured ${target.name} (${kind.replace('_', ' ')}), but was refused.`, importance: 1, key: 'history.pressureRefused', vars: { from: from.name, target: target.name, kind: kind.replace('_', ' ') } });
-    if (!silent && state.playerId === fromId) notify(state, fromId, 'warn', `${target.name} rejected your pressure.`, { key: 'notify.pressureRejected', vars: { target: target.name } });
+    if (!silent && isHumanSeat(state, fromId)) notify(state, fromId, 'warn', `${target.name} rejected your pressure.`, { key: 'notify.pressureRejected', vars: { target: target.name } });
     return { ok: true, accepted: false, reason: ev.reason, cost };
   }
   if (kind === 'end_rivalry') {
@@ -1004,7 +1007,7 @@ export function applyDiplomaticPressure(state, fromId, targetId, kind, extra = {
     changeReputation(state, from, -3, 'coerced a weaker realm');
     addHistory(state, { type: 'diplomacy', countryId: fromId, text: `${target.name} opened its markets to ${from.name} under diplomatic pressure.`, importance: 2, key: 'history.marketOpened', vars: { target: target.name, from: from.name } });
   }
-  if (!silent && state.playerId === fromId) notify(state, fromId, 'good', `${target.name} accepted your demand.`, { key: 'notify.demandAccepted', vars: { target: target.name } });
+  if (!silent && isHumanSeat(state, fromId)) notify(state, fromId, 'good', `${target.name} accepted your demand.`, { key: 'notify.demandAccepted', vars: { target: target.name } });
   return { ok: true, accepted: true, kind, cost };
 }
 
@@ -1082,7 +1085,7 @@ export function declareWar(state, aggressor, target, opts = {}) {
   addHistory(state, { type: 'war', countryId: aggressor, text: `${a.name} declared war on ${b.name}: ${war.reason}.`, importance: 3, key: 'history.warDeclared', vars: { a: a.name, b: b.name, reason: war.reason } });
   addDiplomaticHistory(state, aggressor, target, 'war', `${a.name} declared war on ${b.name}: ${war.reason}.`, { key: 'history.warDeclared', vars: { a: a.name, b: b.name, reason: war.reason }, importance: 3, breakTreaty: brokeTreaty });
   notify(state, target, 'warn', `${a.name} declared war on you!`, { key: 'notify.warOnYou', vars: { a: a.name } });
-  if (state.playerId && def.includes(state.playerId) && state.playerId !== target) notify(state, state.playerId, 'warn', `${a.name} declared war on your ally ${b.name}.`, { key: 'notify.warOnAlly', vars: { a: a.name, ally: b.name } });
+  for (const seatId of humanSeatIds(state)) if (def.includes(seatId) && seatId !== target) notify(state, seatId, 'warn', `${a.name} declared war on your ally ${b.name}.`, { key: 'notify.warOnAlly', vars: { a: a.name, ally: b.name } });
   // Clear stale movement orders into now hostile territory is handled by military checks each day.
   return { ok: true, war };
 }
@@ -1247,7 +1250,7 @@ export function proposePeace(state, from, to, terms = {}, silent = false) {
   const ev = evaluatePeace(state, war, from, to, terms);
   const toCountry = getCountry(state, to);
   state.diplomacy.offers = state.diplomacy.offers || [];
-  if (toCountry && toCountry.id === state.playerId && !silent) {
+  if (toCountry && isHumanSeat(state, toCountry.id) && !silent) {
     // AI offers peace to the human player: store it for the player to accept or decline in the Diplomacy panel.
     state.diplomacy.offers.push({ id: 'O' + (state.nextId.notification++), kind: 'peace', from, to, warId: war.id, proposer: from, accepter: to, terms: { transfer: terms.transfer || [], reparations: Math.max(0, Math.round(terms.reparations || 0)) }, day: state.dayCount, counter: !!terms.counter });
     notify(state, to, 'diplomacy', `${getCountry(state, from)?.name} offers peace. Open Diplomacy to answer.`, { key: 'notify.peaceOffer', vars: { from: getCountry(state, from)?.name } });
@@ -1255,7 +1258,7 @@ export function proposePeace(state, from, to, terms = {}, silent = false) {
   }
   if (!ev.accept) {
     // When the human player's offer is refused, the AI answers with a realistic counter-offer instead of a bare no.
-    if (from === state.playerId && toCountry && !silent) {
+    if (isHumanSeat(state, from) && toCountry && !silent) {
       const counter = counterOfferTerms(state, war, from, to, terms);
       if (counter) {
         state.diplomacy.offers.push({ id: 'O' + (state.nextId.notification++), kind: 'peace', from: to, to: from, warId: war.id, proposer: from, accepter: to, terms: counter, day: state.dayCount, counter: true, originalTerms: { transfer: terms.transfer || [], reparations: Math.max(0, Math.round(terms.reparations || 0)) } });
@@ -1264,7 +1267,7 @@ export function proposePeace(state, from, to, terms = {}, silent = false) {
       }
     }
     // A winning AI counter-demands one occupied province from the player instead of simply refusing.
-    if (from === state.playerId && toCountry && !silent) {
+    if (isHumanSeat(state, from) && toCountry && !silent) {
       const myMargin = accSideMargin(state, war, to);
       const occupiedByThem = war.attackers.includes(to) ? war.occupiedA : war.occupiedD;
       const demand = occupiedByThem.find(pid => state.provinces[pid] && state.provinces[pid].owner === from && !state.provinces[pid].capital) || occupiedByThem.find(pid => state.provinces[pid] && state.provinces[pid].owner === from);
@@ -1446,7 +1449,7 @@ export function aiDiplomacy(state, c) {
         aiNote(state, c, 'ally_sought', { target: p.name, aggressor: danger.name });
         const ev = evaluateTreaty(state, c.id, p.id, type, { sweetener: sweet });
         if (ev.accept) {
-          if (p.id === state.playerId) {
+          if (isHumanSeat(state, p.id)) {
             state.diplomacy.offers = state.diplomacy.offers || [];
             if (!state.diplomacy.offers.some(of => of.kind === 'treaty' && of.from === c.id && of.type === type)) {
               state.diplomacy.offers.push({ id: 'O' + (state.nextId.notification++), kind: 'treaty', from: c.id, to: p.id, type, sweetener: sweet, day: state.dayCount });
@@ -1486,7 +1489,7 @@ export function aiDiplomacy(state, c) {
       if (friendly && rel >= 42 && trust >= 55 && !hasTreaty(state, 'strategic_partnership', c.id, o.id) && (hasTreaty(state, 'trade_agreement', c.id, o.id) || hasTreaty(state, 'non_aggression', c.id, o.id) || hasTreaty(state, 'alliance', c.id, o.id) || hasTreaty(state, 'infrastructure_pact', c.id, o.id) || hasTreaty(state, 'trade_company', c.id, o.id)) && ['diplomatic', 'economic', 'naval', 'balanced', 'traditionalist'].includes(c.personality)) candidates.push('strategic_partnership');
       if (!candidates.length) continue;
       const type = candidates[0];
-      if (o.id === state.playerId) {
+      if (isHumanSeat(state, o.id)) {
         // Offer to the human player.
         const ev = evaluateTreaty(state, c.id, o.id, type);
         if (ev.accept) {
@@ -1637,7 +1640,7 @@ export function aiDiplomacy(state, c) {
     if (!ev.accept) continue;
     c.lastPeaceAsk = state.dayCount;
     if (accepter === c.id) aiNote(state, c, 'peace_seek', { target: enemy.name, reason: capitalLost ? GS_AI_REASONS.capital_threat.text : (margin < -4 ? GS_AI_REASONS.losing_war.text : GS_AI_REASONS.war_exhaustion.text) });
-    if (enemy.id === state.playerId) {
+    if (isHumanSeat(state, enemy.id)) {
       state.diplomacy.offers = state.diplomacy.offers || [];
       const key = [war.id, proposer, accepter, (terms.transfer || []).join(',')].join('|');
       if (!state.diplomacy.offers.some(o => o.kind === 'peace' && o.warId === war.id && o.proposer === proposer && o.accepter === accepter && ((o.terms?.transfer || []).join(',') === (terms.transfer || []).join(',')))) {
@@ -1736,7 +1739,7 @@ export function aiDiplomacyAdvanced(state, c) {
     for (const war of state.wars.filter(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)))) {
       const foeId = (war.attackers.includes(c.id) ? war.defenders : war.attackers)[0];
       if (!foeId) continue;
-      const partners = [...new Set([...alliancePartners(state, c.id), ...vassalsOf(state, c.id)])].filter(id => id !== state.playerId && !war.attackers.includes(id) && !war.defenders.includes(id));
+      const partners = [...new Set([...alliancePartners(state, c.id), ...vassalsOf(state, c.id)])].filter(id => !isHumanSeat(state, id) && !war.attackers.includes(id) && !war.defenders.includes(id));
       let called = false;
       for (const pid of partners.slice(0, 3)) {
         if (!evaluateWarCall(state, c.id, pid, foeId).accept) continue;
@@ -1834,8 +1837,8 @@ export function signSecretTreaty(state, from, to, type, silent = false) {
   state.diplomacy.treaties.push(treaty);
   setRelation(state, from, to, 6); setTrust(state, from, to, 8);
   if (!silent) {
-    if (state.playerId === to) notify(state, to, 'diplomacy', `${a.name} signed a secret ${TREATY_NAMES[type]} with your realm.`, { key: 'notify.secretTreatySigned', vars: { country: a.name, treaty: TREATY_NAMES[type] } });
-    if (state.playerId === from) notify(state, from, 'good', `A secret ${TREATY_NAMES[type]} with ${b.name} was signed.`, { key: 'notify.secretTreatyOwn', vars: { country: b.name, treaty: TREATY_NAMES[type] } });
+    if (isHumanSeat(state, to)) notify(state, to, 'diplomacy', `${a.name} signed a secret ${TREATY_NAMES[type]} with your realm.`, { key: 'notify.secretTreatySigned', vars: { country: a.name, treaty: TREATY_NAMES[type] } });
+    if (isHumanSeat(state, from)) notify(state, from, 'good', `A secret ${TREATY_NAMES[type]} with ${b.name} was signed.`, { key: 'notify.secretTreatyOwn', vars: { country: b.name, treaty: TREATY_NAMES[type] } });
   }
   return { ok: true, treaty, cost, secret: true };
 }
@@ -1880,8 +1883,8 @@ export function joinWar(state, cid, warId, inviterId = null, silent = false) {
   const foe = useSide === 'attackers' ? war.defenders[0] : war.attackers[0];
   const foeC = getCountry(state, foe);
   if (foeC) notify(state, foeC.id, 'warn', `${c.name} joined the war against you.`, { key: 'notify.enemyJoinedWar', vars: { country: c.name } });
-  if (inviterId && inviterId !== state.playerId && !silent) notify(state, inviterId, 'good', `${c.name} answered your call to arms.`, { key: 'notify.allyJoinedWar', vars: { country: c.name } });
-  if (state.playerId === cid && !silent) notify(state, cid, 'info', `Your realm entered the war on the side of the ${useSide === 'attackers' ? 'attackers' : 'defenders'}.`, { key: 'notify.joinedWar', vars: { side: useSide === 'attackers' ? 'attackers' : 'defenders' } });
+  if (inviterId && !isHumanSeat(state, inviterId) && !silent) notify(state, inviterId, 'good', `${c.name} answered your call to arms.`, { key: 'notify.allyJoinedWar', vars: { country: c.name } });
+  if (isHumanSeat(state, cid) && !silent) notify(state, cid, 'info', `Your realm entered the war on the side of the ${useSide === 'attackers' ? 'attackers' : 'defenders'}.`, { key: 'notify.joinedWar', vars: { side: useSide === 'attackers' ? 'attackers' : 'defenders' } });
   return { ok: true, war, side: useSide };
 }
 export function inviteToWar(state, inviterId, allyId, targetId, silent = false) {
@@ -1890,10 +1893,10 @@ export function inviteToWar(state, inviterId, allyId, targetId, silent = false) 
   if (!war) return { ok: false, reason: 'You are not at war with that realm.' };
   const ev = evaluateWarCall(state, inviterId, allyId, targetId);
   if (!ev.accept) {
-    if (inviter && ally) { setRelation(state, inviterId, allyId, -3); if (state.playerId === inviterId && !silent) notify(state, inviterId, 'warn', `${ally.name} declined the call to arms.`, { key: 'notify.warCallDeclined', vars: { country: ally.name } }); }
+    if (inviter && ally) { setRelation(state, inviterId, allyId, -3); if (isHumanSeat(state, inviterId) && !silent) notify(state, inviterId, 'warn', `${ally.name} declined the call to arms.`, { key: 'notify.warCallDeclined', vars: { country: ally.name } }); }
     return { ok: false, accepted: false, reason: ev.reason, score: ev.score };
   }
-  if (allyId === state.playerId && !silent) {
+  if (isHumanSeat(state, allyId) && !silent) {
     state.diplomacy.offers = state.diplomacy.offers || [];
     if (!state.diplomacy.offers.some(o => o.kind === 'war_call' && o.warId === war.id && o.from === inviterId)) {
       state.diplomacy.offers.push({ id: 'O' + (state.nextId.notification++), kind: 'war_call', from: inviterId, to: allyId, warId: war.id, targetId, day: state.dayCount });
@@ -1979,8 +1982,8 @@ function resolveUltimatum(state, ult, accept, silent = false) {
     from.prestige = (from.prestige || 0) + 4; from.legitimacy = clampNum((from.legitimacy || 55) + 1, 0, 100);
     setRelation(state, from.id, to.id, -22); setTrust(state, from.id, to.id, -12);
     changeReputation(state, from, -2, 'issued an ultimatum');
-    if (state.playerId === from.id && !silent) notify(state, from.id, 'good', `${to.name} accepted your ultimatum.`, { key: 'notify.ultimatumAccepted', vars: { country: to.name } });
-    if (state.playerId === to.id && !silent) notify(state, to.id, 'warn', `${from.name} forced your realm to yield to an ultimatum.`, { key: 'notify.ultimatumForced', vars: { country: from.name } });
+    if (isHumanSeat(state, from.id) && !silent) notify(state, from.id, 'good', `${to.name} accepted your ultimatum.`, { key: 'notify.ultimatumAccepted', vars: { country: to.name } });
+    if (isHumanSeat(state, to.id) && !silent) notify(state, to.id, 'warn', `${from.name} forced your realm to yield to an ultimatum.`, { key: 'notify.ultimatumForced', vars: { country: from.name } });
     return { ok: true, accepted: true };
   }
   ult.status = 'rejected';
@@ -1990,10 +1993,10 @@ function resolveUltimatum(state, ult, accept, silent = false) {
   addHistory(state, { type: 'diplomacy', countryId: from.id, text: `${to.name} defied the ultimatum of ${from.name}.`, importance: 3, key: 'history.ultimatumRejected', vars: { a: from.name, b: to.name } });
   addHistory(state, { type: 'diplomacy', countryId: to.id, text: `${to.name} defied the ultimatum of ${from.name}.`, importance: 2, key: 'history.ultimatumRejectedTarget', vars: { a: from.name, b: to.name } });
   addDiplomaticHistory(state, from.id, to.id, 'ultimatum', `${to.name} defied the ultimatum of ${from.name}.`, { key: 'history.ultimatumRejected', vars: { a: from.name, b: to.name }, importance: 3 });
-  if (state.playerId === from.id && !silent) notify(state, from.id, 'warn', `${to.name} defied your ultimatum.`, { key: 'notify.ultimatumRejected', vars: { country: to.name } });
-  if (state.playerId === to.id && !silent) notify(state, to.id, 'warn', `You defied the ultimatum of ${from.name}.`, { key: 'notify.ultimatumDefied', vars: { country: from.name } });
+  if (isHumanSeat(state, from.id) && !silent) notify(state, from.id, 'warn', `${to.name} defied your ultimatum.`, { key: 'notify.ultimatumRejected', vars: { country: to.name } });
+  if (isHumanSeat(state, to.id) && !silent) notify(state, to.id, 'warn', `You defied the ultimatum of ${from.name}.`, { key: 'notify.ultimatumDefied', vars: { country: from.name } });
   // An AI ruler answers defiance with war when it is stronger and not bound by a treaty.
-  const isAISender = state.playerId !== from.id && !from.isRebel;
+  const isAISender = !isHumanSeat(state, from.id) && !from.isRebel;
   if (isAISender && !from.defeated && !to.defeated && !areAtWar(state, from.id, to.id) && !hasTreaty(state, 'non_aggression', from.id, to.id)) {
     const ratio = militaryStrength(state, from.id) / Math.max(1, militaryStrength(state, to.id));
     if (ratio >= 1.15) declareWar(state, from.id, to.id, { reason: 'Rejected ultimatum', warGoal: 'conquest', objective: to.capital });
@@ -2014,7 +2017,7 @@ export function sendUltimatum(state, fromId, targetId, terms = {}, silent = fals
   const ult = { id: 'U' + (state.nextId.ultimatum = (state.nextId.ultimatum || 0) + 1), from: fromId, to: targetId, terms: valid.terms, day: state.dayCount, deadlineDay: state.dayCount + ULTIMATUM_DEADLINE_DAYS, status: 'pending' };
   state.diplomacy.ultimatums.push(ult);
   if (state.diplomacy.ultimatums.length > 40) state.diplomacy.ultimatums.shift();
-  if (targetId === state.playerId && !silent) {
+  if (isHumanSeat(state, targetId) && !silent) {
     notify(state, targetId, 'warn', `${from.name} delivered an ultimatum with a deadline of 60 days. Open Diplomacy to answer.`, { key: 'notify.ultimatumReceived', vars: { country: from.name } });
     return { ok: true, pending: true, ultimatum: ult, evaluation: evaluateUltimatum(state, fromId, targetId, valid.terms), cost };
   }
@@ -2055,8 +2058,8 @@ export function imposeSanctions(state, fromId, targetId, silent = false) {
   changeReputation(state, from, -1);
   addHistory(state, { type: 'diplomacy', countryId: targetId, text: `${from.name} imposed diplomatic sanctions on ${target.name}.`, importance: 2, key: 'history.sanctionsImposed', vars: { from: from.name, target: target.name } });
   addDiplomaticHistory(state, fromId, targetId, 'sanction', `${from.name} imposed diplomatic sanctions on ${target.name}.`, { key: 'history.sanctionsImposed', vars: { from: from.name, target: target.name }, importance: 2 });
-  if (state.playerId === targetId && !silent) notify(state, targetId, 'warn', `${from.name} imposed sanctions on your realm. Trade suffers.`, { key: 'notify.sanctionsImposed', vars: { country: from.name } });
-  if (state.playerId === fromId && !silent) notify(state, fromId, 'info', `Sanctions imposed on ${target.name}.`, { key: 'notify.sanctionsOwn', vars: { country: target.name } });
+  if (isHumanSeat(state, targetId) && !silent) notify(state, targetId, 'warn', `${from.name} imposed sanctions on your realm. Trade suffers.`, { key: 'notify.sanctionsImposed', vars: { country: from.name } });
+  if (isHumanSeat(state, fromId) && !silent) notify(state, fromId, 'info', `Sanctions imposed on ${target.name}.`, { key: 'notify.sanctionsOwn', vars: { country: target.name } });
   return { ok: true, sanction: s, cost };
 }
 export function liftSanctions(state, fromId, targetId, silent = false) {
@@ -2069,7 +2072,7 @@ export function liftSanctions(state, fromId, targetId, silent = false) {
   if (from && target) {
     addHistory(state, { type: 'diplomacy', countryId: targetId, text: `${from.name} lifted its sanctions on ${target.name}.`, importance: 1, key: 'history.sanctionsLifted', vars: { from: from.name, target: target.name } });
     addDiplomaticHistory(state, fromId, targetId, 'sanction', `${from.name} lifted its sanctions on ${target.name}.`, { key: 'history.sanctionsLifted', vars: { from: from.name, target: target.name }, importance: 1 });
-    if (!silent && state.playerId === targetId) notify(state, targetId, 'good', `${from.name} lifted its sanctions.`, { key: 'notify.sanctionsLifted', vars: { country: from.name } });
+    if (!silent && isHumanSeat(state, targetId)) notify(state, targetId, 'good', `${from.name} lifted its sanctions.`, { key: 'notify.sanctionsLifted', vars: { country: from.name } });
   }
   return { ok: true };
 }
@@ -2124,11 +2127,12 @@ export function openPeaceCongress(state, hostId, silent = false) {
       const valid = validatePeaceTerms(state, war, proposer, accepter, terms);
       const finalTerms = valid.ok ? { transfer: valid.transfer, reparations: valid.reparations } : { transfer: [], reparations: 0 };
       // The human player is never bound without consent: they receive a peace offer instead.
-      if (state.playerId === proposer || state.playerId === accepter) {
+      const humanParties = [proposer, accepter].filter(id => isHumanSeat(state, id));
+      if (humanParties.length) {
         state.diplomacy.offers = state.diplomacy.offers || [];
         if (!state.diplomacy.offers.some(o => o.kind === 'peace' && o.warId === war.id && o.congress)) {
           state.diplomacy.offers.push({ id: 'O' + (state.nextId.notification++), kind: 'peace', from: proposer, to: accepter, warId: war.id, proposer, accepter, terms: finalTerms, day: state.dayCount, congress: true });
-          notify(state, state.playerId, 'diplomacy', `${host.name} convened a peace congress and proposed terms. Open Diplomacy to answer.`, { key: 'notify.congressOffer', vars: { host: host.name } });
+          for (const seatId of humanParties) notify(state, seatId, 'diplomacy', `${host.name} convened a peace congress and proposed terms. Open Diplomacy to answer.`, { key: 'notify.congressOffer', vars: { host: host.name } });
           offered++;
         }
         results.push({ warId: war.id, outcome: 'offered' });
@@ -2151,7 +2155,7 @@ export function openPeaceCongress(state, hostId, silent = false) {
   host.prestige += 2 + settled * 3; host.legitimacy = clampNum((host.legitimacy || 55) + 1, 0, 100);
   changeReputation(state, host, 1 + settled, 'hosted a peace congress');
   addHistory(state, { type: 'diplomacy', countryId: hostId, text: `${host.name} convened a peace congress with ${invited.size - 1} participating realms; ${settled} war(s) were settled.`, importance: 4, key: 'history.congressHeld', vars: { host: host.name, n: invited.size - 1, settled } });
-  if (!silent && state.playerId === hostId) notify(state, hostId, settled ? 'good' : 'info', settled ? `Peace congress: ${settled} war(s) settled.` : 'The peace congress ended without a settlement.', { key: settled ? 'notify.congressSettled' : 'notify.congressFailed', vars: { settled } });
+  if (!silent && isHumanSeat(state, hostId)) notify(state, hostId, settled ? 'good' : 'info', settled ? `Peace congress: ${settled} war(s) settled.` : 'The peace congress ended without a settlement.', { key: settled ? 'notify.congressSettled' : 'notify.congressFailed', vars: { settled } });
   return { ok: true, congress, settled, offered, results, cost };
 }
 

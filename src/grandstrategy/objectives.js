@@ -1,5 +1,5 @@
 // National objectives: three long-term goals per realm, shaped by personality and real state values.
-import { getCountry, countryProvinces, clampNum, addHistory, notify } from './state.js';
+import { getCountry, countryProvinces, clampNum, addHistory, notify, isHumanSeat } from './state.js';
 import { GS_COUNTRY_BY_ID } from './data_countries.js';
 import { addResource } from './economy.js';
 
@@ -143,14 +143,14 @@ export function processObjectives(state) {
         if (r.prestige) addResource(state, c, 'prestige', r.prestige);
         if (r.influence) addResource(state, c, 'influence', r.influence);
         addHistory(state, { type: 'objective', countryId: c.id, text: `${c.name} completed its national objective: ${o.title}.`, importance: 3, key: 'history.objective', vars: { country: c.name, objective: o.title } });
-        if (state.playerId === c.id) notify(state, c.id, 'good', `National objective complete: ${o.title}.`, { key: 'notify.objective', vars: { objective: o.title } });
+        if (isHumanSeat(state, c.id)) notify(state, c.id, 'good', `National objective complete: ${o.title}.`, { key: 'notify.objective', vars: { objective: o.title } });
       }
     }
     const allDone = c.objectives.length > 0 && c.objectives.every(o => o.done);
     if (allDone && !c.objectivesAllDone) {
       c.objectivesAllDone = true;
       addHistory(state, { type: 'objective', countryId: c.id, text: `${c.name} fulfilled all of its national objectives.`, importance: 3, key: 'history.objectivesAll', vars: { country: c.name } });
-      if (state.playerId === c.id) notify(state, c.id, 'good', 'All national objectives fulfilled.', { key: 'notify.objectivesAll' });
+      if (isHumanSeat(state, c.id)) notify(state, c.id, 'good', 'All national objectives fulfilled.', { key: 'notify.objectivesAll' });
     }
   }
   return state;

@@ -1004,3 +1004,30 @@ body.touch .trade-row { flex-wrap: wrap; }
 .ic-wonder { --ic: url("assets/icons/wonder.svg"); }
 .ic-wood { --ic: url("assets/icons/wood.svg"); }
 .ic-cog { --ic: url("assets/icons/cog.svg"); }
+
+/* ===================== 3.0.0 battle readability and control feedback ===================== */
+.hover-card {
+  position: fixed; z-index: 9; width: 238px; max-width: calc(100vw - 16px); pointer-events: none;
+  background: var(--wood-grain), linear-gradient(180deg, rgba(34, 28, 21, .97), rgba(16, 14, 11, .97));
+  border: 1px solid #79623b; border-left: 2px solid var(--brass); border-radius: 2px; padding: 7px 9px;
+  color: #efe3cc; box-shadow: 0 8px 22px rgba(0, 0, 0, .6); font-size: 12.5px; line-height: 1.4;
+}
+.hover-card.hidden { display: none; }
+.hover-card .hc-head { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 5px; }
+.hover-card .hc-head .ic { width: 16px; height: 16px; color: var(--brass-hi); flex: none; }
+.hover-card .hc-head b { font-family: var(--serif); font-size: 15px; color: var(--brass-hi); line-height: 1.1; }
+.hover-card .hc-owner { color: #c8bba2; font-size: 11.5px; flex-basis: 100%; }
+.hover-card .hc-hp .hpbar { margin-top: 3px; height: 7px; background: rgba(0, 0, 0, .45); box-shadow: none; border-radius: 1px; }
+.hover-card .hc-hp .hpbar i { border-radius: 1px; }
+.hover-card .hc-status, .hover-card .hc-extra { margin-top: 4px; font-size: 12px; color: #e3d4b7; }
+.hover-card .hc-status b { color: #c8a86c; font-weight: 600; }
+body.touch .hover-card { display: none; }
+#selPanel .hpbar { height: 7px; }
+#selPanel .stats span { min-width: 0; overflow-wrap: anywhere; }
+#selPanel .comp-chip {
+  display: inline-flex; align-items: center; gap: 3px; margin: 2px 6px 0 0; padding: 1px 6px;
+  border: 1px solid rgba(104, 79, 39, .35); border-radius: 2px; background: rgba(255, 251, 241, .4);
+  font-size: 11.5px; color: #463625;
+}
+#selPanel .comp-chip .ic { width: 12px; height: 12px; color: var(--brass-dim); }
+#announce { transition: opacity .12s ease; }

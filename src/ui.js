@@ -38,6 +38,95 @@ const BUILD_TABS = [
 ];
 const KEYNAME = (code) => (code || '').replace(/^Key/, '').replace(/^Digit/, '').replace('Arrow', 'Arrow ').replace('Period', '.').replace('Comma', ',').toUpperCase();
 
+// ---------- 3.0.0 battle readability and control feedback helpers (pure, also tested headlessly) ----------
+export function formationLabel(form) { const f = FORMATIONS.find(x => x[0] === form); return t(f ? f[1] : 'Box'); }
+export function stanceLabel(stance) { const s = STANCES.find(x => x[0] === stance); return t(s ? s[1] : 'Aggressive'); }
+export function unitTaskName(u) {
+  const o = (u && u.order) || {};
+  if (o.type === 'gather') return t('Gathering {res}', { res: resName(u.resType || '') }) + (u.taskPhase === 'toDrop' ? ' ' + t('(returning)') : '');
+  if (o.type === 'build') return t('Constructing');
+  if (o.type === 'repair') return t('Repairing');
+  if (o.type === 'attack') return t('Attacking');
+  if (o.type === 'attackMove') return t('Attack-move');
+  if (o.type === 'move') return t('Moving');
+  if (o.type === 'patrol') return t('Patrolling');
+  if (o.type === 'load') return t('Boarding ship');
+  if (o.type === 'unload') return t('Unloading cargo');
+  if (u && u.stance === 'hold' && o.type === 'idle') return t('Holding position');
+  if (u && u.stance === 'guard' && o.type === 'idle') return t('Guarding');
+  return t('Idle');
+}
+// Composition, combined health and current orders for a multi-unit selection.
+export function selectionSummary(units = []) {
+  const alive = units.filter(u => u && !u.dead);
+  const byType = new Map(), orders = new Map();
+  let hp = 0, maxHp = 0, soldiers = 0, villagers = 0;
+  for (const u of alive) {
+    const def = UNITS[u.type] || {};
+    if (u.type === 'villager') villagers++;
+    else if (def.atk > 0 && !def.worker && !def.trader) soldiers++;
+    if (!byType.has(u.type)) byType.set(u.type, { type: u.type, def, count: 0, hp: 0, maxHp: 0 });
+    const row = byType.get(u.type); row.count++; row.hp += u.hp || 0; row.maxHp += u.maxHp || 0;
+    hp += u.hp || 0; maxHp += u.maxHp || 0;
+    const label = u.combatTarget && (u.order?.type === 'move' || u.order?.type === 'attackMove') ? t('Attacking') : unitTaskName(u);
+    orders.set(label, (orders.get(label) || 0) + 1);
+  }
+  const byTypeList = [...byType.values()].sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
+  const orderList = [...orders.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  return {
+    count: alive.length, hp, maxHp, hpPct: maxHp > 0 ? Math.round(hp / maxHp * 100) : 0,
+    byType: byTypeList, soldiers, villagers, orders: orderList,
+    compositionText: byTypeList.map(r => `${t(r.def.name || r.type)} ×${r.count}`).join(', '),
+  };
+}
+// Shared hover status model for units and buildings so the hover card reads like the selection panel.
+export function hoverStatusModel(g, ent, pid) {
+  if (!g || !ent || ent.dead) return null;
+  if (ent.kind === 'unit') {
+    const def = UNITS[ent.type]; if (!def) return null;
+    const p = g.players[ent.owner], own = ent.owner === pid, ally = !own && g.isAlly(pid, ent.owner);
+    const relation = own ? t('Your unit') : ally ? t('Ally') : g.getRel(pid, ent.owner) === 'war' ? t('Enemy') : t(g.getRel(pid, ent.owner));
+    const hp = Math.max(0, Math.ceil(ent.hp)), maxHp = ent.maxHp || 0;
+    const attacking = !!(ent.combatTarget && (ent.order?.type === 'move' || ent.order?.type === 'attackMove' || ent.order?.type === 'attack'));
+    const statusText = attacking ? t('Attacking') : unitTaskName(ent);
+    const extra = ent.carry && ent.carry.amount > 1 && ent.carry.type ? `${t('Carrying:')} ${Math.floor(ent.carry.amount)} ${resName(ent.carry.type)}` : '';
+    const stance = own && ent.stance ? t('Stance: {stance}', { stance: stanceLabel(ent.stance) }) : '';
+    return { kind: 'unit', id: ent.id, name: t(def.name), icon: def.icon, ownerName: p ? p.name : '', relation, hp, maxHp, hpPct: maxHp > 0 ? Math.round(hp / maxHp * 100) : 0, statusText, extra, stance };
+  }
+  if (ent.kind === 'building') {
+    const def = BUILDINGS[ent.type]; if (!def) return null;
+    const p = g.players[ent.owner], own = ent.owner === pid, ally = !own && g.isAlly(pid, ent.owner);
+    const relation = own ? t('Your building') : ally ? t('Ally') : g.getRel(pid, ent.owner) === 'war' ? t('Enemy') : t(g.getRel(pid, ent.owner));
+    let statusText = '';
+    if (!ent.done) statusText = `${t('Building:')} ${Math.round((ent.progress || 0) * 100)}%`;
+    else if (ent.research) statusText = `${t('Researching')} ${Math.round((ent.research.progress || 0) * 100)}%`;
+    else if (ent.advance) statusText = `${t('Advancing to')} ${AGES[ent.advance.to]?.short || ''} · ${Math.round((ent.advance.progress || 0) * 100)}%`;
+    else if (ent.queue && ent.queue.length) statusText = `${t('Train Units')}: ${t(UNITS[ent.queue[0].type]?.name || ent.queue[0].type)} ${Math.round((ent.queue[0].progress || 0) * 100)}%`;
+    const hp = Math.max(0, Math.ceil(ent.hp)), maxHp = ent.maxHp || 0;
+    const extra = ent.type === 'farm' ? `${t('Food left:')} ${Math.max(0, Math.ceil(ent.food || 0))}` : '';
+    return { kind: 'building', id: ent.id, name: t(def.name), icon: def.icon, ownerName: p ? p.name : '', relation, hp, maxHp, hpPct: maxHp > 0 ? Math.round(hp / maxHp * 100) : 0, statusText, extra, stance: '' };
+  }
+  return null;
+}
+// One-line order confirmation shown in the central announcement banner.
+export function orderFeedbackText(kind, opts = {}) {
+  const n = Math.max(0, Number(opts.count) || 0);
+  const form = formationLabel(opts.formation);
+  switch (kind) {
+    case 'move': return t('Move: {n} units · {formation}', { n, formation: form });
+    case 'attackMove': return t('Attack-move: {n} units · {formation}', { n, formation: form });
+    case 'attack': return `${t('Attacking')} — ${opts.target || ''}`;
+    case 'patrol': return t('Patrol: {n} units', { n });
+    case 'stop': return t('Stop: {n} units', { n });
+    case 'guard': return t('Guard: {n} units', { n });
+    case 'stance': return t('Stance: {stance}', { stance: stanceLabel(opts.stance) });
+    case 'formation': return t('Formation: {formation}', { formation: form });
+    case 'group': return t('Group {n}: {count} units · {comp}', { n: opts.group, count: n, comp: opts.comp || '' });
+    case 'attackCursor': return t('Attack-move: click a target point');
+    default: return '';
+  }
+}
+
 export function costHtml(cost, p) {
   return RES_IDS.filter(r => cost[r]).map(r => {
     const short = p && p.resources[r] < cost[r];
@@ -601,6 +690,42 @@ export class UI {
     tog('tbCancel', () => a.main.onCancel());
     tog('tbInfo', () => { document.body.classList.toggle('show-info'); const el = document.getElementById('tbInfo'); if (el) el.classList.toggle('on', document.body.classList.contains('show-info')); });
     tog('tbFull', () => a.main.toggleFullscreen());
+    this.ensureHoverCard();
+  }
+  ensureHoverCard() {
+    if (typeof document === 'undefined' || !document.body) return this.hoverCardEl || null;
+    let el = document.getElementById('hoverCard');
+    if (!el) { el = document.createElement('div'); el.id = 'hoverCard'; el.className = 'hover-card hidden'; el.setAttribute('aria-hidden', 'true'); document.body.appendChild(el); }
+    this.hoverCardEl = el; return el;
+  }
+  hideHoverCard() {
+    const el = this.hoverCardEl || (typeof document !== 'undefined' ? document.getElementById('hoverCard') : null);
+    if (el) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); if (el.innerHTML) el.innerHTML = ''; el.setAttribute('aria-hidden', 'true'); }
+    this._hoverSig = '';
+  }
+  // Small status card beside the cursor for the hovered unit or building. It never enters the simulation state.
+  updateHoverCard(app) {
+    if (!app || app.screen !== 'game' || !app.g || !app.g.players || !app.g.players[app.pid]) { this.hideHoverCard(); return; }
+    const modalEl = document.getElementById('modal'), overlayEl = document.getElementById('overlay'), hudEl = document.getElementById('hud');
+    const blocked = (modalEl && !modalEl.classList.contains('hidden')) || (overlayEl && !overlayEl.classList.contains('hidden'))
+      || (hudEl && hudEl.classList.contains('hidden')) || (app.input && app.input.mouse && app.input.mouse.overUi) || app.paused || app.endShown;
+    const model = !blocked && app.hover ? hoverStatusModel(app.g, app.hover, app.pid) : null;
+    const el = this.ensureHoverCard(); if (!el) return;
+    if (!model) { this.hideHoverCard(); return; }
+    const sig = `${model.kind}|${model.id}|${model.hp}|${model.hpPct}|${model.statusText}|${model.extra}|${model.stance}|${model.ownerName}|${model.relation}`;
+    if (sig !== this._hoverSig) {
+      this._hoverSig = sig;
+      el.innerHTML = `<div class="hc-head">${ic(model.icon || (model.kind === 'building' ? 'build' : 'war'))}<b>${escapeHtml(model.name)}</b><span class="hc-owner">${escapeHtml(model.ownerName)} · ${escapeHtml(model.relation)}</span></div>
+        <div class="hc-hp"><span>${t('Health:')} <b>${model.hp} / ${model.maxHp}</b></span><div class="hpbar ${model.hpPct < 35 ? 'bad' : model.hpPct < 65 ? 'warn' : ''}"><i style="width:${model.hpPct}%"></i></div></div>
+        ${model.statusText ? `<div class="hc-status">${model.kind === 'unit' ? `<b>${t('Task:')}</b> ` : ''}${escapeHtml(model.statusText)}</div>` : ''}
+        ${model.stance ? `<div class="hc-status">${escapeHtml(model.stance)}</div>` : ''}
+        ${model.extra ? `<div class="hc-extra">${escapeHtml(model.extra)}</div>` : ''}`;
+    }
+    const m = app.input && app.input.mouse ? app.input.mouse : null; if (!m) return;
+    const cw = (typeof window !== 'undefined' && window.innerWidth) || 1280, ch = (typeof window !== 'undefined' && window.innerHeight) || 720;
+    el.style.left = Math.max(8, Math.min(cw - 252, m.x + 18)) + 'px';
+    el.style.top = Math.max(8, Math.min(ch - 120, m.y + 18)) + 'px';
+    el.classList.remove('hidden'); el.setAttribute('aria-hidden', 'false');
   }
   // Update the static button labels and titles (index.html) to the active language and touch mode.
   applyStaticText() {
@@ -703,12 +828,15 @@ export class UI {
         <div class="hpbar ${hpPct < 35 ? 'bad' : hpPct < 65 ? 'warn' : ''}"><i style="width:${hpPct}%"></i></div>
         <div class="stats"><span><b>${t('Health:')}</b> ${Math.ceil(u.hp)} / ${u.maxHp}</span><span><b>${t('Attack:')}</b> ${u.atk}${u.buildingAtk ? ' / ' + u.buildingAtk : ''}</span>
         <span><b>${t('Armour:')}</b> ${u.armorM} / ${u.armorR}</span><span><b>${t('Range:')}</b> ${u.range > 0 ? (u.range / 32).toFixed(1) : t('melee')}</span>
-        <span><b>${t('Speed:')}</b> ${u.speed}</span><span><b>${t('Vision:')}</b> ${u.vision}</span>${extra}</div>`;
+        <span><b>${t('Speed:')}</b> ${u.speed}</span><span><b>${t('Vision:')}</b> ${u.vision}</span>${own && u.stance ? `<span><b>${t('Stance: {stance}', { stance: stanceLabel(u.stance) })}</b></span>` : ''}${extra}</div>`;
     } else if (units.length > 1) {
-      const byType = {};
-      for (const u of units) byType[u.type] = (byType[u.type] || 0) + 1;
+      const sum = selectionSummary(units);
       const hint = this.isTouchUI() ? t('Tap the map to move, attack or gather.') : t('Right-click to move, attack or gather. Hotkeys: Q attack-move · X stop · G guard · C stance · V formation');
-      el.innerHTML = `<div class="title">${ic('war')} ${t('{n} units selected', { n: units.length })}</div><div class="sub">${Object.entries(byType).map(([ut, n]) => `${ic(UNITS[ut].icon)} ${UNITS[ut].name} ×${n}`).join(' · ')}</div>
+      const orderLine = sum.orders.slice(0, 4).map(o => `${o.label} ×${o.count}`).join(' · ');
+      el.innerHTML = `<div class="title">${ic('war')} ${t('{n} units selected', { n: units.length })}</div>
+        <div class="sub">${sum.byType.map(r => `<span class="comp-chip">${ic(r.def.icon || 'war')} ${escapeHtml(r.def.name)} ×${r.count}</span>`).join('')}</div>
+        <div class="hpbar ${sum.hpPct < 35 ? 'bad' : sum.hpPct < 65 ? 'warn' : ''}" title="${escapeHtml(t('Combined health'))}"><i style="width:${sum.hpPct}%"></i></div>
+        <div class="stats"><span><b>${t('Combined health')}:</b> ${Math.ceil(sum.hp)} / ${Math.ceil(sum.maxHp)}</span><span><b>${t('Formation: {formation}', { formation: formationLabel(a.formation) })}</b></span>${sum.soldiers || sum.villagers ? `<span><b>${t('Army:')}</b> ${sum.soldiers}</span><span><b>${t('Villagers:')}</b> ${sum.villagers}</span>` : ''}${orderLine ? `<span style="grid-column:1/-1"><b>${t('Orders')}:</b> ${escapeHtml(orderLine)}</span>` : ''}</div>
         <div class="small" style="margin-top:5px">${hint}</div>`;
     } else if (b && !b.dead) {
       const def = BUILDINGS[b.type], p = g.players[b.owner], own = b.owner === a.pid;
@@ -775,21 +903,7 @@ export class UI {
       <div class="info-box" style="margin-top:4px">${t('Rally:')} <b>${this.rallyText(g, b)}</b>${pickHint ? `<br><span style="color:var(--warn)">${pickHint}</span>` : ''}</div>
       <div class="hint">${hint}</div></div>`;
   }
-  taskName(u) {
-    const o = u.order || {};
-    if (o.type === 'gather') return t('Gathering {res}', { res: resName(u.resType || '') }) + (u.taskPhase === 'toDrop' ? ' ' + t('(returning)') : '');
-    if (o.type === 'build') return t('Constructing');
-    if (o.type === 'repair') return t('Repairing');
-    if (o.type === 'attack') return t('Attacking');
-    if (o.type === 'attackMove') return t('Attack-move');
-    if (o.type === 'move') return t('Moving');
-    if (o.type === 'patrol') return t('Patrolling');
-    if (o.type === 'load') return t('Boarding ship');
-    if (o.type === 'unload') return t('Unloading cargo');
-    if (u.stance === 'hold' && o.type === 'idle') return t('Holding position');
-    if (u.stance === 'guard' && o.type === 'idle') return t('Guarding');
-    return t('Idle');
-  }
+  taskName(u) { return unitTaskName(u); }
   updateEcon() {
     const a = this.app, g = a.g, pid = a.pid; const el = document.getElementById('econPanel');
     const vs = g.units.filter(u => u.owner === pid && u.type === 'villager' && !u.garrison);
@@ -830,7 +944,7 @@ export class UI {
     const b = a.sel.bId ? g.byId.get(a.sel.bId) : null;
     const p = g.players[pid];
     const touch = this.isTouchUI();
-    const sig = [a.sel.units.join(','), a.sel.bId || '', a.buildMenu || '', this.buildTab, a.place ? a.place.btype : '', p.age, p.researched.length, Math.round(g.time * 2), a.sel.units.length, b ? Math.round((b.queue ? b.queue.length : 0)) + ':' + (b.research ? 1 : 0) + (b.advance ? 1 : 0) + (b.done ? 1 : 0) + (b.rally ? ':' + b.rally.type + (b.rally.resType || '') + (b.rally.targetId || '') + (b.rally.armyId || '') + Math.round(b.rally.x || 0) + ',' + Math.round(b.rally.y || 0) : '') + ':' + (Array.isArray(b.cargo) ? b.cargo.length : 0) : '', p.bellOn ? 'B' : '', a.rallyPick ? a.rallyPick.bId + ':' + a.rallyPick.mode : '', (g.armies || []).map(x => x.id + ':' + x.owner + ':' + x.units.length + ':' + x.num).join(','), a.attackCursor ? 1 : 0, touch ? 'T' : 'M'].join('|');
+    const sig = [a.sel.units.join(','), a.sel.bId || '', a.buildMenu || '', this.buildTab, a.place ? a.place.btype : '', p.age, p.researched.length, Math.round(g.time * 2), a.sel.units.length, a.formation || 'box', b ? Math.round((b.queue ? b.queue.length : 0)) + ':' + (b.research ? 1 : 0) + (b.advance ? 1 : 0) + (b.done ? 1 : 0) + (b.rally ? ':' + b.rally.type + (b.rally.resType || '') + (b.rally.targetId || '') + (b.rally.armyId || '') + Math.round(b.rally.x || 0) + ',' + Math.round(b.rally.y || 0) : '') + ':' + (Array.isArray(b.cargo) ? b.cargo.length : 0) : '', p.bellOn ? 'B' : '', a.rallyPick ? a.rallyPick.bId + ':' + a.rallyPick.mode : '', (g.armies || []).map(x => x.id + ':' + x.owner + ':' + x.units.length + ':' + x.num).join(','), a.attackCursor ? 1 : 0, touch ? 'T' : 'M'].join('|');
     if (sig === this.lastSig) return; this.lastSig = sig;
     const parts = [];
     const btn = (o) => `<button class="cbtn ${o.disabled ? 'disabled' : ''}" ${o.disabled ? 'disabled' : ''} data-act="${o.act}" ${o.data || ''} ${this.componentTip({ title: o.title, desc: o.desc, stats: o.stats, cost: o.cost })}>${ic(o.icon, 'ci')}<span class="cn">${o.name}</span>${o.hot ? `<span class="hot">${o.hot}</span>` : ''}${o.count ? `<span class="cnt">${o.count}</span>` : ''}</button>`;
@@ -935,7 +1049,7 @@ export class UI {
         : (touch
           ? `<div class="info-box"><b>${t('Army:')}</b> ${t('Tap the ground to move (in formation). Tap an enemy to attack it. Use the attack-move button, then tap a target point.')}</div>`
           : `<div class="info-box"><b>${t('Army:')}</b> ${t('Right-click the ground to move (in formation). Right-click an enemy to attack it.')} ${t('Press {key} then click to attack-move. Stance {stance}, formation {formation}.', { key: 'Q', stance: 'C', formation: 'V' })}</div>`);
-      parts.push(`<div class="cmd-col" style="flex:1;max-width:340px"><h4>${t('Orders')}</h4>${info}<div class="hint" style="margin-top:4px">${t('{n} selected', { n: units.length })}${a.attackCursor ? ` · <b style="color:var(--bad)">${t('Attack-move: click a target point')}</b>` : ''}${touch && a.place ? ` · <b style="color:var(--warn)">${t('Placing: tap the map')}</b>` : ''}</div></div>`);
+      parts.push(`<div class="cmd-col" style="flex:1;max-width:340px"><h4>${t('Orders')}</h4>${info}<div class="hint" style="margin-top:4px">${t('{n} selected', { n: units.length })} · ${t('Formation: {formation}', { formation: formationLabel(a.formation) })}${a.attackCursor ? ` · <b style="color:var(--bad)">${t('Attack-move: click a target point')}</b>` : ''}${touch && a.place ? ` · <b style="color:var(--warn)">${t('Placing: tap the map')}</b>` : ''}</div></div>`);
       const armies = (g.armies || []).filter(x => x.owner === pid);
       if (armies.length) parts.push(`<div class="cmd-col" style="min-width:150px"><h4>${t('Armies')}</h4><div class="cmd-grid">${armies.map(x => `<button class="cbtn" data-act="sel-army" data-army="${x.id}" ${this.componentTip({ title: t('Army {n}', { n: x.num }), desc: t('Selects all soldiers in this army.'), stats: t('{n} soldiers', { n: x.units.length }) })}>${ic('t_tattered_banner', 'ci')}<span class="cn">${t('Army {n}', { n: x.num })}</span><span class="cnt">${x.units.length}</span></button>`).join('')}</div></div>`);
       el.innerHTML = parts.join('');

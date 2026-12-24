@@ -40,16 +40,17 @@ function createServer() {
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const ID_RE = /^[a-z0-9_-]{4,32}$/;
 const ROOM_RE = /[^a-z0-9_-]/g;
-const MAX_FRAME = 6 * 1024 * 1024;
+const MAX_FRAME = 24 * 1024 * 1024; // Grand Strategy snapshots carry the full campaign state.
 const MAX_ROOM_CLIENTS = 12;
 const MAX_PLAYERS = 8;
 
 function createRelay() {
   const rooms = new Map(); // room name -> { clients:Set, hostId:null|string, hostSpectator:false, started:false }
   const getRoom = (name) => {
-    if (!rooms.has(name)) rooms.set(name, { name, clients: new Set(), hostId: null, hostSpectator: false, started: false });
+    if (!rooms.has(name)) rooms.set(name, { name, clients: new Set(), hostId: null, hostSpectator: false, started: false, gs: false, roster: [], gsMembers: new Map() });
     return rooms.get(name);
   };
+  const hostClientOf = (room) => [...room.clients].find(c => c.id === room.hostId && c.joined) || null;
   const frameRaw = (opcode, payload) => {
     const len = payload.length;
     let head;
@@ -90,10 +91,22 @@ function createRelay() {
 
   function leaveRoom(client) {
     if (client.left) return;
+    const wasJoined = !!client.joined;
     client.left = true; client.joined = false;
     const room = rooms.get(client.room); if (!room) return;
     room.clients.delete(client);
     if (!room.clients.size) { rooms.delete(client.room); return; }
+    if (room.gs) {
+      // Grand Strategy rooms: no automatic host migration. A leaving host ends the shared session.
+      if (room.gsMembers) room.gsMembers.delete(client.id);
+      if (room.hostId === client.id) {
+        room.hostId = null; room.started = false;
+        broadcast(room, { t: 'gshostleft', from: 'server' });
+      } else if (wasJoined) {
+        broadcast(room, { t: 'gsleave', from: client.id, name: client.name }, client);
+      }
+      return;
+    }
     if (!client.leaveSent && client.id) broadcast(room, { t: 'leave', from: client.id, name: client.name }, client);
     if (room.hostId === client.id) {
       if (room.started) {
@@ -214,6 +227,139 @@ function createRelay() {
         if (client.id !== room.hostId) { sendError(client, 'not_host'); return; }
         const target = typeof m.to === 'string' ? m.to : '';
         for (const c of room.clients) if (c !== client && c.id === target) { sendJson(c, { t: 'reject', from: client.id, code: String(m.code || 'rejected').slice(0, 40) }); break; }
+        return;
+      }
+      // ------------------------------------------------------------ Grand Strategy shared campaign relay
+      case 'gscreate': {
+        if (room.hostId && room.hostId !== client.id) { sendError(client, 'host_exists'); return; }
+        if (room.started) { sendError(client, 'room_started'); return; }
+        room.gs = true; room.started = false; room.hostId = client.id; room.hostSpectator = false; room.roster = [];
+        room.gsMembers = new Map([[client.id, { name: client.name, observer: false }]]);
+        client.joined = true; client.leaveSent = false;
+        sendJson(client, { t: 'gscreated', from: 'server', room: room.name, hostId: client.id });
+        return;
+      }
+      case 'gsjoin': {
+        if (!room.gs || !room.hostId) { sendError(client, 'no_host'); return; }
+        if (room.started) { sendError(client, 'match_started'); return; }
+        if (client.id === room.hostId) { sendError(client, 'is_host'); return; }
+        if (client.joined || (room.gsMembers && room.gsMembers.has(client.id))) { sendError(client, 'already_joined'); return; }
+        if (room.clients.size > MAX_ROOM_CLIENTS) { sendError(client, 'lobby_full'); return; }
+        const observer = !!m.observer;
+        client.joined = true; client.leaveSent = false; client.spectator = observer;
+        if (!room.gsMembers) room.gsMembers = new Map();
+        room.gsMembers.set(client.id, { name: client.name, observer });
+        sendJson(client, { t: 'gsjoined', from: 'server', room: room.name, hostId: room.hostId });
+        const host = hostClientOf(room);
+        if (host) sendJson(host, { t: 'gsjoin', from: client.id, name: client.name, observer });
+        return;
+      }
+      case 'gslobby': {
+        if (!room.gs || client.id !== room.hostId) { sendError(client, 'not_host'); return; }
+        if (!m.lobby || typeof m.lobby !== 'object' || !Array.isArray(m.lobby.members) || m.lobby.members.length > MAX_ROOM_CLIENTS) { sendError(client, 'bad_lobby'); return; }
+        broadcast(room, m, client);
+        return;
+      }
+      case 'gsstart': {
+        if (!room.gs || client.id !== room.hostId) { sendError(client, 'not_host'); return; }
+        if (!Array.isArray(m.roster) || m.roster.length > MAX_ROOM_CLIENTS) { sendError(client, 'bad_start'); return; }
+        room.started = true;
+        room.roster = m.roster.filter(r => r && typeof r.id === 'string' && ID_RE.test(r.id)).map(r => ({
+          id: r.id, name: String(r.name || 'Guest').slice(0, 24), seat: typeof r.seat === 'string' ? r.seat.slice(0, 24) : null, observer: !!r.observer,
+        }));
+        broadcast(room, m, client);
+        return;
+      }
+      case 'gssnap': {
+        if (!room.gs || client.id !== room.hostId) { sendError(client, 'not_host'); return; }
+        if (typeof m.save !== 'string' || m.save.length > MAX_FRAME || !Number.isInteger(m.dayCount) || typeof m.hash !== 'string' || m.hash.length > 128) { sendError(client, 'bad_snapshot'); return; }
+        if (m.to != null) {
+          const target = [...room.clients].find(c => c.id === m.to && c.joined && c.id !== room.hostId);
+          if (!target) { sendError(client, 'no_target'); return; }
+          sendJson(target, m);
+        } else broadcast(room, m, client);
+        return;
+      }
+      case 'gsday': {
+        if (!room.gs || client.id !== room.hostId) { sendError(client, 'not_host'); return; }
+        if (!Number.isInteger(m.days) || m.days < 0 || m.days > 60 || !Number.isInteger(m.dayCount)) { sendError(client, 'bad_day'); return; }
+        if (m.hash != null && (typeof m.hash !== 'string' || m.hash.length > 128)) { sendError(client, 'bad_day'); return; }
+        broadcast(room, m, client);
+        return;
+      }
+      case 'gscmd': {
+        if (!room.gs || !room.started || !client.joined) { sendError(client, 'not_in_match'); return; }
+        if (client.id === room.hostId) { sendError(client, 'is_host'); return; }
+        if (!m.command || typeof m.command !== 'object' || Array.isArray(m.command) || typeof m.command.type !== 'string' || !Number.isInteger(m.seq)) { sendError(client, 'bad_command'); return; }
+        const host = hostClientOf(room);
+        if (!host) { sendError(client, 'no_host'); return; }
+        sendJson(host, m);
+        return;
+      }
+      case 'gspick': {
+        if (!room.gs || room.started || !client.joined) { sendError(client, 'not_in_lobby'); return; }
+        if (client.id === room.hostId) { sendError(client, 'is_host'); return; }
+        if (typeof m.countryId !== 'string' || !ID_RE.test(m.countryId) || !Number.isInteger(m.seq)) { sendError(client, 'bad_pick'); return; }
+        const host = hostClientOf(room);
+        if (!host) { sendError(client, 'no_host'); return; }
+        sendJson(host, m);
+        return;
+      }
+      case 'gscmdapply': {
+        if (!room.gs || client.id !== room.hostId) { sendError(client, 'not_host'); return; }
+        if (!m.command || typeof m.command !== 'object' || typeof m.seat !== 'string' || !Number.isInteger(m.seq)) { sendError(client, 'bad_command'); return; }
+        broadcast(room, m, client);
+        return;
+      }
+      case 'gsres': {
+        if (!room.gs || client.id !== room.hostId) { sendError(client, 'not_host'); return; }
+        if (typeof m.to !== 'string' || !Number.isInteger(m.seq)) { sendError(client, 'bad_result'); return; }
+        const target = [...room.clients].find(c => c.id === m.to && c.joined && c.id !== room.hostId);
+        if (target) sendJson(target, m);
+        return;
+      }
+      case 'gscheck': {
+        if (!room.gs || !room.started || !client.joined) { sendError(client, 'not_in_match'); return; }
+        if (!Number.isInteger(m.dayCount) || typeof m.hash !== 'string' || m.hash.length > 128) { sendError(client, 'bad_check'); return; }
+        const host = hostClientOf(room);
+        if (host) sendJson(host, m);
+        return;
+      }
+      case 'gsresync': {
+        if (!room.gs || !room.started || !client.joined) { sendError(client, 'not_in_match'); return; }
+        const host = hostClientOf(room);
+        if (host) sendJson(host, { t: 'gsresync', from: client.id });
+        return;
+      }
+      case 'gsrejoin': {
+        if (!room.gs) { sendError(client, 'not_in_room'); return; }
+        if (!room.started) { sendError(client, 'not_in_match'); return; }
+        const entry = (room.roster || []).find(r => r.id === client.id);
+        if (!entry) { sendError(client, 'not_member'); return; }
+        if (client.id === room.hostId) { sendError(client, 'is_host'); return; }
+        client.joined = true; client.leaveSent = false; client.spectator = !!entry.observer;
+        sendJson(client, { t: 'gsrejoined', from: 'server', room: room.name, hostId: room.hostId });
+        const host = hostClientOf(room);
+        if (host) sendJson(host, { t: 'gsrejoin', from: client.id, name: client.name });
+        return;
+      }
+      case 'gsleave': {
+        if (!room.gs) { sendError(client, 'not_in_room'); return; }
+        client.leaveSent = true; client.joined = false;
+        if (room.gsMembers) room.gsMembers.delete(client.id);
+        broadcast(room, { t: 'gsleave', from: client.id, name: client.name }, client);
+        if (client.id === room.hostId) {
+          room.hostId = null; room.started = false;
+          broadcast(room, { t: 'gshostleft', from: 'server' });
+        }
+        return;
+      }
+      case 'gschat': {
+        if (!room.gs || (client.id !== room.hostId && !client.joined)) { sendError(client, 'not_in_room'); return; }
+        if (typeof m.text !== 'string' || !m.text.trim()) return;
+        m.text = m.text.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200);
+        if (!m.text) return;
+        broadcast(room, { t: 'gschat', from: client.id, name: client.name, text: m.text }, client);
         return;
       }
       default:

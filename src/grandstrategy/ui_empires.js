@@ -17,7 +17,7 @@ function pct(v) { return Math.round((Number(v) || 0) * 100) + '%'; }
 function bar(v, max = 100, cls = '') { const p = Math.max(0, Math.min(100, (Number(v) || 0) / max * 100)); return `<div class="gs-bar ${cls}"><span style="width:${p}%"></span></div>`; }
 function cmdBtn(label, cmd, cls = '', title = '') { return `<button class="gs-btn ${cls}" data-gs-cmd='${esc(JSON.stringify(cmd))}' ${title ? `title="${esc(title)}"` : ''}>${label}</button>`; }
 function actBtn(label, act, data = {}, cls = '', title = '') { const attrs = Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' '); return `<button class="gs-btn ${cls}" data-gs-act="${act}" ${attrs} ${title ? `title="${esc(title)}"` : ''}>${label}</button>`; }
-function meOf(ctx) { return ctx.state.playerId ? ctx.state.countries[ctx.state.playerId] : null; }
+function meOf(ctx) { const id = ctx.game?.playerId ?? ctx.state.playerId; return id ? ctx.state.countries[id] : null; }
 function viewCountry(ctx) { return ctx.ui.viewCountry && ctx.state.countries[ctx.ui.viewCountry] ? ctx.state.countries[ctx.ui.viewCountry] : meOf(ctx) || Object.values(ctx.state.countries)[0]; }
 function nameOf(ctx, cid) { return t(ctx.state.countries[cid]?.name || cid); }
 const MOD_LABELS = {

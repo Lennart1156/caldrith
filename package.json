@@ -1,9 +1,9 @@
 {
   "name": "caldrith",
-  "version": "2.4.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
-  "description": "Caldrith 2.4.0 — The Crown & Covenant Update: a browser real-time strategy game with a living historical Grand Strategy mode on one 2D/3D world map",
+  "description": "Caldrith 3.0.0 — The Shared Crown Update: a browser real-time strategy game with a living historical Grand Strategy mode, shared campaigns for friends on one 2D/3D world map and a clearer battlefield",
   "license": "MIT",
   "homepage": "https://lennart1156.github.io/caldrith/",
   "repository": {
@@ -27,6 +27,11 @@
     "test:saves": "node tools/savetest.mjs",
     "test:multiplayer": "node tools/multiplayer-test.mjs",
     "test:stress": "node tools/stresstest.mjs",
+    "test:gsmp": "node tools/gsmp-test.mjs",
+    "test:map": "node tools/maptest.mjs",
+    "test:battle": "node tools/battletest.mjs",
+    "test:a11y": "node tools/a11ytest.mjs",
+    "test:prof": "node tools/profstest.mjs",
     "gstest": "node tools/gstest.mjs",
     "balance": "node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify",
     "langcheck": "node tools/langcheck.mjs"

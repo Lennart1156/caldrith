@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy Design
 
-Version 2.4.0 — The Crown & Covenant Update (The Age of Empires systems) · menu entry **Grand Strategy** · one dynamic 2D/3D world map
+Version 3.0.0 — The Shared Crown Update (shared campaigns, map readability, keyboard navigation) · menu entry **Grand Strategy** · one dynamic 2D/3D world map
 
 ## 1. Vision
 
@@ -10,6 +10,16 @@ Caldrith now holds two games in one world:
 - **Grand Strategy** — a slower-burning realm simulation on `strategy.html`: govern one of eight medieval realms (or watch all eight in Observer Mode), manage provinces, taxes, estates, laws, research, courts, diplomacy, armies and navies across decades of a living map of Europe.
 
 The design goal is **readable depth**: every number on screen has a cause the player can trace, every action goes through one validated command path, and the world keeps running believably when the player is not clicking.
+
+## 1b. Shared campaigns (3.0.0)
+
+- **Seats:** `state.multiplayer = { version: 1, enabled: true, hostCountry, seats: { [countryId]: { name, peerId, host, joinedDay } } }` is saved with the campaign. `state.playerId` remains the host realm in the canonical state; `game.localPlayerId` sets the realm each peer sees and commands. `isHumanSeat` / `humanSeatIds` in `state.js` keep AI, notifications and victory checks seat-aware. Single-player saves have `multiplayer: null`.
+- **Authority:** the host is the only clock. It runs `advanceRealTime`, broadcasts each day batch as `gsday { days, dayCount, hash }` and sends a checksum every 30 days. Guests never advance locally; they apply `advanceRemoteDays` and compare the checksum. A mismatch or `gsresync` triggers a host snapshot that every client reloads, and the host serializes once so host and clients deserialize the identical save string (derived caches differ after a round trip).
+- **Orders:** guests send `gscmd` to the host; the host sanitises the command, validates it with `dispatchCommand` for the sender's seat and broadcasts the accepted command. Clients replay it through `dispatchCommand`. Time controls are host-only. Rejections go back privately as `gsres`.
+- **Lobby and reconnect:** room code, member list, realm claims, reserved seats from a saved campaign. A dropped guest keeps its seat; `gsrejoin` with the same peer id gets a fresh snapshot. If the host leaves, clients are told and can save and re-host; there is no host migration or AI takeover in shared campaigns.
+- **Saves:** schema 7. Loading a saved shared campaign opens **Re-host this shared campaign**; guests rejoin with their old name to reclaim a seat. Remaining seats stay AI.
+- **Transport:** `tools/server.mjs` relay enforces host-only messages, binds identity and caps frames at 24 MB. Shared campaigns need the local server and do not run on static GitHub Pages.
+- **Interface:** start screen **Play with friends**, lobby modal, in-game status bar, reconnect/ended modals. See `src/grandstrategy/ui_mp.js` and `ui.js`.
 
 ## 1.1 What 1.7.0 adds in depth
 

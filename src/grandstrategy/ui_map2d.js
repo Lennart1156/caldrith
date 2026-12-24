@@ -6,15 +6,16 @@ import { provinceOutput, provinceWeather, seasonOf, getRelation, areAtWar, hasTr
 import { areRivals } from './diplomacy.js';
 import { getRiverNetwork } from '../renderer3d/province3d.js';
 import { provinceAtCell, gridToLon } from './worldmap.js';
+import {
+  MAP_BORDER_STYLE, BORDER_DRAW_ORDER, MAP_ROUTE_STYLE, ROUTE_LEGEND_LABELS, MAP_LABEL_STYLE,
+  terrainColors, computeBorderSegments, buildRouteFeatures, layoutLabels,
+} from '../renderer3d/map_style.js';
 
 const CACHE_W = 640, CACHE_H = 400;
 const SEA = '#16324f';
 const RES_COLORS = {
   grain: '#d9b24a', fish: '#68b6c8', timber: '#5b8c4a', iron: '#8793a3', stone: '#a9a294', horses: '#b98554', salt: '#d8dde6',
   wool: '#c9b79b', cloth: '#a85c9f', wine: '#8f3b5c', tools: '#c28a4a', luxury: '#e0b84c', gold: '#e0b84c', silver: '#c4ccd6', copper: '#b57a4a',
-};
-const TERRAIN_COLORS = {
-  plains: '#8aa05a', coast: '#78a58a', hills: '#9a8f5a', forest: '#4f7d4f', mountains: '#8a7e70', marsh: '#667f63', highland: '#8c8664',
 };
 const STAGE_COLORS = ['#7c6a56', '#9a7a52', '#8b8a5a', '#5f8a86', '#5d7ba3', '#9a6c8f', '#c7a050'];
 
@@ -63,6 +64,7 @@ export function buildProvinceStyles(state, mode, playerId, colorblind = false) {
     const table = { iberia: '#d1893c', francia: '#4f86d9', britannia: '#f0d24a', germania: '#7a9a5a', italia: '#b47bd6', byzantium: '#e06a8a', scandinavia: '#40bdb5', rus: '#d98a52' };
     return table[cid] || c.color;
   };
+  const terrainPalette = terrainColors(!!colorblind);
   for (const p of provs) {
     const geo = state.world.provinces[p.index];
     const ter = GS_TERRAINS[geo?.terrain || p.terrain] || GS_TERRAINS.plains;
@@ -79,7 +81,7 @@ export function buildProvinceStyles(state, mode, playerId, colorblind = false) {
       }
       case 'ownership': col = shade(ownerColor(mOwner), 0.92 + (p.index % 3) * 0.04); break;
       case 'occupation': col = mController === mOwner ? '#6e7a6a' : (mController === playerId ? '#3d7fd6' : '#c4513f'); break;
-      case 'terrain': col = TERRAIN_COLORS[p.terrain] || '#8aa05a'; if (ter.elevation > 0.6) col = shade(col, 0.82); break;
+      case 'terrain': col = terrainPalette[p.terrain] || terrainPalette.plains; if (ter.elevation > 0.6) col = shade(col, 0.82); break;
       case 'elevation': col = ramp((ter.elevation || 0.2) + (geo?.elevation || 0) * 0.25, ['#2b5c45', '#7c9a55', '#c2ae6a', '#9a7d62', '#e8e2d5']); break;
       case 'population': col = ramp(p.population / maxPop, ['#efe4bf', '#d8b25d', '#c66c3a', '#8c2d2a']); break;
       case 'economy': col = ramp(out.economy * (p.population / 1000) / maxEco, ['#efe4bf', '#d8b25d', '#c66c3a', '#6f2a54']); break;
@@ -195,7 +197,7 @@ export function mapLegend(mode, state) {
     case 'population': case 'economy': case 'trade': case 'stability': case 'war_exhaustion': case 'strategic': case 'development': case 'infrastructure': case 'supply':
       push('#27364a', t('Low')); push('#d5bd5c', t('Medium')); push('#9c2f2b', t('High'));
       break;
-    case 'terrain': for (const [k, v] of Object.entries(TERRAIN_COLORS)) push(v, t(GS_TERRAINS[k]?.name || k)); break;
+    case 'terrain': for (const [k, v] of Object.entries(terrainColors(!!cb))) push(v, t(GS_TERRAINS[k]?.name || k)); break;
     case 'elevation': push('#2b5c45', t('Lowland')); push('#7c9a55', t('Hills')); push('#c2ae6a', t('Highland')); push('#e8e2d5', t('Peak')); break;
     case 'resource': for (const r of ['grain', 'timber', 'iron', 'stone', 'horses', 'salt', 'cloth', 'luxury']) push(RES_COLORS[r] || '#999', t(GS_RESOURCE_BY_ID[r]?.name || r)); break;
     case 'culture': for (const [k, v] of Object.entries(GS_CULTURES)) push(v.color, t(v.name)); break;
@@ -207,6 +209,40 @@ export function mapLegend(mode, state) {
   }
   if (cb) { const cbf = items.find(i => i.label === t('Neutral')); if (cbf) cbf.color = '#5b7fb5'; }
   return items;
+}
+
+function htmlEsc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+
+function routeLegendSwatch(kind, style) {
+  const w = 22, h = 10;
+  const line = (y, css, width, dash = '') => `<line x1="1" y1="${y}" x2="${w - 1}" y2="${y}" stroke="${css}" stroke-width="${width}" ${dash ? `stroke-dasharray="${dash}"` : ''} stroke-linecap="round"/>`;
+  let art = '';
+  if (kind === 'trade') art = line(5, style.css, style.width2d, style.dash2d.join(' '));
+  else if (kind === 'army' || kind === 'armyForeign') art = line(5, style.outlineCss || style.css, (style.outlineWidth2d || style.width2d) * 0.9) + line(5, style.css, style.width2d) + `<path d="M${w - 7} 1.6 L${w - 1} 5 L${w - 7} 8.4 Z" fill="${style.css}"/>`;
+  else if (kind === 'realm') art = line(5, style.haloCss, style.haloWidth2d * 0.9) + line(5, style.css, style.width2d);
+  else if (kind === 'selectedRealm') art = line(5, style.haloCss, style.haloWidth2d * 0.9) + line(5, style.css, style.width2d);
+  else if (kind === 'selectedProvince') art = line(5, style.haloCss || style.css, style.width2d + 2.2) + line(5, style.css, style.width2d);
+  else art = line(5, style.css, style.width2d);
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true" style="flex:0 0 auto;overflow:visible">${art}</svg>`;
+}
+
+// Legend / overlay key for borders and movement lines. Shared by both map views: the same
+// styles come from MAP_BORDER_STYLE and MAP_ROUTE_STYLE that the 2D canvas and the 3D world
+// renderer draw. The caller (ui.js) appends this HTML to the map legend panel.
+export function routeLegendHtml(ctx) {
+  const rows = [
+    { kind: 'trade', style: MAP_ROUTE_STYLE.trade, label: t(ROUTE_LEGEND_LABELS.trade) },
+    { kind: 'army', style: MAP_ROUTE_STYLE.army, label: t(ROUTE_LEGEND_LABELS.army) },
+    { kind: 'armyForeign', style: MAP_ROUTE_STYLE.armyForeign, label: t(ROUTE_LEGEND_LABELS.armyForeign) },
+    { kind: 'realm', style: MAP_BORDER_STYLE.realm, label: t(ROUTE_LEGEND_LABELS.realm) },
+    { kind: 'province', style: MAP_BORDER_STYLE.province, label: t(ROUTE_LEGEND_LABELS.province) },
+    { kind: 'selectedRealm', style: MAP_BORDER_STYLE.selectedRealm, label: t(ROUTE_LEGEND_LABELS.selectedRealm) },
+    { kind: 'selectedProvince', style: MAP_BORDER_STYLE.selectedProvince, label: t(ROUTE_LEGEND_LABELS.selectedProvince) },
+  ];
+  return `<div class="legend-routes" role="group" aria-label="${htmlEsc(t('Map key'))}" style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(217,179,95,0.22);display:grid;gap:4px">` +
+    `<div class="legend-routes-title" style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.65">${htmlEsc(t('Map key'))}</div>` +
+    rows.map(r => `<div class="legend-route-row" data-route-kind="${r.kind}" style="display:flex;align-items:center;gap:6px;font-size:11px;line-height:1.2"><span style="display:inline-flex;flex:0 0 22px">${routeLegendSwatch(r.kind, r.style)}</span><span>${htmlEsc(r.label)}</span></div>`).join('') +
+    '</div>';
 }
 
 export class Map2D {
@@ -223,6 +259,7 @@ export class Map2D {
     this.base = document.createElement('canvas'); this.base.width = CACHE_W; this.base.height = CACHE_H;
     this.bctx = this.base.getContext('2d');
     this.styles = {};
+    this.borderLayers = null; this.borderSig = ''; this.labelCount = 0;
     this.lastRebuild = 0; this.lastSig = '';
     this.dragging = false; this.dragMoved = 0; this.dragStart = null; this.lastPointer = null;
     this.pointers = new Map(); this.pinchDist = 0;
@@ -388,46 +425,10 @@ export class Map2D {
       }
       ctx.restore();
     }
-    if (this.showBorders) {
-      // Province borders (thin) and country borders (thick gold / dark), edge scan once per rebuild.
-      const lw = 1.2, cw = 2.2;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const i = y * w + x, a = s.world.cellProv[i]; if (a < 0) continue;
-        const pa = s.provinces[s.world.provinces[a].id];
-        const check = (nx, ny, side) => {
-          if (nx < 0 || ny < 0 || nx >= w || ny >= h) return;
-          const b = s.world.cellProv[ny * w + nx];
-          if (b === a) return;
-          const px = Math.floor(x * cs), py = Math.floor(y * cs);
-          if (b < 0) { ctx.strokeStyle = 'rgba(18,24,32,0.85)'; ctx.lineWidth = 2.2; ctx.beginPath(); if (side === 'E') { ctx.moveTo(px + cs, py); ctx.lineTo(px + cs, py + cs + 1); } else { ctx.moveTo(px, py + cs); ctx.lineTo(px + cs + 1, py + cs); } ctx.stroke(); return; }
-          const pb = s.provinces[s.world.provinces[b].id];
-          const va = pa ? effectiveMapOwner(s, pa) : null, vb = pb ? effectiveMapOwner(s, pb) : null;
-          const diffCountry = va && vb && (va.owner !== vb.owner || va.controller !== vb.controller);
-          const selectedBorder = this.selectedCountry && va && vb && ((va.owner === this.selectedCountry) !== (vb.owner === this.selectedCountry) || (va.controller === this.selectedCountry) !== (vb.controller === this.selectedCountry));
-          ctx.strokeStyle = selectedBorder ? 'rgba(255,224,130,0.95)' : diffCountry ? 'rgba(30,20,12,0.88)' : 'rgba(40,30,20,0.36)';
-          ctx.lineWidth = selectedBorder ? 2.8 : diffCountry ? cw : lw;
-          ctx.beginPath();
-          if (side === 'E') { ctx.moveTo(px + cs, py); ctx.lineTo(px + cs, py + cs + 1); }
-          else { ctx.moveTo(px, py + cs); ctx.lineTo(px + cs + 1, py + cs); }
-          ctx.stroke();
-        };
-        check(x + 1, y, 'E'); check(x, y + 1, 'S');
-      }
-    }
-    // Selected province outline from real polygon rings.
-    if (this.selectedProvince) {
-      const geo = s.world.provinces.find(g => g.id === this.selectedProvince);
-      if (geo) {
-        ctx.save(); ctx.strokeStyle = '#ffe17d'; ctx.lineWidth = 3; ctx.shadowColor = '#ffcf55'; ctx.shadowBlur = 8;
-        for (const ring of geo.polygon) {
-          if (!ring.length) continue;
-          ctx.beginPath(); ctx.moveTo(ring[0][0] * cs, ring[0][1] * cs);
-          for (let i = 1; i < ring.length; i++) ctx.lineTo(ring[i][0] * cs, ring[i][1] * cs);
-          ctx.closePath(); ctx.stroke();
-        }
-        ctx.restore();
-      }
-    }
+    // Borders and the selected outline are drawn as crisp vector overlays in render() from the
+    // shared border hierarchy (same segments and style tokens as the WebGL world renderer).
+    this.borderLayers = computeBorderSegments(s, { selectedCountry: this.selectedCountry, showBorders: this.showBorders });
+    this.borderSig = [this.selectedCountry || '', this.selectedProvince || '', this.showBorders ? 1 : 0, s.settings?.historyYear ?? 'live'].join('|');
     this.lastRebuild = performance.now();
   }
   render(now = performance.now()) {
@@ -444,6 +445,8 @@ export class Map2D {
     // Dynamic overlays in screen space.
     const s = this.state;
     const px = (nx) => b.ox + nx * b.w, py = (ny) => b.oy + ny * b.h;
+    this.drawBorders2D(ctx, b, px, py);
+    this.drawRoutes2D(ctx, s, b, px, py);
     // hover highlight polygon
     if (this.hoverProv && this.hoverProv !== this.selectedProvince) {
       const geo = s.world.provinces.find(g => g.id === this.hoverProv);
@@ -495,44 +498,154 @@ export class Map2D {
       const p = s.provinces[bt.province]; const geo = s.world.provinces[p.index]; if (!geo) continue;
       this.drawBattleMarker(ctx, px(geo.centerNorm.x), py(geo.centerNorm.y) - 18 * this.dpr);
     }
-    // Labels.
-    if (this.showLabels) {
-      const zoom = this.cam.zoom;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      if (zoom < 2.3) {
-        const capitals = {};
-        for (const c of Object.values(s.countries)) {
-          const p = s.provinces[c.capital]; if (!p) continue;
-          const geo = s.world.provinces[p.index]; if (!geo) continue;
-          capitals[c.id] = { x: px(geo.centerNorm.x), y: py(geo.centerNorm.y), c, p };
-        }
-        // Offset labels vertically when capitals are close.
-        const list = Object.values(capitals).sort((a, b) => a.y - b.y);
-        for (let i = 1; i < list.length; i++) if (Math.abs(list[i].y - list[i - 1].y) < 20 * this.dpr && Math.abs(list[i].x - list[i - 1].x) < 70 * this.dpr) list[i].y = list[i - 1].y + 20 * this.dpr;
-        for (const it of list) {
-          const label = t(it.c.name);
-          ctx.font = `bold ${Math.max(12, Math.round(13 * this.dpr))}px Georgia, serif`;
-          const tw = ctx.measureText(label).width;
-          ctx.fillStyle = 'rgba(10,14,22,0.72)';
-          this.roundRect(ctx, it.x - tw / 2 - 6 * this.dpr, it.y - 25 * this.dpr, tw + 12 * this.dpr, 19 * this.dpr, 4 * this.dpr); ctx.fill();
-          ctx.strokeStyle = it.c.color; ctx.lineWidth = 1.2 * this.dpr; ctx.stroke();
-          ctx.fillStyle = '#f7e9c4'; ctx.fillText(label, it.x, it.y - 15 * this.dpr);
-        }
-      }
-      if (zoom >= 2.0) {
-        ctx.font = `${Math.round(11 * this.dpr)}px Georgia, serif`;
-        for (const p of Object.values(s.provinces)) {
-          const geo = s.world.provinces[p.index]; if (!geo) continue;
-          const x = px(geo.centerNorm.x), y = py(geo.centerNorm.y) + 16 * this.dpr;
-          if (x < -40 || y < -20 || x > cw + 40 || y > ch + 20) continue;
-          const label = t(p.name);
-          const tw = ctx.measureText(label).width;
-          ctx.fillStyle = 'rgba(10,14,22,0.55)'; ctx.fillRect(x - tw / 2 - 3 * this.dpr, y - 7 * this.dpr, tw + 6 * this.dpr, 14 * this.dpr);
-          ctx.fillStyle = '#f2e3bd'; ctx.fillText(label, x, y);
-        }
+    // Labels: shared truncation and collision helper from map_style.js, so long EN/DE/PL
+    // realm names stay readable and never stack on top of each other at default zoom.
+    if (this.showLabels) this.drawLabels2D(ctx, s, cw, ch, px, py);
+    this.renderMinimap();
+  }
+  drawBorders2D(ctx, b, px, py) {
+    if (!this.showBorders || !this.borderLayers) return;
+    const s = this.state, d = this.dpr;
+    const zoomScale = Math.max(0.9, Math.min(1.45, 0.9 + this.cam.zoom * 0.12));
+    ctx.save();
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    const drawRole = (role, css, width, dash) => {
+      const segs = this.borderLayers[role]; if (!segs || !segs.length) return;
+      ctx.beginPath();
+      for (const [x1, y1, x2, y2] of segs) { ctx.moveTo(px(x1), py(y1)); ctx.lineTo(px(x2), py(y2)); }
+      ctx.strokeStyle = css; ctx.lineWidth = width * zoomScale * d;
+      ctx.setLineDash(dash ? dash.map(v => v * d) : []);
+      ctx.stroke();
+    };
+    for (const role of BORDER_DRAW_ORDER) {
+      const st = MAP_BORDER_STYLE[role];
+      if (st.haloCss) drawRole(role, st.haloCss, st.haloWidth2d, st.dash);
+      drawRole(role, st.css, st.width2d, st.dash);
+    }
+    // Selected province: crisp vector outline from its real polygon rings, with a soft glow.
+    if (this.selectedProvince) {
+      const geo = s.world.provinces.find(g => g.id === this.selectedProvince);
+      if (geo) {
+        const st = MAP_BORDER_STYLE.selectedProvince;
+        const path = () => { ctx.beginPath(); for (const ring of geo.polygon) { if (!ring.length) continue; ctx.moveTo(px(ring[0][0] / CACHE_W), py(ring[0][1] / CACHE_H)); for (let i = 1; i < ring.length; i++) ctx.lineTo(px(ring[i][0] / CACHE_W), py(ring[i][1] / CACHE_H)); ctx.closePath(); } };
+        ctx.save(); ctx.lineJoin = 'round';
+        ctx.shadowColor = st.glowCss; ctx.shadowBlur = st.glowBlur * d * zoomScale;
+        path(); ctx.strokeStyle = st.haloCss || st.css; ctx.lineWidth = (st.width2d + 2.2) * zoomScale * d; ctx.setLineDash([]); ctx.stroke();
+        ctx.shadowBlur = 0;
+        path(); ctx.strokeStyle = st.css; ctx.lineWidth = st.width2d * zoomScale * d; ctx.stroke();
+        ctx.restore();
       }
     }
-    this.renderMinimap();
+    ctx.restore();
+  }
+  drawRoutes2D(ctx, s, b, px, py) {
+    const feats = buildRouteFeatures(s);
+    if (!feats.trade.length && !feats.armies.length) return;
+    const d = this.dpr;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(b.ox, b.oy, b.w, b.h); ctx.clip();
+    // Trade routes: soft dotted cream curves. They stay quiet behind the solid army arrows.
+    const ts = MAP_ROUTE_STYLE.trade;
+    ctx.save();
+    ctx.strokeStyle = ts.css; ctx.lineWidth = ts.width2d * d; ctx.lineCap = 'round';
+    ctx.setLineDash(ts.dash2d.map(v => v * d));
+    for (const tr of feats.trade) {
+      const x1 = px(tr.from.x), y1 = py(tr.from.y), x2 = px(tr.to.x), y2 = py(tr.to.y);
+      const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+      const bend = Math.min(28 * d, len * 0.11);
+      const cx = (x1 + x2) / 2 - (dy / len) * bend, cy = (y1 + y2) / 2 + (dx / len) * bend;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.stroke();
+    }
+    ctx.restore();
+    // Army movement: solid azure (own) or coral (foreign) path with a dark outline and arrow head.
+    for (const army of feats.armies) {
+      const st = army.friendly ? MAP_ROUTE_STYLE.army : MAP_ROUTE_STYLE.armyForeign;
+      const pts = army.points.map(p => ({ x: px(p.x), y: py(p.y) }));
+      if (pts.length < 2) continue;
+      const path = () => { ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); };
+      ctx.save(); ctx.setLineDash([]); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      path(); ctx.strokeStyle = st.outlineCss; ctx.lineWidth = st.outlineWidth2d * d; ctx.stroke();
+      path(); ctx.strokeStyle = st.css; ctx.lineWidth = st.width2d * d; ctx.stroke();
+      const a = pts[pts.length - 2], c = pts[pts.length - 1];
+      const ang = Math.atan2(c.y - a.y, c.x - a.x), size = 7.5 * d;
+      ctx.fillStyle = st.css; ctx.strokeStyle = st.outlineCss; ctx.lineWidth = 1.3 * d;
+      ctx.beginPath();
+      ctx.moveTo(c.x + Math.cos(ang) * size * 0.95, c.y + Math.sin(ang) * size * 0.95);
+      ctx.lineTo(c.x + Math.cos(ang + 2.5) * size, c.y + Math.sin(ang + 2.5) * size);
+      ctx.lineTo(c.x + Math.cos(ang - 2.5) * size, c.y + Math.sin(ang - 2.5) * size);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  drawLabels2D(ctx, s, cw, ch, px, py) {
+    const d = this.dpr, zoom = this.cam.zoom, ls = MAP_LABEL_STYLE;
+    const candidates = [];
+    const countryMaxW = Math.min(ls.country.maxWidth * d, Math.max(110 * d, cw * 0.34));
+    const measureCountry = (str) => { ctx.font = `700 ${Math.round(ls.country.fontSize2d * d)}px Georgia, serif`; return ctx.measureText(str).width; };
+    const measureProvince = (selected) => (str) => { ctx.font = `${selected ? '700' : '400'} ${Math.round(ls.province.fontSize2d * d)}px Georgia, serif`; return ctx.measureText(str).width; };
+    if (zoom < 2.7) {
+      for (const c of Object.values(s.countries)) {
+        const p = s.provinces[c.capital]; if (!p) continue;
+        const geo = s.world.provinces[p.index]; if (!geo) continue;
+        const x = px(geo.centerNorm.x), y = py(geo.centerNorm.y) - 29 * d;
+        if (x < -120 * d || y < -40 * d || x > cw + 120 * d || y > ch + 40 * d) continue;
+        candidates.push({
+          id: 'country:' + c.id, text: t(c.name), x, y, kind: 'country', color: c.color,
+          priority: this.selectedCountry === c.id ? ls.country.selectedPriority : ls.country.priority,
+          maxWidth: countryMaxW, padX: ls.country.padX * d, height: ls.country.height * d, measure: measureCountry,
+        });
+      }
+    }
+    if (this.selectedProvince && s.provinces[this.selectedProvince]) {
+      const p = s.provinces[this.selectedProvince]; const geo = s.world.provinces[p.index];
+      if (geo) {
+        candidates.push({
+          id: 'province:' + p.id, text: t(p.name), x: px(geo.centerNorm.x), y: py(geo.centerNorm.y) + 20 * d, kind: 'province', selected: true,
+          priority: ls.province.selectedPriority, maxWidth: ls.province.maxWidth * d, padX: 6 * d, height: 18 * d, measure: measureProvince(true),
+        });
+      }
+    }
+    if (this.hoverProv && this.hoverProv !== this.selectedProvince && s.provinces[this.hoverProv]) {
+      const p = s.provinces[this.hoverProv]; const geo = s.world.provinces[p.index];
+      if (geo) {
+        candidates.push({
+          id: 'province:' + p.id, text: t(p.name), x: px(geo.centerNorm.x), y: py(geo.centerNorm.y) + 20 * d, kind: 'province',
+          priority: ls.province.hoverPriority, maxWidth: ls.province.maxWidth * d, padX: 5 * d, height: 16 * d, measure: measureProvince(false),
+        });
+      }
+    }
+    if (zoom >= 2.0) {
+      for (const p of Object.values(s.provinces)) {
+        if (p.capital || p.id === this.selectedProvince || p.id === this.hoverProv) continue;
+        const geo = s.world.provinces[p.index]; if (!geo) continue;
+        const x = px(geo.centerNorm.x), y = py(geo.centerNorm.y) + 16 * d;
+        if (x < -40 * d || y < -20 * d || x > cw + 40 * d || y > ch + 20 * d) continue;
+        candidates.push({
+          id: 'province:' + p.id, text: t(p.name), x, y, kind: 'province', priority: ls.province.priority,
+          maxWidth: ls.province.maxWidth * d, padX: 4 * d, height: ls.province.height * d, measure: measureProvince(false),
+        });
+      }
+    }
+    const placed = layoutLabels(candidates, { x0: 0, y0: 0, x1: cw, y1: ch }, (str) => String(str).length * 7 * d);
+    this.labelCount = placed.length;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const lb of placed.filter(l => l.kind === 'province')) {
+      ctx.font = `${lb.selected ? '700' : '400'} ${Math.round(ls.province.fontSize2d * d)}px Georgia, serif`;
+      ctx.fillStyle = lb.selected ? ls.plate.selectedCss : 'rgba(10,14,22,0.62)';
+      if (lb.selected) { this.roundRect(ctx, lb.rect.x0, lb.rect.y0, lb.tw, lb.th, 3 * d); ctx.fill(); ctx.strokeStyle = 'rgba(216,184,120,0.88)'; ctx.lineWidth = 1.1 * d; ctx.stroke(); }
+      else ctx.fillRect(lb.rect.x0, lb.rect.y0, lb.tw, lb.th);
+      ctx.strokeStyle = ls.halo.color; ctx.lineWidth = ls.halo.width2d * d; ctx.strokeText(lb.text, lb.x, lb.y + 0.5 * d);
+      ctx.fillStyle = lb.selected ? '#ffefc0' : '#f2e4c4'; ctx.fillText(lb.text, lb.x, lb.y + 0.5 * d);
+    }
+    for (const lb of placed.filter(l => l.kind === 'country')) {
+      ctx.font = `700 ${Math.round(ls.country.fontSize2d * d)}px Georgia, serif`;
+      ctx.fillStyle = ls.plate.css;
+      this.roundRect(ctx, lb.rect.x0, lb.rect.y0, lb.tw, lb.th, 4 * d); ctx.fill();
+      ctx.strokeStyle = lb.color || '#d9b35f'; ctx.lineWidth = 1.3 * d; ctx.stroke();
+      ctx.strokeStyle = ls.halo.color; ctx.lineWidth = ls.halo.width2d * d; ctx.strokeText(lb.text, lb.x, lb.y + 0.5 * d);
+      ctx.fillStyle = '#f7e9c4'; ctx.fillText(lb.text, lb.x, lb.y + 0.5 * d);
+    }
   }
   drawStar(ctx, x, y, r, fill, stroke) {
     ctx.save(); ctx.beginPath();

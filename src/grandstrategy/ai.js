@@ -5,6 +5,7 @@ import { GS_BUILDINGS, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_RESOURCE_IDS, GS_TERR
 import {
   getCountry, getProvince, countryProvinces, controlledProvinces, areAtWar, addHistory, notify, effectiveModifiers,
   clampNum, hashStr, seasonIndex, provinceOutput, provinceSpecialization, getRelation, hasTreaty, areAtWar as stateAtWar, priceLevel,
+  isHumanSeat,
 } from './state.js';
 import { GS_ORGANIZATION_TYPES } from './data_empires.js';
 import { foundOrganization, joinOrganization, leaveOrganization, organizationOf } from './empires.js';
@@ -329,7 +330,7 @@ export function aiTickAll(state) {
   const interval = Math.max(1, diff.thinkEvery || 12);
   for (const c of Object.values(state.countries)) {
     if (c.defeated) continue;
-    if (state.observer || state.playerId !== c.id) {
+    if (state.observer || !isHumanSeat(state, c.id)) {
       const stagger = hashStr(c.id, 3) % interval;
       if ((state.dayCount + stagger) % interval === 0) {
         c.ai.lastThink = state.dayCount;

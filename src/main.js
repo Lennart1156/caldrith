@@ -15,7 +15,7 @@ import { Renderer } from './renderer.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { Net } from './net.js';
-import { UI, DEFAULT_SETTINGS, DEFAULT_KEYS } from './ui.js';
+import { UI, DEFAULT_SETTINGS, DEFAULT_KEYS, orderFeedbackText, selectionSummary, stanceLabel } from './ui.js';
 import { CAMPAIGN_BY_ID, buildCampaignMatch, initCampaignState, updateCampaign, saveCampaignProgress } from './campaign.js';
 import { buildMultiplayerCfg, HostSession, ClientSession } from './mp_protocol.js';
 import { readClassicSave, writeClassicSave, listClassicSaves, deleteClassicSave } from './save_slots.js';
@@ -143,13 +143,14 @@ function sendCommand(action) {
 // ============================================================ match lifecycle
 function resetMatchState() {
   app.place = null; app.wallDrag = null; app.attackCursor = false; app.rallyPick = null; app.buildMenu = null; app.sel = { units: [], bId: null };
-  app.groups = {}; app.drag = null; app.hover = null; app.paused = false; app.endShown = false; app.acc = 0; app.incT = 0; app.hudT = 0; app.snapT = 0; app.autosaveT = 0;
+  app.groups = {}; app.drag = null; app.hover = null; app.orderFx = []; app.paused = false; app.endShown = false; app.acc = 0; app.incT = 0; app.hudT = 0; app.snapT = 0; app.autosaveT = 0;
   app.income = { food: 0, wood: 0, gold: 0, stone: 0 };
   app.lastAlertSound = 0; app.lastProposals = 0;
   app.mpHost = null; app.mpClient = null; app.mpRoster = null; app.spectating = false;
 }
 function enterGame(g, opts) {
   STAGE('enterGame');
+  app.orderFx = []; app.lastHover = null;
   app.g = g; app.pid = opts.pid || 0; app.screen = 'game'; app.mode = opts.mode || 'game'; app.mp = (opts.mode === 'mpHost' || opts.mode === 'mpClient') ? opts.mode : null;
   app.mapName = g.mapName || g.cfg.mapType; app.lastEvent = g.eventSeq || 0;
   app.prevGathered = { ...g.players[app.pid].stats.gathered }; app.agePrev = g.players[app.pid].age; app.idleVillagers = countIdle();
@@ -371,6 +372,56 @@ function announce(text, ms = 2600) {
   el.innerHTML = text; el.classList.remove('hidden');
   clearTimeout(lastAnnounce); lastAnnounce = setTimeout(() => el.classList.add('hidden'), ms);
 }
+// ---------- 3.0.0 order feedback (visual only, never part of the simulation state) ----------
+function announceOrder(kind, info = {}) {
+  const text = orderFeedbackText(kind, info);
+  if (!text) return;
+  const iconFor = { move: 't_crosshair_arrow', attackMove: 'war', attack: 'war', patrol: 't_crosshair_arrow', stop: 'stop', guard: 'guard', stance: 'stance', formation: 'formation', group: 't_tattered_banner', attackCursor: 't_crosshair_arrow' };
+  announce(`${ic(iconFor[kind] || 'war')} ${String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))}`, 2100);
+}
+function unitCentroid(units, fallback = { x: 0, y: 0 }) {
+  if (!units || !units.length) return fallback;
+  let x = 0, y = 0; for (const u of units) { x += u.x; y += u.y; }
+  return { x: x / units.length, y: y / units.length };
+}
+function pushOrderFx(entry) {
+  if (!Array.isArray(app.orderFx)) app.orderFx = [];
+  app.orderFx.push({ ...entry, t: performance.now() });
+  if (app.orderFx.length > 20) app.orderFx.splice(0, app.orderFx.length - 20);
+}
+function orderFeedback(kind, units, ok, extra = {}) {
+  if (!ok) return;
+  const list = (units || []).filter(u => u && !u.dead);
+  const c = unitCentroid(list, extra);
+  const n = extra.count != null ? extra.count : list.length;
+  if (kind === 'move' || kind === 'attackMove') {
+    announceOrder(kind, { count: n, formation: extra.form || app.formation });
+    pushOrderFx({ type: kind, x: extra.x ?? c.x, y: extra.y ?? c.y, ax: c.x, ay: c.y, form: extra.form || app.formation, count: n });
+  } else if (kind === 'attack') {
+    announceOrder('attack', { target: extra.targetName || '' });
+    pushOrderFx({ type: 'attack', x: extra.x ?? c.x, y: extra.y ?? c.y, ax: c.x, ay: c.y, count: n });
+  } else if (kind === 'patrol') {
+    announceOrder('patrol', { count: n });
+    pushOrderFx({ type: 'patrol', ax: c.x, ay: c.y, bx: extra.x ?? c.x, by: extra.y ?? c.y, count: n });
+  } else if (kind === 'stop') {
+    announceOrder('stop', { count: n });
+    pushOrderFx({ type: 'stop', points: list.slice(0, 40).map(u => ({ x: u.x, y: u.y })) });
+  } else if (kind === 'guard') {
+    announceOrder('guard', { count: n });
+    pushOrderFx({ type: 'guard', points: list.slice(0, 40).map(u => ({ x: u.x, y: u.y })) });
+  } else if (kind === 'formation') {
+    announceOrder('formation', { formation: app.formation });
+    pushOrderFx({ type: 'formation', x: c.x, y: c.y, form: app.formation, count: n });
+  } else if (kind === 'group') {
+    announceOrder('group', { group: extra.group, count: n, comp: extra.comp || '' });
+  } else if (kind === 'attackCursor') {
+    announceOrder('attackCursor', {});
+  }
+}
+function selectedCompositionText(units) {
+  const sum = selectionSummary(units);
+  return sum.byType.slice(0, 3).map(r => `${t(r.def.name || r.type)} ×${r.count}`).join(', ');
+}
 function consumeEvents() {
   const g = app.g; if (!g) return;
   const now = performance.now();
@@ -537,6 +588,8 @@ const main = {
     app.sel = { units: ids, bId: null }; app.ui.lastSig = '';
     const u = g.byId.get(ids[0]); if (u) centerOn(u.x, u.y);
     app.audio.play('select');
+    const units = ids.map(id => g.byId.get(id)).filter(Boolean);
+    orderFeedback('group', units, true, { group: n, count: ids.length, comp: selectedCompositionText(units) });
   },
   formArmy() {
     const g = app.g; if (!g || app.screen !== 'game') return;
@@ -615,6 +668,7 @@ const main = {
     if (app.screen !== 'game') return;
     if (!ownSelectedUnits().some(u => u.type !== 'villager')) return;
     app.attackCursor = !app.attackCursor; app.ui.lastSig = '';
+    if (app.attackCursor) orderFeedback('attackCursor', [], true);
   },
   commandHotkey(name) {
     const g = app.g; if (!g || app.screen !== 'game') return;
@@ -630,20 +684,20 @@ const main = {
       return;
     }
     if (!units.length) return;
-    if (name === 'stop') { sendCommand({ type: 'order', units: units.map(u => u.id), order: { type: 'stop' } }); return; }
-    if (name === 'guard') { sendCommand({ type: 'order', units: units.map(u => u.id), order: { type: 'guard' } }); app.ui.toast(t('Units are guarding their position.')); return; }
+    if (name === 'stop') { const ok = sendCommand({ type: 'order', units: units.map(u => u.id), order: { type: 'stop' } }); orderFeedback('stop', units, ok); return; }
+    if (name === 'guard') { const ok = sendCommand({ type: 'order', units: units.map(u => u.id), order: { type: 'guard' } }); orderFeedback('guard', units, ok); return; }
     if (name === 'stance') {
       const mil = units.filter(u => u.type !== 'villager'); if (!mil.length) return;
       const cur = mil[0].stance; const i = STANCE_ORDER.indexOf(cur);
       const nx = STANCE_ORDER[(i + 1) % STANCE_ORDER.length];
-      if (nx === 'guard' || nx === 'hold') sendCommand({ type: 'order', units: mil.map(u => u.id), order: { type: nx } });
-      else sendCommand({ type: 'order', units: mil.map(u => u.id), order: { type: 'stance', stance: nx } });
-      app.ui.toast(t('Stance: {stance}', { stance: t(nx) })); app.ui.lastSig = '';
+      const ok = (nx === 'guard' || nx === 'hold') ? sendCommand({ type: 'order', units: mil.map(u => u.id), order: { type: nx } }) : sendCommand({ type: 'order', units: mil.map(u => u.id), order: { type: 'stance', stance: nx } });
+      if (ok) { app.ui.toast(t('Stance: {stance}', { stance: stanceLabel(nx) })); announceOrder('stance', { stance: nx }); }
+      app.ui.lastSig = '';
       return;
     }
     if (name === 'formation') {
       const i = FORMS.indexOf(app.formation); app.formation = FORMS[(i + 1) % FORMS.length];
-      app.ui.toast(t('Formation: {formation}', { formation: t(app.formation) })); return;
+      orderFeedback('formation', units, true); app.ui.lastSig = ''; return;
     }
     if (name === 'waypoint' || name === 'attackMove') { this.toggleAttackMove(); return; }
   },
@@ -652,8 +706,9 @@ const main = {
     const units = ownSelectedUnits(); if (!units.length) return;
     const mil = units.filter(u => u.type !== 'villager');
     const who = mil.length ? mil : units;
-    sendCommand({ type: 'order', units: who.map(u => u.id), order: { type: 'attackMove', x: wx, y: wy, form: app.formation } });
-    app.attackCursor = false; app.audio.play('command');
+    const ok = sendCommand({ type: 'order', units: who.map(u => u.id), order: { type: 'attackMove', x: wx, y: wy, form: app.formation } });
+    app.attackCursor = false;
+    if (ok) { orderFeedback('attackMove', who, ok, { x: wx, y: wy, form: app.formation }); app.audio.play('command'); }
   },
   onCommand(ent, wx, wy, shift) {
     const g = app.g; if (!g || app.screen !== 'game') return;
@@ -693,15 +748,26 @@ const main = {
       if (!who.length) who = ids;
       order = { type: 'move', x: wx, y: wy, form };
     }
-    sendCommand({ type: 'order', units: who, order });
-    app.audio.play('command');
+    const ok = sendCommand({ type: 'order', units: who, order });
+    if (ok) {
+      const whoUnits = who.map(id => g.byId.get(id)).filter(u => u && !u.dead);
+      if (order.type === 'move' || order.type === 'attackMove') orderFeedback(order.type, whoUnits, ok, { x: wx, y: wy, form: order.form || form });
+      else if (order.type === 'patrol') orderFeedback('patrol', whoUnits, ok, { x: wx, y: wy });
+      else if (order.type === 'attack') {
+        const targetDef = ent ? (ent.kind === 'unit' ? UNITS[ent.type] : ent.kind === 'building' ? BUILDINGS[ent.type] : ent.kind === 'animal' ? ANIMALS[ent.atype] : null) : null;
+        orderFeedback('attack', whoUnits, ok, { x: ent ? ent.x : wx, y: ent ? ent.y : wy, targetName: targetDef ? t(targetDef.name) : '' });
+      }
+      app.audio.play('command');
+    }
   },
   minimapCommand(wx, wy) {
     if (app.screen !== 'game') return;
     const g = app.g; if (!g) return;
     const units = ownSelectedUnits(); if (!units.length) return;
-    sendCommand({ type: 'order', units: units.map(u => u.id), order: { type: app.attackCursor ? 'attackMove' : 'move', x: wx, y: wy, form: app.formation } });
-    app.attackCursor = false; app.audio.play('command');
+    const kind = app.attackCursor ? 'attackMove' : 'move';
+    const ok = sendCommand({ type: 'order', units: units.map(u => u.id), order: { type: kind, x: wx, y: wy, form: app.formation } });
+    app.attackCursor = false;
+    if (ok) { orderFeedback(kind, units, ok, { x: wx, y: wy, form: app.formation }); app.audio.play('command'); }
   },
   onPlaceClick(wx, wy, shift) {
     const g = app.g, pl = app.place; if (!g || !pl) return;
@@ -915,7 +981,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, Math.max(0.001, (now - lastT) / 1000)); lastT = now;
   if (app.net) app.net.tick();
-  if (app.screen === 'menu') return;
+  if (app.screen === 'menu') { if (app.ui && app.ui.hideHoverCard) app.ui.hideHoverCard(); return; }
   app.input.update(dt);
   const g = app.g;
   if (app.screen === 'game' && g) {
@@ -942,11 +1008,12 @@ function frame(now) {
     app.hudT += dt;
     if (app.hudT >= 0.1) {
       app.hudT = 0; app.idleVillagers = countIdle();
-      STAGE('hud'); app.ui.updateHud(); STAGE('minimap'); app.renderer.drawMinimap(app); STAGE('events'); consumeEvents(); STAGE('frameEnd');
+      STAGE('hud'); app.ui.updateHud(); if (app.ui.updateHoverCard) app.ui.updateHoverCard(app); STAGE('minimap'); app.renderer.drawMinimap(app); STAGE('events'); consumeEvents(); STAGE('frameEnd');
     }
     if (g.finished && !app.endShown && app.mode !== 'mpClient') finishMatch();
   } else if (app.screen === 'editor' && g) {
     app.renderer.draw(app, dt);
+    if (app.ui.updateHoverCard) app.ui.updateHoverCard(app);
     app.hudT += dt; if (app.hudT >= 0.25) { app.hudT = 0; app.idleVillagers = countIdle(); app.ui.updateHud(); app.renderer.drawMinimap(app); }
   }
 }

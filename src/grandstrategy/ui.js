@@ -7,20 +7,28 @@ registerDict('de', de); registerDict('pl', pl);
 import { GS_COUNTRIES } from './data_countries.js';
 import { GS_SCENARIOS, GS_MAP_MODES, GS_HELP_TOPICS } from './data_world.js';
 import { GS_FOCUS_BY_ID, GS_TECH_BY_ID, GS_GOVERNMENTS, GS_EVENTS, GS_EVENT_BY_ID, GS_AI_DIFFICULTY_IDS } from './data_politics.js';
-import { Map2D, mapLegend } from './ui_map2d.js';
+import { Map2D, mapLegend, routeLegendHtml } from './ui_map2d.js';
+import { renderMPModal, renderMPBar, renderMPStartCard, randomRoomCode, mpErrorKey } from './ui_mp.js';
+import { GSMultiplayerSession } from './multiplayer.js';
+import { GSNet, makePeerId, normalizeRoomCode } from '../gs_net.js';
+import {
+  decorateStaticControls, ensureSkipLink, syncHiddenFocus, decoratePanelRegion, syncNavAria,
+  trapTabKey, escapePolicy, shortcutForEvent, nextPanelId, focusMapControls,
+  setupDialog, teardownDialog, modalBackground, isTypingTarget,
+} from './a11y.js';
 import {
   PANELS, renderTopbar, renderNav, renderLegend, renderPanel, renderHelp, renderEventModal, renderStartScreen, renderSavesModal, renderSettingsModal, renderNotifications,
   renderProvincePanel, tooltipForProvince, esc, fmt, pct, UI_KEYS,
 } from './ui_panels.js';
 import { GrandStrategyGame, GS_SAVE_PREFIX, GS_AUTOSAVE_SLOT } from './game.js';
-import { listSaves, saveToSlot, loadFromSlot, deleteSlot, exportSave, importSave, GS_SAVE_SLOTS, deserializeState } from './save.js';
+import { listSaves, saveToSlot, loadFromSlot, deleteSlot, exportSave, importSave, GS_SAVE_SLOTS, deserializeState, serializeState } from './save.js';
 import { marketPrice, buildingCostFor, canPayCost } from './economy.js';
 import { templateCost, findGeneral } from './military.js';
 import { Renderer3D, webgl2Supported } from '../renderer3d/renderer3d.js';
 import { resolveGraphics } from '../renderer3d/effects.js';
 import { applyModBundle, removeMods, listLoadedMods } from './modding.js';
 import { renderTutorial } from './ui_empires.js';
-import { countryProvinces } from './state.js';
+import { countryProvinces, isHumanSeat } from './state.js';
 
 const DEFAULT_GS_SETTINGS = {
   lang: null, uiScale: 1, textScale: 1, colorblind: false, showBorders: true, showLabels: true, autosave: true, tutorials: true, camera: null,
@@ -55,6 +63,7 @@ export class GrandStrategyUI {
     this.game = null; this.map2d = null; this.renderer3d = null;
     this.raf = 0; this.lastFrame = 0; this.lastTopUpdate = 0; this.lastPanelUpdate = 0; this.liveDirty = true;
     this.topbarHover = false; this.sidebarHover = false; this.modalOpen = false;
+    this.mp = null; this._mpStartedView = false; this._lastMpBar = 0; this._lastMpBarHtml = '';
     this.pendingConfirm = null; this.lastMouse = { x: 0, y: 0 }; this.eventPaused = false; this.lastEventCheck = 0;
     this.$ = (id) => document.getElementById(id);
     this._bound = [];
@@ -74,7 +83,7 @@ export class GrandStrategyUI {
       this.game.state.settings.showBorders = s.showBorders !== false;
       this.game.state.settings.showLabels = s.showLabels !== false;
       this.game.state.settings.colorblind = !!s.colorblind;
-      this.game.autoSave = s.autosave !== false;
+      this.game.autoSave = this.isMP() ? false : s.autosave !== false;
     }
     this.syncMapToggleButtons();
   }
@@ -113,6 +122,10 @@ export class GrandStrategyUI {
     this.populateMapModes();
     this.applyChromeLabels();
     this.syncHudToggle();
+    ensureSkipLink(document, t('Skip to the realm panel'));
+    decorateStaticControls(document, { gsSearch: t('Search province or kingdom…'), gsMapMode: t('Map mode') });
+    decoratePanelRegion(this.$('gsContent'), t('Realm panel'));
+    syncHiddenFocus(document.body);
     if (this.autoParam) {
       this.startGame({ scenarioId: this.ui.startScenario, countryId: this.ui.startCountry, seed: this.ui.startSeed, observer: this.ui.startObserver, difficulty: this.ui.startDifficulty, worldDetail: this.ui.startWorldDetail });
     } else {
@@ -129,9 +142,16 @@ export class GrandStrategyUI {
   }
   renderStart() {
     this.ui.screen = 'start';
+    this._mpStartedView = false;
     this.$('gsGame').classList.add('hidden');
+    this.$('gsMpBar')?.classList.add('hidden');
     const st = this.$('gsStart'); st.classList.remove('hidden');
     st.innerHTML = renderStartScreen(this.game?.state || null, this.ui);
+    const anchor = st.querySelector('.start-load');
+    if (anchor) anchor.insertAdjacentHTML('afterend', renderMPStartCard());
+    else st.querySelector('.start-side')?.insertAdjacentHTML('beforeend', renderMPStartCard());
+    decorateStaticControls(st);
+    syncHiddenFocus(st);
   }
   readStartInputs() {
     const seedEl = this.$('gsStartSeed'); if (seedEl) this.ui.startSeed = Number(seedEl.value) || 1066;
@@ -190,33 +210,54 @@ export class GrandStrategyUI {
   }
   toggleHud() { this.ui.hudOpen = !this.ui.hudOpen; this.syncHudToggle(); }
   onKey(e) {
-    const tag = e.target?.tagName;
-    const typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
-    if (e.code === 'Escape') {
-      if (this.modalOpen) { if (this.ui.modal !== 'event') this.closeModal(); }
+    const modal = this.$('gsModal');
+    if (this.modalOpen) {
+      const policy = escapePolicy(e, { modalOpen: true, kind: this.ui.modal });
+      if (policy === 'close') { e.preventDefault?.(); this.closeModal(); return; }
+      if (policy === 'ignore') { if (e.key === 'Escape' || e.code === 'Escape') e.preventDefault?.(); return; }
+      if (e.key === 'Tab') { trapTabKey(e, modal); return; }
       return;
     }
-    if (typing || !this.game || this.ui.screen !== 'game') return;
-    if (this.modalOpen) return;
-    // The unified world renderer owns camera keys while it is active.
-    if (this.isUnifiedActive() && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyV', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract'].includes(e.code)) return;
-    if (e.code === 'Space') { e.preventDefault(); this.issueCmd({ type: 'togglePause' }); }
-    else if (e.code.startsWith('Digit') && e.code.length === 6) { const n = Number(e.code.slice(5)); if (n >= 1 && n <= 5) this.issueCmd({ type: 'setSpeed', speed: n }); }
-    else if (e.code === 'KeyM') this.cycleMapMode();
-    else if (e.code === 'KeyB') this.$('gsToggleBorders')?.click();
-    else if (e.code === 'KeyL') this.$('gsToggleLabels')?.click();
-    else if (e.code === 'KeyF') { if (this.isUnifiedActive() && this.ui.selProvince) this.renderer3d.focusProvince(this.ui.selProvince, true); else this.focusCapital(); }
-    else if (e.code === 'KeyH') this.openHelp();
-    else if (e.code === 'KeyT') this.openTutorial(0);
-    else if (e.code === 'KeyS') this.openSaves();
-    else if (!this.isUnifiedActive() && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
-      e.preventDefault();
-      const dx = (e.code === 'ArrowRight' || e.code === 'KeyD') ? 70 : (e.code === 'ArrowLeft' || e.code === 'KeyA') ? -70 : 0;
-      const dy = (e.code === 'ArrowDown' || e.code === 'KeyS') ? 70 : (e.code === 'ArrowUp' || e.code === 'KeyW') ? -70 : 0;
-      this.map2d?.panBy(dx, dy);
+    if (isTypingTarget(e.target)) return;
+    if (!this.game || this.ui.screen !== 'game') return;
+    const unified = this.isUnifiedActive();
+    const action = shortcutForEvent(e, { unified });
+    if (!action) return;
+    switch (action) {
+      case 'pause': e.preventDefault?.(); this.issueCmd({ type: 'togglePause' }); break;
+      case 'speed': {
+        const m = /^(?:Digit|Numpad)([1-5])$/.exec(e.code || '');
+        if (m) { e.preventDefault?.(); this.issueCmd({ type: 'setSpeed', speed: Number(m[1]) }); }
+        break;
+      }
+      case 'nextMapMode': e.preventDefault?.(); this.cycleMapMode(); break;
+      case 'borders': e.preventDefault?.(); this.$('gsToggleBorders')?.click(); break;
+      case 'labels': e.preventDefault?.(); this.$('gsToggleLabels')?.click(); break;
+      case 'focusCapital': e.preventDefault?.(); if (unified && this.ui.selProvince) this.renderer3d.focusProvince(this.ui.selProvince, true); else this.focusCapital(); break;
+      case 'focusMapControls': e.preventDefault?.(); focusMapControls(); break;
+      case 'prevPanel': case 'nextPanel': {
+        e.preventDefault?.();
+        const ids = PANELS.map(p => p.id);
+        const next = nextPanelId(ids, this.ui.panel, action === 'nextPanel' ? 1 : -1);
+        if (next) { this.ui.panel = next; this.renderAll(true); const box = this.$('gsContent'); if (box) { box.focus?.(); box.scrollTop = 0; } }
+        break;
+      }
+      case 'notifications': e.preventDefault?.(); this.openNotifications(); break;
+      case 'tutorial': e.preventDefault?.(); this.openTutorial(0); break;
+      case 'help': e.preventDefault?.(); this.openHelp(); break;
+      case 'saves': e.preventDefault?.(); this.openSaves(); break;
+      case 'zoomIn': e.preventDefault?.(); this.zoomBy(1.2); break;
+      case 'zoomOut': e.preventDefault?.(); this.zoomBy(0.84); break;
+      case 'pan': {
+        if (unified) break;
+        e.preventDefault?.();
+        const dx = (e.code === 'ArrowRight' || e.code === 'KeyD') ? 70 : (e.code === 'ArrowLeft' || e.code === 'KeyA') ? -70 : 0;
+        const dy = (e.code === 'ArrowDown' || e.code === 'KeyS') ? 70 : (e.code === 'ArrowUp' || e.code === 'KeyW') ? -70 : 0;
+        this.map2d?.panBy(dx, dy);
+        break;
+      }
+      default: break;
     }
-    else if (e.code === 'Equal' || e.code === 'NumpadAdd') this.zoomBy(1.2);
-    else if (e.code === 'Minus' || e.code === 'NumpadSubtract') this.zoomBy(0.84);
   }
   cycleMapMode() { const ids = GS_MAP_MODES.map(m => m.id); const i = ids.indexOf(this.ui.mapMode); this.applyMapMode(ids[(i + 1) % ids.length]); }
   applyMapMode(mode) {
@@ -234,7 +275,7 @@ export class GrandStrategyUI {
   zoomBy(f) { if (this.isUnifiedActive()) this.renderer3d.camera.zoomSmooth(f > 1 ? -1 : 1); else this.map2d?.zoomBy(f); }
   focusCapital() {
     if (!this.game) return;
-    const s = this.game.state; const c = s.playerId ? s.countries[s.playerId] : null;
+    const s = this.game.state; const meId = this.game.playerId; const c = meId ? s.countries[meId] : null;
     const pid = c ? c.capital : null;
     if (!pid) return;
     if (this.isUnifiedActive()) this.renderer3d.focusProvince(pid, true); else { this.map2d.focusProvince(pid, 2.2); }
@@ -525,7 +566,10 @@ export class GrandStrategyUI {
     this.viewCtx = { game: this.game, state: this.game.state, ui: this.ui, lang: this.lang, langs: LANGS };
     this.ui.legend = mapLegend(this.ui.mapMode, this.game.state);
     this.$('gsTopbar').innerHTML = renderTopbar(this.viewCtx);
-    this.$('gsLegend').innerHTML = renderLegend(this.viewCtx);
+    this.$('gsLegend').innerHTML = renderLegend(this.viewCtx) + routeLegendHtml(this.viewCtx);
+    syncNavAria(this.$('gsNav'));
+    syncHiddenFocus(document.body);
+    this.syncMPBar();
   }
   // Live refresh of the top bar without replacing buttons, so clicks are never lost while the clock runs.
   updateTopbarLive() {
@@ -561,8 +605,11 @@ export class GrandStrategyUI {
     this.viewCtx = { game: this.game, state: this.game.state, ui: this.ui, lang: this.lang, langs: LANGS };
     if (!PANELS.some(p => p.id === this.ui.panel) && this.ui.panel !== 'province') this.ui.panel = 'overview';
     const box = this.$('gsContent'); const scroll = box ? box.scrollTop : 0;
+    if (!box) return;
     box.innerHTML = renderPanel(this.viewCtx, this.ui.panel);
-    if (box) box.scrollTop = scroll;
+    box.scrollTop = scroll;
+    const panelDef = PANELS.find(p => p.id === this.ui.panel);
+    decoratePanelRegion(box, t(panelDef?.name || 'Realm panel'));
     if (this.ui.panel === 'statistics') this.drawChart();
   }
   renderAll(force = false) {
@@ -571,11 +618,14 @@ export class GrandStrategyUI {
     this.ui.legend = mapLegend(this.ui.mapMode, this.game.state);
     this.$('gsTopbar').innerHTML = renderTopbar(this.viewCtx);
     this.$('gsNav').innerHTML = renderNav(this.viewCtx);
-    this.$('gsLegend').innerHTML = renderLegend(this.viewCtx);
+    this.$('gsLegend').innerHTML = renderLegend(this.viewCtx) + routeLegendHtml(this.viewCtx);
     this.renderContent();
+    syncNavAria(this.$('gsNav'));
+    syncHiddenFocus(document.body);
+    this.syncMPBar();
   }
   drawChart() {
-    const s = this.game?.state; const c = s?.playerId ? s.countries[s.playerId] : null;
+    const s = this.game?.state; const meId = this.game?.playerId; const c = meId ? s?.countries[meId] : null;
     const cv = this.$('gsStatChart'); if (!cv || !c) return;
     const ctx = cv.getContext('2d'); const w = cv.width, h = cv.height;
     ctx.clearRect(0, 0, w, h);
@@ -621,9 +671,25 @@ export class GrandStrategyUI {
   }
   issueCmd(cmd) {
     if (!this.game || !cmd) return;
-    const playerId = this.game.playerId;
-    const res = this.game.dispatchCommand(playerId, cmd);
+    const session = this.isMP() ? this.mp.session : null;
+    const res = session ? session.issueCommand(cmd) : this.game.dispatchCommand(this.game.playerId, cmd);
+    if (!res) return res;
     if (!res.ok) { this.toast(this.reasonText(res.reason, 'That action is not possible.'), 'bad'); return res; }
+    const timeCmd = cmd.type === 'setSpeed' || cmd.type === 'togglePause' || cmd.type === 'pause' || cmd.type === 'resume';
+    if (res.pending) {
+      if (!timeCmd) this.liveDirty = true;
+      this.syncMPBar();
+      return res;
+    }
+    this.commandToast(cmd, res);
+    if (!timeCmd) this.liveDirty = true;
+    if (this.ui.modal === 'saves' && cmd.type === 'load-slot') return res;
+    if (cmd.type === 'resolveEvent') { /* modal handled in handleAct */ return res; }
+    this.renderAll(true);
+    return res;
+  }
+  commandToast(cmd, res) {
+    if (!res) return;
     if (res.counteroffer && res.counteroffer.sweetener != null) this.toast(`${t('Counter-offer')}: ${fmt(res.counteroffer.sweetener)} ${t('Gold')} ${t('sweetener')}.`, 'warn');
     else if (res.accepted === false) this.toast(`${t('Offer declined')}: ${this.reasonText(res.reason || '')}`, 'warn');
     else if (res.accepted === true) this.toast(t('Offer accepted.'), 'good');
@@ -631,13 +697,7 @@ export class GrandStrategyUI {
     else if (cmd.type === 'buildFleet') this.toast(t('Fleet built.'), 'good');
     else if (cmd.type === 'createFrontline') this.toast(t('Frontline created.'), 'good');
     else if (cmd.type === 'changeGovernment') this.toast(t('Government reformed.'), 'good');
-    else if (cmd.type === 'resolveEvent') { /* handled by caller */ }
     else if (cmd.type === 'respondOffer') this.toast(res.accepted ? t('Offer accepted.') : t('Offer declined.'), res.accepted ? 'good' : 'info');
-    if (cmd.type !== 'setSpeed' && cmd.type !== 'togglePause' && cmd.type !== 'pause' && cmd.type !== 'resume') this.liveDirty = true;
-    if (this.ui.modal === 'saves' && cmd.type === 'load-slot') return res;
-    if (cmd.type === 'resolveEvent') { /* modal handled in handleAct */ return res; }
-    this.renderAll(true);
-    return res;
   }
   refreshModal() {
     if (!this.modalOpen) return;
@@ -646,6 +706,7 @@ export class GrandStrategyUI {
     else if (this.ui.modal === 'help') this.openHelp(this.ui.helpQuery, true);
     else if (this.ui.modal === 'notifications') this.openNotifications(true);
     else if (this.ui.modal === 'tutorial') this.openTutorial(this.ui.tutorialStep || 0);
+    else if (this.ui.modal === 'mp') this.openModal(renderMPModal(this.mp, this.ui), 'mp');
   }
   ctx() { return { game: this.game, state: this.game?.state, ui: this.ui, lang: this.lang, langs: LANGS }; }
   handleAct(act, el, e) {
@@ -682,6 +743,11 @@ export class GrandStrategyUI {
         const res = loadFromSlot(localStorage, d.slot);
         if (!res.ok) { this.toast(this.reasonText(res.reason, 'Could not load save.'), 'bad'); break; }
         this.closeModal();
+        if (res.state.multiplayer?.enabled) {
+          this.openMPRehost(res.state);
+          this.toast(t('This save belongs to a shared campaign. Host it again to continue with your friends.'), 'info');
+          break;
+        }
         this.startGame({ state: res.state });
         this.toast(t(res.backupKey || res.migratedFrom != null ? 'Save loaded and migrated. A backup of the old save was kept.' : 'Save loaded.'), 'good'); break;
       }
@@ -706,7 +772,9 @@ export class GrandStrategyUI {
         reader.onload = () => {
           const res = importSave(String(reader.result || ''));
           if (!res.ok) { this.toast(this.reasonText(res.reason, 'Import failed.'), 'bad'); return; }
-          this.closeModal(); this.startGame({ state: res.state });
+          this.closeModal();
+          if (res.state.multiplayer?.enabled) { this.openMPRehost(res.state); this.toast(t('This save belongs to a shared campaign. Host it again to continue with your friends.'), 'info'); return; }
+          this.startGame({ state: res.state });
           this.toast(res.backupKey || res.migratedFrom != null ? t('Save imported and migrated. A backup was kept.') : t('Save imported.'), 'good');
         };
         reader.onerror = () => this.toast(t('Could not read the save file.'), 'bad');
@@ -723,8 +791,23 @@ export class GrandStrategyUI {
       case 'notif-filter': this.ui.notifFilter = d.id || 'all'; this.openNotifications(true); break;
       case 'settings-modal': this.openSettings(); break;
       case 'notifications': this.openNotifications(); break;
-      case 'clear-notifications': if (s) { s.notifications.forEach(n => { if (n.countryId === s.playerId || n.countryId === undefined) n.read = true; }); this.openNotifications(true); } break;
-      case 'exit-menu': this.openConfirm(t('Return to the main menu?'), t('The latest autosave remains available in this browser.'), () => { if (this.renderer3d) this.renderer3d.stop(); this.game = null; location.href = 'game.html'; }); break;
+      case 'clear-notifications': if (s) { const myId = this.game?.playerId ?? s.playerId; s.notifications.forEach(n => { if (n.countryId === myId || n.countryId === undefined) n.read = true; }); this.openNotifications(true); } break;
+      case 'exit-menu': {
+        const mpNow = this.isMP();
+        const title = mpNow ? t('Leave shared campaign?') : t('Return to the main menu?');
+        const text = mpNow ? t("Your realm stays in the host's copy. You can rejoin the same room with your name while the campaign is running.") : t('The latest autosave remains available in this browser.');
+        this.openConfirm(title, text, () => { if (mpNow) this.leaveMP({ toMenu: true, silent: true }); else { if (this.renderer3d) this.renderer3d.stop(); this.game = null; location.href = 'game.html'; } });
+        break;
+      }
+      case 'mp-open': this.openMP(); break;
+      case 'mp-create': this.createMPHost(); break;
+      case 'mp-join': this.joinMPRoom(); break;
+      case 'mp-rehost-start': this.rehostMP(); break;
+      case 'mp-start': this.startMPCampaign(); break;
+      case 'mp-claim': if (this.mp?.session && d.id) this.mp.session.claimSeat(d.id); break;
+      case 'mp-leave': this.confirmLeaveMP(); break;
+      case 'mp-copy-room': { const room = this.mp?.session?.room || this.mp?.room || ''; try { navigator.clipboard?.writeText?.(room); } catch { /* clipboard unavailable */ } this.toast(`${t('Room code')}: ${room}`, 'info'); break; }
+      case 'mp-menu': this.leaveMP({ toMenu: true }); break;
       case 'toggle-3d': this.setViewPreset(this.ui.mode3d ? '2d' : '3d'); break;
       case 'view-2d': this.setViewPreset('2d'); break;
       case 'view-3d': this.setViewPreset('3d'); break;
@@ -818,7 +901,7 @@ export class GrandStrategyUI {
       case 'create-frontline': {
         const targetCountry = this.$('gsFrontTarget')?.value; const stance = this.$('gsFrontStance')?.value || 'defend';
         if (!targetCountry || !s) break;
-        let ids = this.ui.selArmy ? [this.ui.selArmy] : s.armies.filter(a => a.country === s.playerId && !a.battleId).map(a => a.id);
+        let ids = this.ui.selArmy ? [this.ui.selArmy] : s.armies.filter(a => a.country === (this.game.playerId || s.playerId) && !a.battleId).map(a => a.id);
         if (!ids.length) { this.toast(t('You need at least one army.'), 'bad'); break; }
         this.issueCmd({ type: 'createFrontline', targetCountry, armyIds: ids, stance });
         break;
@@ -885,10 +968,11 @@ export class GrandStrategyUI {
       case 'event-choice': {
         const id = Number(d.id); const choiceIndex = Number(d.choice || 0);
         if (!this.game) break;
-        const res = this.game.dispatchCommand(this.game.playerId, { type: 'resolveEvent', eventId: id, choiceIndex });
-        if (!res.ok) { this.toast(t(res.reason || 'That action is not possible.'), 'bad'); break; }
+        const wasPaused = this.eventPaused;
+        const res = this.issueCmd({ type: 'resolveEvent', eventId: id, choiceIndex });
+        if (!res || !res.ok) break;
         this.closeModal();
-        if (!this.eventPaused) this.game.dispatchCommand(this.game.playerId, { type: 'resume' });
+        if (!this.isMPClient() && !wasPaused) this.issueCmd({ type: 'resume' });
         this.eventPaused = false;
         this.renderAll(true);
         break;
@@ -898,6 +982,7 @@ export class GrandStrategyUI {
   }
   onChange(e) {
     const el = e.target; if (!el || !el.dataset) return;
+    if (el.id === 'mpRealm' && this.mp) { this.mp.hostCountry = el.value; return; }
     const kind = el.dataset.gsChange;
     if (kind === 'setting') {
       const key = el.dataset.key; const div = Number(el.dataset.div || 1);
@@ -927,6 +1012,8 @@ export class GrandStrategyUI {
   }
   onInput(e) {
     const el = e.target; if (!el) return;
+    if (el.id === 'mpName' && this.mp) { this.mp.name = el.value; return; }
+    if (el.id === 'mpRoom' && this.mp) { this.mp.room = el.value; return; }
     if (el.dataset?.gsChange === 'setting') {
       const key = el.dataset.key; const div = Number(el.dataset.div || 1);
       this.settings[key] = el.type === 'checkbox' ? el.checked : Number(el.value) / div; this.saveSettings(); this.applySettings();
@@ -938,13 +1025,24 @@ export class GrandStrategyUI {
     else if (el.id === 'gsHelpSearch') { this.ui.helpQuery = el.value; this.openHelp(el.value, true); }
   }
   openModal(html, kind) {
+    const m = this.$('gsModal'); if (!m) return;
+    const bg = modalBackground(document);
+    if (this.modalOpen) teardownDialog(m, { background: bg });
     this.ui.modal = kind; this.modalOpen = true;
-    const m = this.$('gsModal'); m.innerHTML = html; m.classList.remove('hidden');
+    m.innerHTML = html; m.classList.remove('hidden');
     if (kind !== 'event') this.$('gsContent')?.scrollTo?.(0, 0);
+    setupDialog(m, {
+      kind, background: bg,
+      initialFocus: kind === 'event' ? '[data-gs-act="event-choice"]' : (kind === 'confirm' ? '[data-gs-act="confirm-yes"]' : null),
+    });
+    this._modalEl = m;
   }
   closeModal() {
-    const m = this.$('gsModal'); m.classList.add('hidden'); m.innerHTML = '';
-    this.modalOpen = false; this.ui.modal = null; this.pendingConfirm = null;
+    const m = this.$('gsModal'); if (!m) return;
+    if (this.modalOpen) teardownDialog(m, { background: modalBackground(document) });
+    m.classList.add('hidden'); m.innerHTML = '';
+    this.modalOpen = false; this.ui.modal = null; this.pendingConfirm = null; this._modalEl = null;
+    syncHiddenFocus(document.body);
   }
   openConfirm(title, text, fn) {
     this.pendingConfirm = fn;
@@ -976,9 +1074,9 @@ export class GrandStrategyUI {
   }
   openEventModal(entry) {
     this.openModal(renderEventModal(this.ctx(), entry), 'event');
-    if (this.game && !this.game.state.observer) {
+    if (this.game && !this.game.state.observer && !this.isMPClient()) {
       this.eventPaused = this.game.state.paused;
-      if (!this.eventPaused) this.game.dispatchCommand(this.game.playerId, { type: 'pause' });
+      if (!this.eventPaused) this.issueCmd({ type: 'pause' });
     }
   }
   toast(text, kind = 'info') {
@@ -989,12 +1087,288 @@ export class GrandStrategyUI {
     while (box.children.length > 5) box.firstChild.remove();
   }
 
+  // ================================================================ shared campaigns (3.0.0)
+  isMP() { return !!(this.mp && this.mp.session); }
+  isMPHost() { return this.isMP() && this.mp.session.role === 'host'; }
+  isMPClient() { return this.isMP() && this.mp.session.role === 'client'; }
+  mpDefaults() {
+    let name = '';
+    try { name = localStorage.getItem('gs_mp_name') || ''; } catch { name = ''; }
+    if (!name) name = t(GS_COUNTRIES.find(c => c.id === this.ui.startCountry)?.name || 'Host');
+    return { name: name.slice(0, 24), room: randomRoomCode() };
+  }
+  saveMPName(name) { try { localStorage.setItem('gs_mp_name', String(name || '').slice(0, 24)); } catch { /* storage */ } }
+  openMP() {
+    if (this.isMP()) { this.openModal(renderMPModal(this.mp, this.ui), 'mp'); return; }
+    const d = this.mpDefaults();
+    this.mp = {
+      phase: 'entry', role: 'host', session: null, net: null,
+      name: d.name, room: d.room, hostCountry: this.ui.startCountry || 'iberia',
+      config: { scenarioId: this.ui.startScenario, seed: this.ui.startSeed, difficulty: this.ui.startDifficulty, worldDetail: this.ui.startWorldDetail },
+      error: null, endReason: null,
+    };
+    this.openModal(renderMPModal(this.mp, this.ui), 'mp');
+  }
+  readMPInputs() {
+    if (!this.mp) return;
+    const nameEl = this.$('mpName'); const roomEl = this.$('mpRoom'); const realmEl = this.$('mpRealm');
+    if (nameEl) this.mp.name = nameEl.value;
+    if (roomEl) this.mp.room = roomEl.value;
+    if (realmEl) this.mp.hostCountry = realmEl.value;
+    this.mp.name = String(this.mp.name || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24) || 'Player';
+    this.mp.room = normalizeRoomCode(this.mp.room || '');
+    this.mp.error = this.mp.room.length >= 2 ? null : 'Invalid room code.';
+    if (!this.mp.hostCountry) this.mp.hostCountry = this.ui.startCountry || 'iberia';
+  }
+  makeMPSession(role, net, opts = {}) {
+    return new GSMultiplayerSession({
+      role, net, name: opts.name, room: opts.room, hostCountry: opts.hostCountry,
+      config: opts.config || {}, savedState: opts.savedState || null, connect: false, storage: localStorage,
+      callbacks: {
+        onGame: (game, info) => this.onMPGame(game, info),
+        onUpdate: (kind) => this.onMPUpdate(kind),
+        onCommandApplied: (cmd, result, seq, mine) => this.onMPCommandApplied(cmd, result, seq, mine),
+        onCommandRejected: (seq, reason) => this.toast(this.reasonText(reason, 'That action is not possible.'), 'bad'),
+        onDays: () => { this.liveDirty = true; },
+        onStateReplaced: (st, reason) => this.onMPStateReplaced(st, reason),
+        onEnded: (reason) => this.onMPEnded(reason),
+        onError: (code) => this.onMPError(code),
+      },
+    });
+  }
+  createMPHost() {
+    if (!this.mp) return;
+    this.readMPInputs();
+    if (this.mp.error) { this.openModal(renderMPModal(this.mp, this.ui), 'mp'); return; }
+    this.saveMPName(this.mp.name);
+    const config = { ...this.mp.config };
+    const net = new GSNet({ id: makePeerId(), name: this.mp.name, url: this.mp.url || null });
+    this.mp = { ...this.mp, phase: 'connecting', role: 'host', net, session: null, config, error: null };
+    const session = this.makeMPSession('host', net, { name: this.mp.name, room: this.mp.room, hostCountry: this.mp.hostCountry, config });
+    this.mp.session = session;
+    this.openModal(renderMPModal(this.mp, this.ui), 'mp');
+    if (session.connect() !== true) this.onMPError('The shared campaign connection failed.');
+  }
+  joinMPRoom() {
+    if (!this.mp) return;
+    this.readMPInputs();
+    if (this.mp.error) { this.openModal(renderMPModal(this.mp, this.ui), 'mp'); return; }
+    this.saveMPName(this.mp.name);
+    const net = new GSNet({ id: makePeerId(), name: this.mp.name, url: this.mp.url || null });
+    this.mp = { ...this.mp, phase: 'connecting', role: 'client', net, session: null, error: null, config: null };
+    const session = this.makeMPSession('client', net, { name: this.mp.name, room: this.mp.room });
+    this.mp.session = session;
+    this.openModal(renderMPModal(this.mp, this.ui), 'mp');
+    if (session.connect() !== true) this.onMPError('The shared campaign connection failed.');
+  }
+  openMPRehost(state) {
+    if (!state?.multiplayer?.enabled) return;
+    const seats = state.multiplayer.seats || {};
+    const d = this.mpDefaults();
+    const hostC = state.multiplayer.hostCountry || state.playerId;
+    const name = seats[hostC]?.name || d.name;
+    this.mp = {
+      phase: 'rehost', role: 'host', session: null, net: null,
+      name: String(name).slice(0, 24), room: d.room, hostCountry: hostC,
+      savedState: state, config: { scenarioId: state.scenarioId, seed: state.seed }, error: null, endReason: null, saved: true,
+    };
+    this.openModal(renderMPModal(this.mp, this.ui), 'mp');
+  }
+  rehostMP() {
+    if (!this.mp?.savedState) return;
+    this.readMPInputs();
+    if (this.mp.error) { this.openModal(renderMPModal(this.mp, this.ui), 'mp'); return; }
+    this.saveMPName(this.mp.name);
+    const net = new GSNet({ id: makePeerId(), name: this.mp.name, url: this.mp.url || null });
+    this.mp = { ...this.mp, phase: 'connecting', net, session: null, error: null };
+    const session = this.makeMPSession('host', net, { name: this.mp.name, room: this.mp.room, hostCountry: this.mp.hostCountry, config: this.mp.config, savedState: this.mp.savedState });
+    this.mp.session = session;
+    this.openModal(renderMPModal(this.mp, this.ui), 'mp');
+    if (session.connect() !== true) this.onMPError('The shared campaign connection failed.');
+  }
+  startMPCampaign() {
+    const mp = this.mp;
+    if (!mp || !mp.session || mp.session.role !== 'host') return;
+    if (!mp.session.net?.connected) { this.toast(t('Connecting…'), 'warn'); return; }
+    let game;
+    if (mp.savedState) {
+      game = new GrandStrategyGame({ state: deserializeState(serializeState(mp.savedState)), trustedState: true, storage: localStorage, autoSave: false });
+    } else {
+      const cfg = mp.config || {};
+      const diff = GS_AI_DIFFICULTY_IDS.includes(cfg.difficulty) ? cfg.difficulty : 'standard';
+      game = new GrandStrategyGame({ scenarioId: cfg.scenarioId, seed: Number(cfg.seed) || 1066, playerId: mp.hostCountry, observer: false, difficulty: diff, worldDetail: cfg.worldDetail || 'expanded', storage: localStorage, autoSave: false });
+    }
+    const res = mp.session.hostStart(game);
+    if (!res.ok) { this.toast(this.reasonText(res.reason, 'The host could not start this campaign.'), 'bad'); return; }
+    mp.phase = 'in_game'; mp.error = null;
+    this._mpStartedView = false;
+    this.closeModal();
+    this.activateMPGame(game, { reason: 'start' });
+    this.toast(t('Shared campaign started.'), 'good');
+  }
+  leaveMP(opts = {}) {
+    const mp = this.mp;
+    this.mp = null; this._mpStartedView = false;
+    if (mp?.session) { try { mp.session.leave(); } catch { /* closing */ } }
+    const net = mp?.net;
+    if (net) setTimeout(() => { try { net.destroy(); } catch { /* closed */ } }, 120);
+    this.$('gsMpBar')?.classList.add('hidden'); this._lastMpBarHtml = '';
+    if (this.modalOpen && (this.ui.modal === 'mp' || this.ui.modal === 'confirm')) this.closeModal();
+    if (opts.toMenu) {
+      if (this.renderer3d) { try { this.renderer3d.stop(); } catch { /* ignore */ } }
+      this.game = null; location.href = 'game.html'; return;
+    }
+    this.game = null;
+    this.teardownRenderer();
+    this.renderStart();
+  }
+  confirmLeaveMP() {
+    const mp = this.mp; if (!mp) return;
+    if (mp.phase === 'in_game' || (mp.session?.started && !mp.session.ended)) {
+      this.openConfirm(t('Leave shared campaign?'), t("Your realm stays in the host's copy. You can rejoin the same room with your name while the campaign is running."), () => this.leaveMP());
+    } else this.leaveMP();
+  }
+  onMPUpdate(kind) {
+    const mp = this.mp; if (!mp) return;
+    if (kind === 'lobby') {
+      if (['entry', 'connecting', 'rehost', 'lobby'].includes(mp.phase)) mp.phase = 'lobby';
+      mp.error = null;
+      if (this.ui.modal === 'mp' && !mp.session?.started) this.openModal(renderMPModal(this.mp, this.ui), 'mp');
+    } else if (kind === 'joining') {
+      if (mp.phase !== 'lobby') mp.phase = 'connecting';
+    } else if (kind === 'starting') {
+      if (mp.phase !== 'in_game') mp.phase = 'starting';
+    } else if (kind === 'synced') {
+      if (mp.phase !== 'in_game') { mp.phase = 'in_game'; if (this.ui.modal === 'mp') this.closeModal(); }
+      this.syncMPBar();
+    } else if (kind === 'reconnecting') {
+      this.toast(t('Connection lost. Reconnecting…'), 'warn'); this.syncMPBar();
+    } else if (kind === 'rejoined') {
+      this.toast(t('Reconnected to the host.'), 'good');
+    } else if (kind === 'day' || kind === 'command') {
+      this.liveDirty = true; this.syncMPBar();
+    } else if (kind === 'ended') {
+      this.syncMPBar();
+    }
+  }
+  onMPError(code) {
+    const mp = this.mp; if (!mp) return;
+    const key = mpErrorKey(code);
+    if (mp.phase === 'connecting' || mp.phase === 'starting') {
+      const session = mp.session;
+      mp.session = null; mp.net = null;
+      mp.phase = mp.savedState ? 'rehost' : 'entry'; mp.error = key;
+      if (session) { try { session.dispose(); } catch { /* ignore */ } }
+      if (this.ui.modal === 'mp') this.openModal(renderMPModal(this.mp, this.ui), 'mp');
+      else this.toast(this.reasonText(key), 'bad');
+      return;
+    }
+    mp.error = key;
+    this.toast(this.reasonText(key), 'bad');
+    if (this.ui.modal === 'mp' && !mp.session?.started) this.openModal(renderMPModal(this.mp, this.ui), 'mp');
+    else this.syncMPBar();
+  }
+  onMPGame(game, info = {}) {
+    const mp = this.mp; if (!mp) return;
+    mp.phase = 'in_game'; mp.error = null;
+    if (this.ui.modal === 'mp') this.closeModal();
+    this.activateMPGame(game, info);
+    if (info.reason === 'resync' && info.resync) this.toast(t('Shared campaign resynchronised from the host.'), 'info');
+  }
+  onMPStateReplaced(state, reason) {
+    if (!this.game) return;
+    const old = this.game.state;
+    for (const k of ['showBorders', 'showLabels', 'colorblind', 'camera', 'mapMode', 'historyYear']) if (old.settings?.[k] !== undefined) state.settings[k] = old.settings[k];
+    this.game.state = state;
+    this.game.localPlayerId = this.mp?.session?.localSeat || this.game.localPlayerId;
+    this.viewCtx = { game: this.game, state, ui: this.ui, lang: this.lang, langs: LANGS };
+    this.map2d?.setGame(this.game);
+    if (this.renderer3d) { try { this.renderer3d.setGame(this.game); this.renderer3d.refresh?.(); } catch { /* ignore */ } }
+    if (this.ui.screen === 'game') { this.liveDirty = true; this.renderAll(true); this.updateViewUi(true); }
+  }
+  onMPCommandApplied(cmd, result, seq, mine) {
+    this.liveDirty = true;
+    if (mine && cmd) {
+      const timeCmd = cmd.type === 'setSpeed' || cmd.type === 'togglePause' || cmd.type === 'pause' || cmd.type === 'resume';
+      if (!timeCmd) this.commandToast(cmd, result || { ok: true });
+    }
+    if (this.ui.screen === 'game' && !this.modalOpen) this.renderAll(true);
+    this.syncMPBar();
+  }
+  onMPEnded(reason) {
+    const mp = this.mp; if (!mp) return;
+    mp.phase = 'ended'; mp.endReason = reason || '';
+    this.liveDirty = true;
+    this.openModal(renderMPModal(this.mp, this.ui), 'mp');
+    this.toast(this.reasonText(reason || 'Shared campaign ended.', 'Shared campaign ended.'), 'warn');
+    this.syncMPBar();
+  }
+  activateMPGame(game, info = {}) {
+    const keep = this._mpStartedView && this.game && this.ui.screen === 'game' && info.reason !== 'start'
+      ? { panel: this.ui.panel, selProvince: this.ui.selProvince, selArmy: this.ui.selArmy, mapMode: this.ui.mapMode, camera: this.game.state?.settings?.camera || null }
+      : null;
+    this.teardownRenderer();
+    this.game = game;
+    const s = game.state;
+    this.ui.startDifficulty = GS_AI_DIFFICULTY_IDS.includes(s.settings.difficulty) ? s.settings.difficulty : (this.ui.startDifficulty || 'standard');
+    s.settings.showBorders = this.settings.showBorders !== false;
+    s.settings.showLabels = this.settings.showLabels !== false;
+    s.settings.colorblind = !!this.settings.colorblind;
+    if (keep?.camera) s.settings.camera = keep.camera;
+    this.ui.mapMode = GS_MAP_MODES.some(m => m.id === s.settings.mapMode) ? s.settings.mapMode : 'political';
+    if (this.$('gsMapMode')) this.$('gsMapMode').value = this.ui.mapMode;
+    const mySeat = game.playerId || s.playerId;
+    if (keep) {
+      this.ui.panel = (PANELS.some(p => p.id === keep.panel) || keep.panel === 'province') ? keep.panel : 'overview';
+      this.ui.selProvince = s.provinces[keep.selProvince] ? keep.selProvince : null;
+      this.ui.selArmy = keep.selArmy;
+      this.ui.viewCountry = mySeat || null;
+    } else {
+      this.ui.panel = 'overview'; this.ui.viewCountry = mySeat || null;
+      this.ui.selProvince = null; this.ui.selArmy = null;
+      this.ui.histFilter = ''; this.ui.histType = 'all'; this.ui.histCountry = 'all';
+    }
+    this.ui.eventPaused = false; this.eventPaused = false;
+    this.ui.screen = 'game';
+    this.$('gsStart')?.classList.add('hidden');
+    this.$('gsGame')?.classList.remove('hidden');
+    this.viewCtx = { game: this.game, state: s, ui: this.ui, lang: this.lang, langs: LANGS };
+    this.map2d.setGame(this.game);
+    this.map2d.setMode(this.ui.mapMode);
+    this.map2d.setToggles(this.settings.showBorders !== false, this.settings.showLabels !== false);
+    this.map2d.setSelection(this.ui.selProvince, this.ui.viewCountry);
+    this.populateSearchList();
+    this.applySettings();
+    this._lastSigCheck = 0; this.liveDirty = true;
+    this.renderAll(true);
+    const cam = keep?.camera || s.settings.camera || this.settings.camera || null;
+    const initialMode = keep ? 'keep' : (cam ? 'saved' : (this.ui.startIn3D ? '3d' : '2d'));
+    this.ui.startIn3D = false;
+    this.enableUnifiedMap(initialMode, cam);
+    this.updateViewUi(true);
+    this._mpStartedView = true;
+    this.syncMPBar();
+  }
+  syncMPBar() {
+    const bar = this.$('gsMpBar'); if (!bar) return;
+    const html = renderMPBar(this.mp, this.game);
+    if (!html) { bar.classList.add('hidden'); bar.innerHTML = ''; this._lastMpBarHtml = ''; return; }
+    if (html !== this._lastMpBarHtml) { bar.innerHTML = html; this._lastMpBarHtml = html; }
+    bar.classList.remove('hidden');
+  }
+
   // ================================================================ live loop
   frame(now) {
     try {
     const dt = Math.min(120, now - this.lastFrame); this.lastFrame = now;
     if (this.game && this.ui.screen === 'game') {
-      const days = this.game.advanceRealTime(dt);
+      const s = this.game.state;
+      let days = 0;
+      if (!this.isMP()) days = this.game.advanceRealTime(dt);
+      else if (this.isMPHost() && this.mp.phase === 'in_game' && !this.mp.session.ended) {
+        days = this.game.advanceRealTime(dt);
+        if (days > 0) this.mp.session.afterHostAdvance(days);
+      }
       if (days > 0) this.liveDirty = true;
       if (!this.isUnifiedActive()) {
         try { this.map2d.render(now); } catch (err) { console.error('map2d', err); }
@@ -1007,15 +1381,22 @@ export class GrandStrategyUI {
       if (this.liveDirty && now - this.lastPanelUpdate > 1100 && !this.sidebarHover && !this.modalOpen) {
         const ae = document.activeElement; const tag = ae?.tagName;
         if (!(ae && this.$('gsContent')?.contains(ae) && (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA'))) {
+          const keepId = ae && this.$('gsContent')?.contains(ae) ? ae.id : '';
           this.lastPanelUpdate = now;
           this.renderContent();
+          if (keepId) this.$(keepId)?.focus?.();
         }
       }
+      if (this.isMP() && now - this._lastMpBar > 650) { this._lastMpBar = now; this.syncMPBar(); }
       // Player events pause the simulation until a choice is made.
-      if (!this.modalOpen && !this.game.state.observer && this.game.playerId && now - this.lastEventCheck > 300) {
+      if (!this.modalOpen && !s.observer && this.game.playerId && now - this.lastEventCheck > 300) {
         this.lastEventCheck = now;
-        const entry = this.game.state.events.queue.find(e => e.countryId === this.game.playerId);
+        const entry = s.events.queue.find(e => e.countryId === this.game.playerId);
         if (entry) this.openEventModal(entry);
+        else if (this.isMPHost() && this.mp.phase === 'in_game' && !s.paused && s.events.queue.some(e => isHumanSeat(s, e.countryId))) {
+          // Pause for a guest's pending event so every seat can decide without losing days.
+          this.issueCmd({ type: 'pause' });
+        }
       }
     }
 

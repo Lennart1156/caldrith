@@ -873,7 +873,7 @@ section('Save, load, shared state and 3D modules');
   s.settings.historyYear = 1066; s.settings.mapMode = 'terrain';
   const saveRes = saveToSlot(storage, 1, s);
   check('save slot writes a preview with schema and metadata', saveRes.ok && saveRes.meta.schema === GS_SCHEMA && saveRes.meta.gameVersion === GS_GAME_VERSION && saveRes.meta.country === 'Iberia' && saveRes.meta.date === formatDate(s.date));
-  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 6 && GS_GAME_VERSION === '2.4.0' && saveRes.meta.worldDetail === 'expanded');
+  check('save metadata stores camera, map mode and version', saveRes.meta.camera && saveRes.meta.camera.yaw === 0.4 && saveRes.meta.mapMode === 'terrain' && GS_SCHEMA === 7 && GS_GAME_VERSION === '3.0.0' && saveRes.meta.worldDetail === 'expanded' && saveRes.meta.multiplayerSeats === 0);
   check('Classic RTS save keys are untouched by GS saves', !storage.getItem('ec_save_0') && Object.keys(Object.fromEntries(storage.m)).every(k => k.startsWith('gs_save_')));
   const listed = listSaves(storage);
   check('save list contains slot 1 and other slots empty', listed.length === 8 && listed.find(x => x.slot === 1)?.empty === false && listed.find(x => x.slot === 2)?.empty === true);
@@ -1223,7 +1223,7 @@ section('1.7.0 deep simulation: projects, region profiles, diplomacy, chains and
 section('1.8.0 living world, crisis, society, espionage and advanced warfare');
 {
   const g = newGame({ seed: 1800 }); const s = g.state; const c = s.countries.iberia;
-  check('current state is schema 6 with inflation, crisis, intel, chronicle and society fields',
+  check('current state is schema 7 with inflation, crisis, intel, chronicle, society and shared-campaign fields',
     s.schema === GS_SCHEMA && s.gameVersion === GS_GAME_VERSION && s.inflation.index === 100 && !!c.crisis && !!c.intel && Array.isArray(c.chronicle) &&
     Object.values(s.provinces).every(p => Array.isArray(p.minorities) && Number.isFinite(p.culturalTension) && Number.isFinite(p.resistance)) &&
     Object.keys(GS_CIVIL_WAR_FACTIONS).length >= 6 && GS_SPY_MISSIONS.length >= 6 && Object.keys(GS_GENERAL_ABILITIES).length >= 4 && Object.keys(GS_CITY_IDENTITIES).length >= 3 && GS_CRISIS_EVENTS.length >= 5);
@@ -1409,7 +1409,7 @@ section('1.9.0 living world, AI intelligence, economy, diplomacy and warfare');
 {
   // --- state, demography and migration
   const g = newGame({ seed: 1900 }); const s = g.state; const c = s.countries.iberia;
-  check('1.9.0 state keeps schema 6 and the current version with living-world, credit and AI fields',
+  check('1.9.0 state migrates to the current schema and version with living-world, credit and AI fields',
     s.schema === GS_SCHEMA && s.gameVersion === GS_GAME_VERSION && !!c.creditRating && Array.isArray(c.bonds) && !!c.reconstruction && !!c.warToll &&
     Object.values(s.countries).every(co => Array.isArray(co.ai.decisions) && Array.isArray(co.ai.threats)) &&
     Object.values(s.provinces).every(p => Number.isFinite(p.independence) && Number.isFinite(p.entrenchment) && Number.isFinite(p.investment) && Number.isFinite(p.rebuildProgress)) &&

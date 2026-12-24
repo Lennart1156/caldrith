@@ -1,6 +1,6 @@
 # Caldrith — Grand Strategy AI Design
 
-Version 2.4.0 (The Crown & Covenant Update; realm project and realm chain AI added, 2.3.0 AI intentions and social reaction retained) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
+Version 3.0.0 (The Shared Crown Update; AI respects human seats in shared campaigns; 2.4.0 realm project and realm chain AI and 2.3.0 AI intentions retained) · module `src/grandstrategy/ai.js` (with diplomacy and war logic in `diplomacy.js`, `military.js` and `politics.js`)
 
 ## 1. Goals
 
@@ -13,7 +13,7 @@ Version 2.4.0 (The Crown & Covenant Update; realm project and realm chain AI add
 
 ## 2. Control and scheduling
 
-- `aiTickAll(state)` runs inside `advanceDay`. A realm is AI-controlled when `state.observer` is true **or** its id differs from `state.playerId`.
+- `aiTickAll(state)` runs inside `advanceDay`. A realm is AI-controlled when `state.observer` is true **or** it is not a human seat. In single-player that is `state.playerId`; in a shared campaign (3.0.0) every seat in `state.multiplayer.seats` is human and AI skips all of them via `isHumanSeat` / `humanSeatIds`.
 - Each AI realm has a deterministic stagger `hashStr(c.id, 3) % interval` derived from `GS_AI_DIFFICULTIES[state.settings.difficulty]` (Easy 18, Standard 12, Hard 9, Expert 7 days); it thinks on days where `(dayCount + stagger) % interval === 0`. This spreads monthly spikes across the calendar. Human-controlled realms are unaffected by the difficulty setting.
 - Towards the end of `aiThink`, `aiExplain(state, c)` stores `c.ai.lastPlan` with difficulty, goals, budget, threat entry, current construction, research, focus and day, so decisions can be inspected in the Intelligence panel and in tests.
 - `aiThink(state, c)` runs in this order:
@@ -118,7 +118,7 @@ The eight starting realms cover expansionist, balanced, naval (two realms), defe
 
 - All AI choices use deterministic state RNG/hashes and daily timestamps; there is no `Math.random` in AI code. Running the same seed and commands replays the same decisions.
 - AI actions pass through the same helper validators as player commands (recruitment costs, building rules, law/decision requirements, army pathfinding, doctrine costs/cooldown, treaty evaluation). If an action is invalid, it fails without corrupting state.
-- AI never runs for the human player's realm (`state.playerId`), except when `observer` is true (then every realm is AI).
+- AI never runs for a human seat (single-player `state.playerId`; shared campaigns: all `state.multiplayer.seats`), except when `observer` is true (then every realm is AI).
 - AI does not receive hidden resources. It reads the same state fields a player can inspect; values such as foreign army strength and war score come from the shared state, and the AI does not use future RNG outcomes or precomputed player orders.
 
 ## 10. Tests and observed behaviour
@@ -191,6 +191,8 @@ Version 2.3.0 adds no AI bonuses. It makes the existing AI more readable and mor
 - **Tests and limits.** `gstest.mjs` section 15 tests intentions across prepared states, social weakness effects and decision logging, plus the 360-day cooldown and goal-ordering rule. Limits: social reaction changes priorities and budgets, not new construction types; intentions are a classification of existing behaviour, not a separate planner; Classic threat response covers land-reachable targets only (a Wonder or relic across water is not detected yet); `simtest.mjs` Test 17 checks it in 7 headless checks (no timer no threat; Wonder with timer 60, i.e. 120 s left, detected and army closes >100 px in 20 s; an AI already attacking switches to the Wonder; Relic lead with timer 60, i.e. 90 s left, detected and army attack-moves to the relic), but browser rendering was not viewed.
 
 ## 2.4.0 — realm projects, realm chains and temporary modifiers
+
+Version 3.0.0 adds no AI bonuses. It changes only which realms AI controls: in a shared campaign every human seat is skipped, a disconnected guest's seat stays reserved (no AI takeover), and notifications, war goals and victory checks use the human seat list. In single-player the AI behaves exactly as in 2.4.0 (40-day SP vs MP-host comparison and 60-day two-seat skip checks are in the QA report).
 
 Version 2.4.0 adds no AI bonuses either. It gives AI realms their own long-term building project, lets them take part in realm event chains and makes temporary event modifiers count in AI choices:
 

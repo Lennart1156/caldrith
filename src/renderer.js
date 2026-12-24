@@ -25,6 +25,34 @@ function iconImg(name) {
   return im;
 }
 
+// ---------- 3.0.0 battle readability helpers (pure, also covered by tools/battletest.mjs) ----------
+// Health fill colour depends only on the health fraction, so selected, hovered, hit and damaged bars all read the same way.
+export function hpColor(frac) {
+  const f = Math.max(0, Math.min(1, Number(frac) || 0));
+  return f > 0.55 ? '#62c95a' : f > 0.28 ? '#e2a52e' : '#dc4438';
+}
+// World-space health bars stay calm in large battles: only damaged, recently hit, selected or hovered objects show one.
+export function shouldShowWorldHpBar({ hp, maxHp, selected = false, hovered = false, recentlyHit = false, showHp = true }) {
+  if (!(Number(maxHp) > 0)) return false;
+  if (selected || hovered) return true;
+  if (!showHp) return false;
+  return Number(hp) < Number(maxHp) || !!recentlyHit;
+}
+// Selection markers get thinner, dimmer and calmer as the group grows; a single or small group keeps the pulse.
+export function selectionMarkerStyle(count) {
+  const n = Math.max(0, Number(count) || 0);
+  if (n <= 4) return { width: 2.3, alpha: 1, pulse: 1.1, fill: 0.11, barWidth: 28, barHeight: 4.6, targetLines: true };
+  if (n <= 16) return { width: 2.0, alpha: 0.95, pulse: 0.45, fill: 0.08, barWidth: 26, barHeight: 4.2, targetLines: true };
+  return { width: 1.6, alpha: 0.72, pulse: 0, fill: 0.05, barWidth: 24, barHeight: 3.8, targetLines: false };
+}
+export function formationGlyphShape(form) {
+  return ['box', 'line', 'column', 'defensive', 'loose'].includes(form) ? form : 'box';
+}
+export function orderFxAlpha(ageMs, ttlMs = 2600) {
+  const k = Math.max(0, Math.min(1, (Number(ageMs) || 0) / ttlMs));
+  return { k, alpha: Math.max(0, (1 - k) * (1 - k * 0.35)) };
+}
+
 export class Renderer {
   constructor(canvas, minimap) {
     this.canvas = canvas; this.ctx = canvas.getContext('2d');
@@ -32,7 +60,7 @@ export class Renderer {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.cw = 0; this.ch = 0;
     this.g = null; this.seedShade = null; this.mmBase = null; this.mmT = 0;
-    this._anim = new Map();
+    this._anim = new Map(); this._hitMem = new Map(); this._selIds = new Set(); this._currentZoom = 1;
     this.resize();
   }
   resize() {
@@ -42,7 +70,7 @@ export class Renderer {
   }
   setGame(g) {
     this.g = g; this.mmBase = null; this.mmT = 0;
-    this._anim = new Map();
+    this._anim = new Map(); this._hitMem = new Map(); this._selIds = new Set();
     this.terrainCv = null; this.terrainG = null; this.fogCv = null; this._fogPid = null;
     const n = g.w * g.h;
     this.seedShade = new Uint8Array(n);
@@ -127,6 +155,8 @@ export class Renderer {
     const tx0 = Math.max(0, Math.floor(vx0 / TS) - 1), tx1 = Math.min(g.w - 1, Math.ceil(vx1 / TS) + 1);
     const ty0 = Math.max(0, Math.floor(vy0 / TS) - 1), ty1 = Math.min(g.h - 1, Math.ceil(vy1 / TS) + 1);
     const time = performance.now() / 1000;
+    this._currentZoom = z;
+    this._selIds = new Set((app.sel && app.sel.units) || []);
     // unit animation state for this frame (movement speed, attack pulse, rolled wheels), driven by real frame time
     const rdt = Math.min(0.1, Math.max(0.001, +dt || 0.016));
     this._updateAnim(g, time, rdt);
@@ -205,28 +235,10 @@ export class Renderer {
     // fog of war
     if (g.fogEnabled && g.fog[app.pid]) this._fog(app);
 
-    // selection markers & health bars in world space
-    if (app.sel) {
-      const t = time;
-      for (const id of app.sel.units) {
-        const u = g.byId.get(id); if (!u || u.dead) continue;
-        const col = g.players[u.owner].color.light;
-        const r = Math.max(13, u.radius + 7) + Math.sin(t * 5 + id) * 1.1;
-        ctx.fillStyle = 'rgba(255,244,200,0.10)';
-        ctx.beginPath(); ctx.ellipse(u.x, u.y + u.radius * 0.7, r, r * 0.55, 0, 0, 6.283); ctx.fill();
-        ctx.strokeStyle = 'rgba(10,16,24,0.55)'; ctx.lineWidth = 4.2 / z;
-        ctx.beginPath(); ctx.ellipse(u.x, u.y + u.radius * 0.7, r, r * 0.55, 0, 0, 6.283); ctx.stroke();
-        ctx.strokeStyle = col; ctx.lineWidth = 2.2 / z;
-        ctx.beginPath(); ctx.ellipse(u.x, u.y + u.radius * 0.7, r, r * 0.55, 0, 0, 6.283); ctx.stroke();
-        this._hpBar(ctx, u.x, u.y - u.radius - 13, 26, u.hp / u.maxHp, g.players[u.owner].color.main);
-      }
-      const b = g.byId.get(app.sel.bId);
-      if (b && !b.dead) {
-        const half = b.size * TS / 2 + 4;
-        ctx.strokeStyle = g.players[b.owner].color.light; ctx.lineWidth = 2.2 / z;
-        ctx.setLineDash([8, 5]); ctx.strokeRect(b.x - half, b.y - half, half * 2, half * 2); ctx.setLineDash([]);
-      }
-    }
+    // selection markers, target lines, order feedback and health bars in world space
+    this._selection(ctx, app, time);
+    this._targets(ctx, app, time);
+    this._orderFx(ctx, app, time);
     // rally point markers (all own production buildings get a small pennant; the selected one gets a dashed line and a ring)
     {
       const selB = app.sel && app.sel.bId ? g.byId.get(app.sel.bId) : null;
@@ -248,12 +260,19 @@ export class Renderer {
         ctx.globalAlpha = 1;
       }
     }
-    // hover highlight
+    // hover highlight: a soft, consistent halo; the hover card in the HUD shows the full status
     if (app.hover && app.hover.id) {
-      const h = app.hover;
-      ctx.strokeStyle = 'rgba(255,235,180,0.55)'; ctx.lineWidth = 1.5 / z;
-      if (h.kind === 'building') { const half = h.size * TS / 2 + 2; ctx.strokeRect(h.x - half, h.y - half, half * 2, half * 2); }
-      else if (h.kind === 'unit') { ctx.beginPath(); ctx.ellipse(h.x, h.y + 6, h.radius + 6, (h.radius + 6) * 0.55, 0, 0, 6.283); ctx.stroke(); }
+      const h = app.hover, sel = app.sel && (app.sel.bId === h.id || (app.sel.units && app.sel.units.includes(h.id)));
+      ctx.save();
+      ctx.strokeStyle = sel ? 'rgba(255,235,180,0.8)' : 'rgba(255,244,214,0.66)'; ctx.lineWidth = (sel ? 2.2 : 1.7) / z;
+      if (h.kind === 'building') {
+        const half = h.size * TS / 2 + 2;
+        ctx.setLineDash(sel ? [] : [6 / z, 4 / z]);
+        ctx.strokeRect(h.x - half, h.y - half, half * 2, half * 2);
+      } else if (h.kind === 'unit') {
+        ctx.beginPath(); ctx.ellipse(h.x, h.y + h.radius * 0.65, h.radius + 7, (h.radius + 7) * 0.55, 0, 0, 6.283); ctx.stroke();
+      }
+      ctx.restore();
     }
     // placement ghost
     if (app.place && app.hoverWorld) this._ghost(ctx, app, time);
@@ -757,6 +776,10 @@ export class Renderer {
     if (!b.done) ctx.globalAlpha = 0.8;
     drawBuildingArt(ctx, b, def, p, time);
     ctx.globalAlpha = 1;
+    const sel = !!(app.sel && app.sel.bId === b.id);
+    const hov = !!(app.hover && app.hover.id === b.id && app.hover.kind === 'building');
+    const hitAt = this._hitAt(b, time);
+    const recentlyHit = time - hitAt < 2.4;
     // construction state
     if (!b.done) {
       ctx.globalAlpha = 0.9;
@@ -765,10 +788,10 @@ export class Renderer {
       // scaffold poles
       ctx.strokeStyle = 'rgba(190,150,90,0.85)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(-half + 5, half - 4); ctx.lineTo(-half + 5, -half + 6); ctx.moveTo(half - 5, half - 4); ctx.lineTo(half - 5, -half + 6); ctx.stroke();
-      this._hpBar(ctx, 0, half + 8, S - 10, b.progress, '#f0c05a');
+      this._hpBar(ctx, 0, half + 8, S - 10, b.progress, '#f0c05a', { mono: true });
       ctx.globalAlpha = 1;
-    } else if (b.hp < b.maxHp) {
-      this._hpBar(ctx, 0, -half - 22, S - 8, b.hp / b.maxHp, (p && p.color.main) || '#5fc45a');
+    } else if (shouldShowWorldHpBar({ hp: b.hp, maxHp: b.maxHp, selected: sel, hovered: hov, recentlyHit, showHp: !(app.settings && app.settings.showHp === false) })) {
+      this._hpBar(ctx, 0, -half - 22, S - 8, b.hp / b.maxHp, (p && p.color.main) || '#62c95a', { ownerColor: p && p.color.main, selected: sel });
     }
     if (b.done) this._smoke(ctx, b, time);
     if (b.research) { this._ring(ctx, 0, -half - 18, b.research.progress, '#f0c05a'); const im = iconImg('research'); if (im.complete && im.naturalWidth) { ctx.globalAlpha = 0.95; ctx.drawImage(im, -8, -half - 35, 16, 16); ctx.globalAlpha = 1; } }
@@ -779,12 +802,169 @@ export class Renderer {
     ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, 8, 0, 6.283); ctx.stroke();
     ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 8, -Math.PI / 2, -Math.PI / 2 + 6.283 * Math.max(0, Math.min(1, p))); ctx.stroke();
   }
-  _hpBar(ctx, x, y, w, frac, color) {
+  _hpBar(ctx, x, y, w, frac, color, opts = {}) {
     frac = Math.max(0, Math.min(1, frac));
-    ctx.fillStyle = 'rgba(6,10,16,0.7)'; rrect(ctx, x - w / 2 - 1, y - 1, w + 2, 5.6, 2.6); ctx.fill();
-    if (frac <= 0) return;
-    ctx.fillStyle = frac > 0.55 ? (color || '#5fc45a') : frac > 0.28 ? '#e0a72e' : '#d8403a';
-    rrect(ctx, x - w / 2, y, Math.max(2, w * frac), 3.6, 1.8); ctx.fill();
+    const h = opts.height || 3.6;
+    ctx.save();
+    ctx.fillStyle = 'rgba(6,10,16,0.74)';
+    rrect(ctx, x - w / 2 - 1, y - 1, w + 2, h + 1.8, 2.6); ctx.fill();
+    if (opts.ownerColor) { ctx.fillStyle = opts.ownerColor; rrect(ctx, x - w / 2 - 1, y - 1, Math.max(2.6, w * 0.07), h + 1.8, 2); ctx.fill(); }
+    if (frac > 0) {
+      const fill = opts.mono ? (color || '#62c95a') : hpColor(frac);
+      const bx = x - w / 2 + (opts.ownerColor ? 2 : 0), bw = Math.max(2, w - (opts.ownerColor ? 2 : 0));
+      ctx.fillStyle = fill;
+      rrect(ctx, bx, y, Math.max(2, bw * frac), h, h / 2); ctx.fill();
+    }
+    if (opts.selected) {
+      ctx.strokeStyle = 'rgba(255,232,170,0.92)'; ctx.lineWidth = Math.max(0.7, 1 / (this._currentZoom || 1));
+      rrect(ctx, x - w / 2 - 1.5, y - 1.5, w + 3, h + 2.8, 3); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // Track the last health value to mark freshly hit units and buildings (renderer-only, never saved).
+  _hitAt(ent, time) {
+    const m = this._hitMem || (this._hitMem = new Map());
+    const prev = m.get(ent.id);
+    let at = prev ? prev.at : -999;
+    if (prev && ent.hp < prev.hp - 0.01) at = time;
+    if (!prev || prev.hp !== ent.hp) m.set(ent.id, { hp: ent.hp, at });
+    if (m.size > 700) for (const [id, v] of m) { if (m.size > 420 && time - v.at > 20) m.delete(id); }
+    return at;
+  }
+  _unitBarTop(u) {
+    const cls = UNITS[u.type] ? UNITS[u.type].cls : '';
+    return cls === 'naval' ? -35 : cls === 'cavalry' ? -33 : cls === 'siege' ? -28 : -27;
+  }
+  // World-space selection markers: rings, corner brackets and full health bars for every selected unit.
+  _selection(ctx, app, time) {
+    const g = app.g, sel = app.sel; if (!g || !sel) return;
+    const z = app.cam.zoom || 1, ids = sel.units || [];
+    this._currentZoom = z; this._selIds = new Set(ids);
+    const style = selectionMarkerStyle(ids.length);
+    for (const id of ids) {
+      const u = g.byId.get(id); if (!u || u.dead) continue;
+      const pl = g.players[u.owner]; if (!pl) continue;
+      const col = u.owner === app.pid ? '#ffe6a3' : pl.color.light;
+      const pulse = style.pulse ? Math.sin(time * 5 + id) * style.pulse : 0;
+      const r = Math.max(13, u.radius + 7) + pulse;
+      ctx.save();
+      ctx.globalAlpha = style.alpha;
+      ctx.fillStyle = `rgba(255,244,200,${style.fill})`;
+      ctx.beginPath(); ctx.ellipse(u.x, u.y + u.radius * 0.7, r, r * 0.55, 0, 0, 6.283); ctx.fill();
+      ctx.strokeStyle = 'rgba(10,16,24,0.6)'; ctx.lineWidth = (style.width + 1.8) / z;
+      ctx.beginPath(); ctx.ellipse(u.x, u.y + u.radius * 0.7, r, r * 0.55, 0, 0, 6.283); ctx.stroke();
+      ctx.strokeStyle = col; ctx.lineWidth = style.width / z;
+      ctx.beginPath(); ctx.ellipse(u.x, u.y + u.radius * 0.7, r, r * 0.55, 0, 0, 6.283); ctx.stroke();
+      ctx.restore();
+      const frac = u.maxHp > 0 ? u.hp / u.maxHp : 0;
+      this._hpBar(ctx, u.x, u.y + this._unitBarTop(u), style.barWidth, frac, '#62c95a', { ownerColor: pl.color.main, selected: true, height: style.barHeight });
+    }
+    const b = sel.bId ? g.byId.get(sel.bId) : null;
+    if (b && !b.dead) {
+      const half = b.size * TS / 2 + 4;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(10,16,24,0.55)'; ctx.lineWidth = 4.2 / z;
+      ctx.setLineDash([8, 5]); ctx.strokeRect(b.x - half, b.y - half, half * 2, half * 2); ctx.setLineDash([]);
+      ctx.strokeStyle = '#ffe6a3'; ctx.lineWidth = 2.2 / z;
+      ctx.strokeRect(b.x - half, b.y - half, half * 2, half * 2);
+      const L = Math.min(20, half * 0.45);
+      ctx.lineWidth = 2.6 / z;
+      ctx.beginPath();
+      ctx.moveTo(b.x - half, b.y - half + L); ctx.lineTo(b.x - half, b.y - half); ctx.lineTo(b.x - half + L, b.y - half);
+      ctx.moveTo(b.x + half - L, b.y - half); ctx.lineTo(b.x + half, b.y - half); ctx.lineTo(b.x + half, b.y - half + L);
+      ctx.moveTo(b.x + half, b.y + half - L); ctx.lineTo(b.x + half, b.y + half); ctx.lineTo(b.x + half - L, b.y + half);
+      ctx.moveTo(b.x - half + L, b.y + half); ctx.lineTo(b.x - half, b.y + half); ctx.lineTo(b.x - half, b.y + half - L);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  // Thin target lines from selected own units to their current target (capped so large fights stay readable).
+  _targets(ctx, app, time) {
+    const g = app.g, sel = app.sel; if (!g || !sel) return;
+    const ids = sel.units || []; if (!ids.length || ids.length > 24) return;
+    const z = app.cam.zoom || 1; let drawn = 0;
+    for (const id of ids) {
+      const u = g.byId.get(id); if (!u || u.dead || u.owner !== app.pid) continue;
+      const tid = u.combatTarget || (u.order && u.order.type === 'attack' ? u.order.targetId : 0);
+      if (!tid) continue;
+      const t = g.byId.get(tid); if (!t || t.dead) continue;
+      if (t.owner != null && !g.isEnemy(u.owner, t.owner) && t.kind !== 'animal') continue;
+      if (app.renderer && this.visibleAt && !this.visibleAt(app, t.x, t.y)) continue;
+      if (drawn >= 18) break; drawn++;
+      const strong = ids.length <= 4;
+      ctx.save();
+      ctx.globalAlpha = strong ? 0.4 : 0.22;
+      ctx.strokeStyle = '#ff9a7a'; ctx.lineWidth = 1.4 / z; ctx.setLineDash([5 / z, 5 / z]);
+      ctx.beginPath(); ctx.moveTo(u.x, u.y - 8); ctx.lineTo(t.x, t.y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.globalAlpha = strong ? 0.85 : 0.55;
+      const s = t.kind === 'building' ? Math.max(16, t.size * TS * 0.3) : 13;
+      ctx.strokeStyle = '#ff9a7a'; ctx.lineWidth = 1.8 / z; ctx.setLineDash([4 / z, 3 / z]);
+      ctx.beginPath(); ctx.arc(t.x, t.y, s + 4 + (strong ? Math.sin(time * 6) * 1.5 : 0), 0, 6.283); ctx.stroke(); ctx.setLineDash([]);
+      ctx.restore();
+    }
+  }
+  // Small formation footprint under an order or formation preview.
+  _orderGlyph(ctx, x, y, form, col, z) {
+    const shape = formationGlyphShape(form);
+    ctx.save(); ctx.globalAlpha *= 0.85; ctx.strokeStyle = col; ctx.lineWidth = 1.7 / z;
+    if (shape === 'line') { ctx.beginPath(); ctx.moveTo(x - 22, y + 10); ctx.lineTo(x + 22, y + 10); ctx.stroke(); }
+    else if (shape === 'column') { ctx.beginPath(); ctx.moveTo(x, y - 16); ctx.lineTo(x, y + 24); ctx.stroke(); }
+    else if (shape === 'defensive') { ctx.beginPath(); ctx.arc(x, y + 4, 19, 0, 6.283); ctx.stroke(); }
+    else if (shape === 'loose') { ctx.setLineDash([4 / z, 4 / z]); ctx.beginPath(); ctx.arc(x, y + 4, 22, 0, 6.283); ctx.stroke(); ctx.setLineDash([]); }
+    else { ctx.strokeRect(x - 20, y - 10, 40, 28); }
+    ctx.restore();
+  }
+  // Transient order feedback markers (move, attack-move, patrol, stop, guard, formation, attack).
+  _orderFx(ctx, app, time) {
+    const list = app.orderFx; if (!Array.isArray(list) || !list.length) return;
+    const z = app.cam.zoom || 1, nowMs = time * 1000;
+    for (let i = list.length - 1; i >= 0; i--) { const f = list[i]; if (!f || nowMs - (f.t || 0) > 2600) list.splice(i, 1); }
+    let drawn = 0;
+    for (const fx of list) {
+      if (drawn >= 14) break; drawn++;
+      const { k, alpha } = orderFxAlpha(nowMs - (fx.t || 0));
+      if (alpha <= 0) continue;
+      ctx.save(); ctx.globalAlpha = alpha;
+      if (fx.type === 'move' || fx.type === 'attackMove') {
+        const col = fx.type === 'attackMove' ? '#ff8a6a' : '#ffe6a3';
+        if (fx.ax != null && fx.ay != null) {
+          ctx.strokeStyle = col; ctx.lineWidth = 1.6 / z; ctx.setLineDash([7 / z, 6 / z]);
+          ctx.beginPath(); ctx.moveTo(fx.ax, fx.ay); ctx.lineTo(fx.x, fx.y); ctx.stroke(); ctx.setLineDash([]);
+        }
+        ctx.strokeStyle = col; ctx.lineWidth = 2.2 / z;
+        ctx.beginPath(); ctx.arc(fx.x, fx.y, 15 + k * 30, 0, 6.283); ctx.stroke();
+        const s = 8 / Math.max(0.6, Math.min(1.4, z));
+        ctx.beginPath(); ctx.moveTo(fx.x, fx.y - s); ctx.lineTo(fx.x + s, fx.y); ctx.lineTo(fx.x, fx.y + s); ctx.lineTo(fx.x - s, fx.y); ctx.closePath(); ctx.stroke();
+        if (fx.type === 'attackMove') { ctx.beginPath(); ctx.moveTo(fx.x - 6, fx.y - 6); ctx.lineTo(fx.x + 6, fx.y + 6); ctx.moveTo(fx.x + 6, fx.y - 6); ctx.lineTo(fx.x - 6, fx.y + 6); ctx.stroke(); }
+        this._orderGlyph(ctx, fx.x, fx.y, fx.form, col, z);
+      } else if (fx.type === 'patrol') {
+        const col = '#b9d6e8';
+        ctx.strokeStyle = col; ctx.lineWidth = 1.8 / z; ctx.setLineDash([8 / z, 5 / z]);
+        ctx.beginPath(); ctx.moveTo(fx.ax, fx.ay); ctx.lineTo(fx.bx, fx.by); ctx.stroke(); ctx.setLineDash([]);
+        for (const [px, py] of [[fx.ax, fx.ay], [fx.bx, fx.by]]) { ctx.beginPath(); ctx.arc(px, py, 12, 0, 6.283); ctx.stroke(); }
+        const t = 0.5 + 0.5 * Math.sin(nowMs / 180);
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(fx.ax + (fx.bx - fx.ax) * t, fx.ay + (fx.by - fx.ay) * t, 3.5, 0, 6.283); ctx.fill();
+      } else if (fx.type === 'stop' || fx.type === 'guard') {
+        const col = fx.type === 'stop' ? '#dfe8ef' : '#ffe6a3';
+        ctx.strokeStyle = col; ctx.lineWidth = 1.6 / z;
+        for (const pt of (fx.points || []).slice(0, 40)) {
+          ctx.beginPath(); ctx.arc(pt.x, pt.y, 10 + k * 12, 0, 6.283); ctx.stroke();
+          if (fx.type === 'stop') { ctx.beginPath(); ctx.moveTo(pt.x - 5, pt.y - 5); ctx.lineTo(pt.x + 5, pt.y + 5); ctx.moveTo(pt.x + 5, pt.y - 5); ctx.lineTo(pt.x - 5, pt.y + 5); ctx.stroke(); }
+        }
+      } else if (fx.type === 'formation') {
+        const col = '#ffe6a3';
+        ctx.strokeStyle = col; ctx.lineWidth = 1.8 / z;
+        ctx.beginPath(); ctx.arc(fx.x, fx.y + 4, 28 + k * 10, 0, 6.283); ctx.stroke();
+        this._orderGlyph(ctx, fx.x, fx.y, fx.form, col, z);
+      } else if (fx.type === 'attack') {
+        const col = '#ff8a6a';
+        if (fx.ax != null && fx.ay != null) { ctx.globalAlpha = alpha * 0.5; ctx.strokeStyle = col; ctx.lineWidth = 1.5 / z; ctx.setLineDash([5 / z, 6 / z]); ctx.beginPath(); ctx.moveTo(fx.ax, fx.ay); ctx.lineTo(fx.x, fx.y); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = alpha; }
+        ctx.strokeStyle = col; ctx.lineWidth = 2.2 / z;
+        const r = 16 + k * 22; ctx.beginPath(); ctx.arc(fx.x, fx.y, r, 0, 6.283); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(fx.x - 10, fx.y); ctx.lineTo(fx.x + 10, fx.y); ctx.moveTo(fx.x, fx.y - 10); ctx.lineTo(fx.x, fx.y + 10); ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
   // chimney smoke: a few soft puffs that rise and fade (building-local coordinates)
   _smoke(ctx, b, time) {
@@ -832,13 +1012,21 @@ export class Renderer {
     if (!def) return;
     const a = this._anim ? this._anim.get(u.id) : null;
     const anim = a ? { move: a.sm, atk: a.atkT > 0 ? 1 - a.atkT / 0.36 : 0, roll: a.roll } : null;
+    const hitAt = this._hitAt(u, time);
+    const recentlyHit = time - hitAt < 2.4;
+    const selected = !!(app.sel && (this._selIds ? this._selIds.has(u.id) : (app.sel.units || []).includes(u.id)));
+    const hovered = !!(app.hover && app.hover.id === u.id && app.hover.kind === 'unit');
     ctx.save();
     ctx.translate(u.x, u.y);
     drawUnitArt(ctx, u, def, p, time, anim);
-    if (u.hp < u.maxHp) {
-      const cls = def.cls;
-      const top = cls === 'naval' ? -35 : cls === 'cavalry' ? -33 : cls === 'siege' ? -28 : -27;
-      this._hpBar(ctx, 0, top, cls === 'naval' || cls === 'siege' ? 30 : 24, u.hp / u.maxHp, '#5fc45a');
+    // A short bright flash and a thin hit ring make fresh hits visible without adding permanent clutter.
+    if (time - hitAt < 0.16) {
+      ctx.save(); ctx.globalAlpha = Math.max(0, 1 - (time - hitAt) / 0.16) * 0.45;
+      ctx.strokeStyle = '#fff2d8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, -4, Math.max(12, u.radius + 7), 0, 6.283); ctx.stroke(); ctx.restore();
+    }
+    if (!selected && shouldShowWorldHpBar({ hp: u.hp, maxHp: u.maxHp, selected: false, hovered, recentlyHit, showHp: !(app.settings && app.settings.showHp === false) })) {
+      const wide = def.cls === 'naval' || def.cls === 'siege';
+      this._hpBar(ctx, 0, this._unitBarTop(u), wide ? 30 : 24, u.hp / u.maxHp, '#62c95a', { ownerColor: p.color.main });
     }
     if (u.order && u.order.type === 'gather' && u.taskPhase === 'gathering' && Math.sin(time * 3 + u.animT) > 0.97) {
       const gi = iconImg({ food: 'food', wood: 'wood', gold: 'gold', stone: 'stone' }[u.resType] || 'check');

@@ -11,7 +11,7 @@ import { GS_TECH_BY_ID, GS_ESTATES } from './data_politics.js';
 import { GS_PROVINCE_BY_ID, GS_COUNTRY_BY_ID, GS_COUNTRIES } from './data_countries.js';
 import {
   clampNum, getCountry, countryProvinces, addHistory, notify, addProvinceHistory, hashStr, nextRandom, priceLevel,
-  effectiveModifiers, pairKey, getRelation, areAtWar, hasTreaty, getTreaty, formatDate,
+  effectiveModifiers, pairKey, getRelation, areAtWar, hasTreaty, getTreaty, formatDate, isHumanSeat,
 } from './state.js';
 
 const CULTURE_LANGUAGE = { Iberian: 'Iberian', Frankish: 'Frankish', Britannic: 'Britannic', Germanic: 'Germanic', Italian: 'Italian', Greek: 'Greek', Norse: 'Norse', Slavic: 'Slavic' };
@@ -328,7 +328,7 @@ export function updateCivilizationStage(state, c, silent = false, allowAdvance =
     if (!silent) {
       const def = GS_CIV_STAGE_BY_ID[nextId];
       addHistory(state, { type: 'development', countryId: c.id, text: `${c.name} entered the ${def.name} stage.`, importance: 4, key: 'history.civStage', vars: { country: c.name, stage: def.name } });
-      if (state.playerId === c.id) notify(state, c.id, 'good', `Your realm has entered the ${def.name} stage.`, { key: 'notify.civStage', vars: { stage: def.name } });
+      if (isHumanSeat(state, c.id)) notify(state, c.id, 'good', `Your realm has entered the ${def.name} stage.`, { key: 'notify.civStage', vars: { stage: def.name } });
     }
   }
   return c.civStage;
@@ -451,7 +451,7 @@ export function setEmpireTariff(state, c, level, silent = false) {
   const def = tariffDef(lv);
   if (!silent) {
     addHistory(state, { type: 'economy', countryId: c.id, text: `${c.name} adopted ${def.name}.`, importance: 2, key: 'history.tariffChanged', vars: { country: c.name, policy: def.name } });
-    if (state.playerId === c.id) notify(state, c.id, 'info', `Trade policy set: ${def.name}.`, { key: 'notify.tariffChanged', vars: { policy: def.name } });
+    if (isHumanSeat(state, c.id)) notify(state, c.id, 'info', `Trade policy set: ${def.name}.`, { key: 'notify.tariffChanged', vars: { policy: def.name } });
   }
   return { ok: true, tariff: lv, policy: def };
 }
@@ -507,7 +507,7 @@ export function enactReform(state, c, reformId, silent = false) {
   c.stability = clampNum((c.stability || 55) + (def.effects.stability || 0) * 0.5, 0, 100);
   if (!silent) {
     addHistory(state, { type: 'politics', countryId: c.id, text: `${c.name} enacted the ${def.name}.`, importance: 3, key: 'history.reformEnacted', vars: { country: c.name, reform: def.name } });
-    if (state.playerId === c.id) notify(state, c.id, 'info', `Reform enacted: ${def.name}.`, { key: 'notify.reformEnacted', vars: { reform: def.name } });
+    if (isHumanSeat(state, c.id)) notify(state, c.id, 'info', `Reform enacted: ${def.name}.`, { key: 'notify.reformEnacted', vars: { reform: def.name } });
   }
   updateFactionsAndCouncil(state, c);
   updateCivilizationStage(state, c, silent);
@@ -574,7 +574,7 @@ export function addressMovement(state, c, movementId, approach = 'concede') {
   }
   const def = GS_POLITICAL_MOVEMENTS[movementId];
   addHistory(state, { type: 'politics', countryId: c.id, text: `${c.name} answered the ${def.name} with ${mode === 'concede' ? 'concessions' : 'force'}.`, importance: 2, key: mode === 'concede' ? 'history.movementConceded' : 'history.movementRepressed', vars: { country: c.name, movement: def.name } });
-  if (state.playerId === c.id) notify(state, c.id, mode === 'concede' ? 'info' : 'warn', `${def.name}: ${mode === 'concede' ? 'concessions granted' : 'the movement was suppressed'}.`, { key: 'notify.movementAnswered', vars: { movement: def.name } });
+  if (isHumanSeat(state, c.id)) notify(state, c.id, mode === 'concede' ? 'info' : 'warn', `${def.name}: ${mode === 'concede' ? 'concessions granted' : 'the movement was suppressed'}.`, { key: 'notify.movementAnswered', vars: { movement: def.name } });
   return { ok: true, movement: movementId, mode, strength: mv.strength, cost };
 }
 
@@ -707,7 +707,7 @@ export function foundOrganization(state, c, typeId, silent = false) {
   org.active = true;
   state.organizations.push(org);
   addHistory(state, { type: 'diplomacy', countryId: c.id, text: `${c.name} founded the ${def.name} with ${org.members.length - 1} partners.`, importance: 4, key: 'history.organizationFounded', vars: { country: c.name, organization: def.name, members: org.members.length } });
-  if (!silent && state.playerId === c.id) notify(state, c.id, 'good', `${def.name} founded.`, { key: 'notify.organizationFounded', vars: { organization: def.name } });
+  if (!silent && isHumanSeat(state, c.id)) notify(state, c.id, 'good', `${def.name} founded.`, { key: 'notify.organizationFounded', vars: { organization: def.name } });
   return { ok: true, organization: org, cost };
 }
 
@@ -728,7 +728,7 @@ export function joinOrganization(state, c, orgId, silent = false) {
   org.invited = (org.invited || []).filter(id => id !== c.id);
   org.history.push({ year: state.date.year, event: 'joined', country: c.id });
   addHistory(state, { type: 'diplomacy', countryId: c.id, text: `${c.name} joined the ${def.name}.`, importance: 3, key: 'history.organizationJoined', vars: { country: c.name, organization: def.name } });
-  if (!silent && state.playerId === c.id) notify(state, c.id, 'good', `Joined the ${def.name}.`, { key: 'notify.organizationJoined', vars: { organization: def.name } });
+  if (!silent && isHumanSeat(state, c.id)) notify(state, c.id, 'good', `Joined the ${def.name}.`, { key: 'notify.organizationJoined', vars: { organization: def.name } });
   return { ok: true, organization: org, cost };
 }
 
@@ -792,7 +792,7 @@ export function processOrganizationsMonth(state) {
             if (!hasArmy) continue;
             w.defenders.push(helper);
             addHistory(state, { type: 'military', countryId: helper, text: `${state.countries[helper].name} answered the defensive alliance call of ${state.countries[defender].name}.`, importance: 3, key: 'history.organizationDefence', vars: { country: state.countries[helper].name, ally: state.countries[defender].name, organization: def.name } });
-            if (state.playerId === helper) notify(state, helper, 'warn', `${def.name}: you joined the defence of ${state.countries[defender].name}.`, { key: 'notify.organizationDefence', vars: { ally: state.countries[defender].name, organization: def.name } });
+            if (isHumanSeat(state, helper)) notify(state, helper, 'warn', `${def.name}: you joined the defence of ${state.countries[defender].name}.`, { key: 'notify.organizationDefence', vars: { ally: state.countries[defender].name, organization: def.name } });
           }
         }
       }
@@ -874,7 +874,7 @@ export function processEmpiresMonth(state) {
     updatePoliticalMovements(state, c);
     moveSum += c.movementPressure || 0; moveN++;
     // AI realms answer dangerous movements with real concessions or force and adopt reforms by personality.
-    const isAI = state.observer || state.playerId !== c.id;
+    const isAI = state.observer || !isHumanSeat(state, c.id);
     if (isAI) {
       if ((c.movementPressure || 0) >= 45 && c.treasury > 140 && state.dayCount - (c.lastMovementAnswerDay ?? -999) > 150) {
         const top = Object.entries(c.movements || {}).sort((a, b) => b[1].strength - a[1].strength)[0];

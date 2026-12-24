@@ -805,3 +805,103 @@ button.link:hover { color: #3e2a0c; text-decoration-color: #3e2a0c; }
   .start-side .start-dossier::-webkit-scrollbar-thumb { background: rgba(195,161,95,.32); border-radius: 4px; }
   .start-side .start-alt { margin-top: 0; }
 }
+
+/* =====================================================================
+   3.0.0 — Keyboard navigation and accessibility (issue #7)
+   Strong visible focus ring on every interactive control, both on dark chrome
+   and on parchment modals. Focus is never removed without a replacement.
+   ===================================================================== */
+.skip-link { position: fixed; top: -80px; left: 12px; z-index: 100; padding: 8px 14px; background: #1a1612; color: var(--parch-hi); border: 2px solid var(--brass-hi); border-radius: 2px; font-family: var(--sans); font-weight: 600; font-size: calc(13px * var(--gs-text-scale)); text-decoration: none; box-shadow: 0 6px 18px rgba(0,0,0,.55); }
+.skip-link:focus, .skip-link:focus-visible { top: 10px; outline: 2px solid var(--brass-hi); outline-offset: 2px; }
+.sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0 0 0 0) !important; white-space: nowrap !important; border: 0 !important; }
+[inert] { pointer-events: none; }
+
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--brass-hi) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 3px rgba(10, 8, 6, .92), 0 0 0 5px var(--brass-hi);
+  z-index: 2;
+}
+.gs-btn:focus-visible, .map-btn:focus-visible, .tb-btn:focus-visible, .nav-btn:focus-visible, .scenario-btn:focus-visible, .country-card:focus-visible, .diff-btn:focus-visible, .chip:focus-visible, .gs-choice:focus-visible, .hud-toggle:focus-visible, button.link:focus-visible {
+  outline: 2px solid var(--brass-hi) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 3px rgba(10, 8, 6, .92), 0 0 0 5px var(--brass-hi);
+}
+.gs-select:focus-visible, .gs-input:focus-visible, .gs-num:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid #7b5f2c !important;
+  outline-offset: 2px !important;
+  border-color: #4a3616;
+  box-shadow: 0 0 0 3px rgba(244, 236, 216, .92), 0 0 0 5px #4a3616;
+}
+.gs-modal-body button:focus-visible, .gs-modal-body a:focus-visible, .gs-modal-body select:focus-visible, .gs-modal-body input:focus-visible, .gs-modal-body textarea:focus-visible, .gs-modal-body summary:focus-visible, .gs-modal-body [tabindex]:focus-visible, .gs-modal-body .chip:focus-visible, .gs-modal-body .gs-choice:focus-visible {
+  outline: 2px solid #4a3616 !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 3px #f4ecd8, 0 0 0 5px #4a3616;
+}
+.gs-modal-body[role="dialog"]:focus, .gs-modal-body:focus { outline: none; }
+#gsContent:focus { outline: none; }
+#gsContent:focus-visible { outline: 2px solid var(--brass) !important; outline-offset: -3px !important; box-shadow: inset 0 0 0 1px rgba(10, 8, 6, .7); }
+
+/* Shortcut reference inside the Encyclopedia / help modal */
+.a11y-shortcuts { margin-top: 10px; }
+.a11y-shortcuts > b { display: block; margin-bottom: 3px; color: #2f2112; font-family: var(--serif); font-size: calc(19px * var(--gs-text-scale)); }
+.a11y-shortcut-group .gs-sec-title { margin-top: 9px; }
+.a11y-shortcut-list { display: grid; grid-template-columns: 1fr; gap: 3px 14px; }
+@media (min-width: 560px) { .a11y-shortcut-list { grid-template-columns: 1fr 1fr; } }
+.a11y-shortcut-row { display: flex; align-items: baseline; gap: 8px; font-size: calc(11.8px * var(--gs-text-scale)); line-height: 1.35; }
+.a11y-shortcut-row kbd { flex: 0 0 auto; min-width: 76px; padding: 1px 6px; border: 1px solid rgba(104,79,39,.5); border-bottom-width: 2px; border-radius: 2px; background: rgba(255,251,241,.55); font-family: var(--sans); font-weight: 600; font-size: calc(10.6px * var(--gs-text-scale)); text-align: center; color: #3a2b18; white-space: nowrap; }
+.a11y-shortcut-row span { min-width: 0; color: #3f3020; }
+
+/* Visible keyboard hint on the focused map region and dialog container */
+.gs-modal-body { scroll-margin: 12px; }
+.tb-btn:focus-visible, .map-btn.icon-btn:focus-visible { position: relative; z-index: 6; }
+.nav-btn:focus-visible { position: relative; z-index: 3; }
+
+/* 3.0.0 shared campaigns: start-screen card, lobby modal and in-game status bar */
+.mp-start-card { margin: 0 0 9px; padding: 9px 10px; border: 1px solid rgba(195,161,95,.38); border-radius: 2px; background: linear-gradient(180deg, rgba(42,35,26,.78), rgba(20,17,13,.78)); color: var(--parch); }
+.mp-start-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+.mp-start-head b { font-family: var(--serif); font-size: calc(16px * var(--gs-text-scale)); color: var(--brass-hi); }
+.mp-start-head span { font-size: calc(10px * var(--gs-text-scale)); letter-spacing: .08em; text-transform: uppercase; color: #b9a98d; }
+.mp-start-card p { margin: 0 0 7px; line-height: 1.35; }
+.mp-start-card .start-mp-btn { width: 100%; justify-content: center; }
+.gs-mp-bar { flex: 0 0 auto; background: linear-gradient(180deg, #2a231a 0%, #191510 100%); border-bottom: 1px solid rgba(195,161,95,.35); color: #eadcc3; font-size: calc(11.5px * var(--gs-text-scale)); padding: 4px 10px; min-height: 28px; }
+.gs-mp-bar.hidden { display: none !important; }
+.mp-bar-inner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mp-bar-pill { padding: 1px 7px; border: 1px solid rgba(195,161,95,.5); border-radius: 999px; color: var(--brass-hi); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; font-size: calc(9.5px * var(--gs-text-scale)); white-space: nowrap; }
+.mp-bar-item b { color: #fff3da; }
+.mp-bar-role { color: #c8b99d; }
+.mp-bar-sync { color: #a9d8a0; }
+.mp-bar-hint { color: #b6a688; font-style: italic; }
+.mp-bar-actions { margin-left: auto; display: inline-flex; gap: 5px; flex-wrap: wrap; }
+.mp-bar-btn { background: rgba(60,49,35,.85); border: 1px solid rgba(195,161,95,.42); color: #eddfc6; padding: 2px 8px; border-radius: 2px; font-size: calc(10.8px * var(--gs-text-scale)); cursor: pointer; }
+.mp-bar-btn:hover { border-color: var(--brass-hi); color: #fff6e4; }
+.mp-bar-btn.danger { border-color: rgba(200,110,90,.55); }
+.mp-modal .mp-fields { display: grid; grid-template-columns: 1fr; gap: 7px; margin: 9px 0; }
+@media (min-width: 560px) { .mp-modal .mp-fields { grid-template-columns: 1fr 1fr; } }
+.mp-modal .mp-fields .gs-field { display: flex; flex-direction: column; gap: 3px; }
+.mp-modal .mp-actions { margin-top: 10px; }
+.mp-modal .mp-room-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; padding: 6px 8px; background: rgba(104,79,39,.1); border: 1px solid rgba(104,79,39,.3); border-radius: 2px; }
+.mp-modal .mp-k { font-size: calc(10px * var(--gs-text-scale)); text-transform: uppercase; letter-spacing: .08em; color: #746247; }
+.mp-modal .mp-room-code { font-family: var(--mono, monospace); font-size: calc(16px * var(--gs-text-scale)); letter-spacing: .04em; color: #2f2112; }
+.mp-modal .mp-role { padding: 1px 6px; border: 1px solid rgba(104,79,39,.45); border-radius: 999px; font-size: calc(10px * var(--gs-text-scale)); text-transform: uppercase; letter-spacing: .06em; }
+.mp-modal .mp-conn { margin-left: auto; font-size: calc(10.5px * var(--gs-text-scale)); }
+.mp-modal .mp-conn.on { color: #2d6a35; }
+.mp-modal .mp-conn.off { color: #9a4b32; }
+.mp-modal .mp-section-title { margin: 10px 0 4px; font-size: calc(10.5px * var(--gs-text-scale)); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #6d5736; }
+.mp-modal .mp-seat-list { display: grid; gap: 4px; }
+.mp-modal .mp-seat-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 8px; background: rgba(255,251,241,.5); border: 1px solid rgba(104,79,39,.22); border-radius: 2px; font-size: calc(12px * var(--gs-text-scale)); }
+.mp-modal .mp-seat-row.me { border-color: rgba(154,116,52,.65); background: rgba(255,247,224,.7); }
+.mp-modal .mp-seat-row.reserved { opacity: .8; border-style: dashed; }
+.mp-modal .mp-seat-name { font-weight: 600; }
+.mp-modal .mp-seat-realm { color: #5d4a2f; }
+.mp-modal .mp-seat-tags { margin-left: auto; display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.mp-modal .mp-tag { font-style: normal; font-size: calc(9.5px * var(--gs-text-scale)); text-transform: uppercase; letter-spacing: .06em; padding: 1px 5px; border: 1px solid rgba(104,79,39,.4); border-radius: 999px; }
+.mp-modal .mp-tag.host { border-color: #9a7434; color: #6d4b12; }
+.mp-modal .mp-tag.me { border-color: #3e6b46; color: #295231; }
+.mp-modal .mp-tag.reserved { border-style: dashed; color: #746247; }
+.mp-modal .mp-realm-grid { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.mp-modal .mp-realm-btn { background: #faf5e8; border: 1px solid #a18550; color: #2a2117; border-radius: 2px; padding: 4px 9px; font-size: calc(12px * var(--gs-text-scale)); cursor: pointer; }
+.mp-modal .mp-realm-btn:hover { border-color: #6d4b12; }
+.mp-modal .mp-realm-btn.on { background: #6d5428; border-color: #4a3614; color: #fff4de; }
+.mp-modal .mp-realm-btn:focus-visible { outline: 2px solid #6d4b12; outline-offset: 1px; }
+.mp-modal .mp-error { margin: 6px 0; }

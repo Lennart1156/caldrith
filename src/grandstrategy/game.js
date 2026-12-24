@@ -6,8 +6,9 @@ import { saveToSlot, loadFromSlot, listSaves, deleteSlot, serializeState, deseri
 
 export class GrandStrategyGame {
   constructor(opts = {}) {
-    this.state = opts.state ? initializeState(opts.state, opts.state.world || null) : initializeState(createState(opts));
-    if (opts.state) rebuildDerived(this.state);
+    this.state = opts.trustedState && opts.state ? opts.state : (opts.state ? initializeState(opts.state, opts.state.world || null) : initializeState(createState(opts)));
+    if (opts.state && !opts.trustedState) rebuildDerived(this.state);
+    this.localPlayerId = opts.localPlayerId || null;
     this.accumulator = 0;
     this.lastTick = 0;
     this.listeners = new Set();
@@ -18,13 +19,20 @@ export class GrandStrategyGame {
   }
   get world() { return this.state.world; }
   get date() { return this.state.date; }
-  get playerId() { return this.state.playerId; }
+  get playerId() { return this.localPlayerId || this.state.playerId; }
   setSpeed(speed) { return this.dispatchCommand(this.state.playerId, { type: 'setSpeed', speed }); }
   togglePause() { return this.dispatchCommand(this.state.playerId, { type: 'togglePause' }); }
   dispatchCommand(playerId, command) {
     return runCommand(this.state, playerId, command);
   }
   advanceDay() { advanceDay(this.state); this.afterAdvance(); }
+  // Shared campaigns: apply days broadcast by the host through the same deterministic tick.
+  advanceRemoteDays(days) {
+    let n = 0;
+    for (let i = 0; i < days; i++) { advanceDay(this.state); n++; }
+    if (n > 0) this.afterAdvance();
+    return n;
+  }
   // Advance the clock from real elapsed time. Returns number of simulated days.
   advanceRealTime(dtMs) {
     const s = this.state;
