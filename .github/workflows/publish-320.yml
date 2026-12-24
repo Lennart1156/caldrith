@@ -1,0 +1,41 @@
+name: Publish Caldrith 3.2.0
+
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-320.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download and unpack 3.2.0
+        run: |
+          set -euo pipefail
+          curl -fsSL -A "Mozilla/5.0" "https://tmpfiles.org/dl/1798130714.e9866afd08308705/w3AqPOwEWaM2/caldrith-3.2.0.zip" -o /tmp/caldrith-320.zip
+          file /tmp/caldrith-320.zip
+          rm -rf /tmp/payload && mkdir -p /tmp/payload
+          unzip -q /tmp/caldrith-320.zip -d /tmp/payload
+          test -f /tmp/payload/package.json
+      - name: Replace repository tree
+        run: |
+          set -euo pipefail
+          rsync -a --delete --exclude=.git --exclude=.github /tmp/payload/ ./
+          rm -rf .github
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Release Caldrith 3.2.0 — The Ferry Update"
+          git push origin main
