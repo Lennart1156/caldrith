@@ -756,6 +756,58 @@ check('research: effect applied', g4.players[0].bonus.buildingHp > 1.1, `buildin
   }
 }
 
+// ---------- Test 7d: villagers board and leave a transport ship
+{
+  const vCfg = {
+    seed: 777, mapType: 'islands', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 600,
+    startingVillagers: 3, startingScout: true, fog: false,
+    players: [
+      { name: 'A', civ: 'kaldmark', team: 0, isAI: false, difficulty: 'normal', personality: 'balanced' },
+      { name: 'B', civ: 'valdoria', team: 1, isAI: false, difficulty: 'normal', personality: 'balanced' },
+    ],
+  };
+  const gv = new Game(vCfg); initAllAI(gv);
+  gv.players[0].autoAssign = false;
+  const tcV = gv.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const geoV = navalGeo(gv, 0, tcV);
+  let moorV = null, beachV = null;
+  for (const sp of findMusterSpots(gv, 0, geoV, tcV, null, 6)) {
+    for (let dy = -1; dy <= 1 && !beachV; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const lx = sp.tx + dx, ly = sp.ty + dy;
+      if (lx < 0 || ly < 0 || lx >= gv.w || ly >= gv.h) continue;
+      const li = ly * gv.w + lx;
+      if (gv.costLand[li] > 0 && !gv.gateOwner[li] && geoV.land[li]) { beachV = { tx: lx, ty: ly }; moorV = sp; break; }
+    }
+    if (beachV) break;
+  }
+  check('villagers by boat: a mooring spot next to our shore exists', !!moorV && !!beachV);
+  const boat = gv.addUnit('transport_ship', 0, moorV.x, moorV.y);
+  boat.path = []; boat.pathIdx = 0; boat.order = { type: 'idle' };
+  const bx = (beachV.tx + 0.5) * TS, by = (beachV.ty + 0.5) * TS;
+  const v1 = gv.addUnit('villager', 0, bx, by);
+  const v2 = gv.addUnit('villager', 0, bx, by);
+  const s1 = gv.addUnit('swordsman', 0, bx, by);
+  v1.carry = { type: 'wood', amount: 8 };
+  const vLoadOk = gv.act(0, { type: 'order', units: [v1.id], order: { type: 'load', targetId: boat.id } });
+  step(gv, 2, false);
+  check('villagers by boat: a villager accepts a load order and boards the transport ship', vLoadOk === true && boat.cargo.includes(v1.id) && v1.garrison === boat.id && v1.order.type === 'idle' && !!gv.byId.get(v1.id), `cargo=${boat.cargo.length}, order=${v1.order.type}`);
+  const mixOk = gv.act(0, { type: 'order', units: [v2.id, s1.id], order: { type: 'load', targetId: boat.id } });
+  step(gv, 2, false);
+  check('villagers by boat: villagers and soldiers board the same ship together', mixOk === true && boat.cargo.length === 3 && boat.cargo.includes(v2.id) && boat.cargo.includes(s1.id) && v2.garrison === boat.id && s1.garrison === boat.id, `cargo=${boat.cargo.length}`);
+  check('villagers by boat: carried resources stay with the villager while aboard', v1.carry.type === 'wood' && Math.abs(v1.carry.amount - 8) < 0.001);
+  const snapV = JSON.parse(JSON.stringify(gv.serialize()));
+  const lv = new Game(vCfg, snapV);
+  const boatL = lv.byId.get(boat.id);
+  const vL = lv.byId.get(v1.id);
+  check('villagers by boat: save/load keeps villagers aboard the transport ship', !!boatL && boatL.cargo.length === 3 && !!vL && vL.garrison === boat.id && vL.type === 'villager');
+  const unloadOk = lv.act(0, { type: 'order', units: [boatL.id], order: { type: 'unload' } });
+  step(lv, 3, false);
+  const vL1 = lv.byId.get(v1.id), vL2 = lv.byId.get(v2.id), sL = lv.byId.get(s1.id);
+  const onLand = (u) => !!u && !u.garrison && u.order.type === 'idle' && lv.costLand[Math.floor(u.y / TS) * lv.w + Math.floor(u.x / TS)] > 0;
+  check('villagers by boat: unload puts villagers and soldiers on land and empties the ship', unloadOk === true && boatL.cargo.length === 0 && onLand(vL1) && onLand(vL2) && onLand(sL), `cargo=${boatL.cargo.length}, v1=${vL1 ? vL1.order.type : 'gone'}, v2=${vL2 ? vL2.order.type : 'gone'}`);
+}
+
 // ---------- Test 8: seeded AI-vs-AI matches on Islands and Archipelago reach conquest by sea
 const NAVAL_MATCHES = [
   { seed: 777, mapType: 'islands', dA: 'hard', pA: 'aggressive', dB: 'normal', pB: 'defensive' },

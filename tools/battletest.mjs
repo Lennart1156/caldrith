@@ -22,7 +22,7 @@ globalThis.requestAnimationFrame = () => 0; globalThis.cancelAnimationFrame = ()
 const {
   Renderer, hpColor, shouldShowWorldHpBar, selectionMarkerStyle, formationGlyphShape, orderFxAlpha,
 } = await import('../src/renderer.js');
-const { UI, selectionSummary, hoverStatusModel, orderFeedbackText } = await import('../src/ui.js');
+const { UI, selectionSummary, hoverStatusModel, orderFeedbackText, shipLoadCandidates } = await import('../src/ui.js');
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -90,6 +90,14 @@ check('selection markers get thinner, calmer and stop pulsing in large groups wh
 check('formation glyphs accept the five formation names and fall back to box', ['box', 'line', 'column', 'defensive', 'loose'].every(f => formationGlyphShape(f) === f) && formationGlyphShape('unknown') === 'box' && formationGlyphShape(null) === 'box');
 const a0 = orderFxAlpha(0), aMid = orderFxAlpha(1300), aEnd = orderFxAlpha(2600), aOver = orderFxAlpha(9999);
 check('order feedback markers fade smoothly and expire', a0.alpha === 1 && aMid.alpha > 0 && aMid.alpha < a0.alpha && aEnd.alpha === 0 && aOver.alpha === 0);
+const loadSel = [
+  { kind: 'unit', id: 1, owner: 0, type: 'villager' }, { kind: 'unit', id: 2, owner: 0, type: 'swordsman' },
+  { kind: 'unit', id: 3, owner: 0, type: 'transport_ship', isShip: true }, { kind: 'unit', id: 4, owner: 0, type: 'villager', garrison: 9 },
+  { kind: 'unit', id: 5, owner: 1, type: 'villager' },
+];
+const loadShip = { kind: 'unit', id: 3, owner: 0, type: 'transport_ship', isShip: true };
+const loadCand = shipLoadCandidates(loadSel, loadShip).map(u => u.id);
+check('transport loading order takes selected villagers and soldiers, never ships, garrisoned or foreign units', loadCand.length === 2 && loadCand.includes(1) && loadCand.includes(2));
 
 // =================================================================== 2. renderer policies on real entities
 section('renderer: calm health bars, selection markers, hover highlight and order markers');

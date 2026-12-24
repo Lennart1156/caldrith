@@ -15,7 +15,7 @@ import { Renderer } from './renderer.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { Net } from './net.js';
-import { UI, DEFAULT_SETTINGS, DEFAULT_KEYS, orderFeedbackText, selectionSummary, stanceLabel } from './ui.js';
+import { UI, DEFAULT_SETTINGS, DEFAULT_KEYS, orderFeedbackText, selectionSummary, stanceLabel, shipLoadCandidates } from './ui.js';
 import { CAMPAIGN_BY_ID, buildCampaignMatch, initCampaignState, updateCampaign, saveCampaignProgress } from './campaign.js';
 import { buildMultiplayerCfg, HostSession, ClientSession } from './mp_protocol.js';
 import { readClassicSave, writeClassicSave, listClassicSaves, deleteClassicSave } from './save_slots.js';
@@ -684,6 +684,13 @@ const main = {
       return;
     }
     if (!units.length) return;
+    if (name === 'unload') {
+      const ships = units.filter(u => UNITS[u.type] && UNITS[u.type].capacity > 0 && u.cargo && u.cargo.length);
+      if (!ships.length) return;
+      const ok = sendCommand({ type: 'order', units: ships.map(u => u.id), order: { type: 'unload' } });
+      if (ok) { app.audio.play('command'); app.ui.lastSig = ''; }
+      return;
+    }
     if (name === 'stop') { const ok = sendCommand({ type: 'order', units: units.map(u => u.id), order: { type: 'stop' } }); orderFeedback('stop', units, ok); return; }
     if (name === 'guard') { const ok = sendCommand({ type: 'order', units: units.map(u => u.id), order: { type: 'guard' } }); orderFeedback('guard', units, ok); return; }
     if (name === 'stance') {
@@ -731,7 +738,10 @@ const main = {
       else if (ent.kind === 'building' && isOwn && ent.done && ent.hp < ent.maxHp && vill.length) { order = { type: 'repair', targetId: ent.id }; who = vill.map(u => u.id); }
       else if (ent.kind === 'building' && isOwn && ent.done && BUILDINGS[ent.type].farm && vill.length) { order = { type: 'gather', targetId: ent.id }; who = vill.map(u => u.id); }
       else if (ent.kind === 'building' && isOwn && ent.done && ent.type === 'town_center' && vill.length) { order = { type: 'garrison', targetId: ent.id }; who = vill.map(u => u.id); }
-      else if (ent.kind === 'unit' && isOwn && cap && others.length) { order = { type: 'load', targetId: ent.id }; who = others.filter(u => !u.isShip).map(u => u.id); }
+      else if (ent.kind === 'unit' && isOwn && cap) {
+        const board = shipLoadCandidates(units, ent);
+        if (board.length) { order = { type: 'load', targetId: ent.id }; who = board.map(u => u.id); }
+      }
       else if (ent.kind === 'resource' && vill.length) { order = { type: 'gather', targetId: ent.id }; who = vill.map(u => u.id); if (!others.length) form = 'box'; }
       else if (ent.kind === 'animal') {
         if (ent.hp > 0 && vill.length && !others.length) { order = { type: 'gather', targetId: ent.id }; who = vill.map(u => u.id); }
@@ -742,7 +752,6 @@ const main = {
         order = { type: 'attack', targetId: ent.id }; who = (others.length ? others : units).map(u => u.id);
         if (vill.length && others.length) { /* villagers walk with the army */ who = ids; order = { type: 'attackMove', x: ent.x, y: ent.y, form }; }
       }
-      else if (ent.kind === 'unit' && isOwn && cap) { /* transport ship selected only: ignore */ }
     }
     if (!order) {
       if (!who.length) who = ids;

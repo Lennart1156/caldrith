@@ -2,6 +2,8 @@
 
 Caldrith: The Ages of Civilization was made by **Lennart1156** and **Freebuff** 🤞.
 
+**Game tester:** Luis.
+
 The game code, design, civilization and place names, maps, world balance,
 sound and interface artwork were made for this project and released under the
 MIT License (see `LICENSE`).

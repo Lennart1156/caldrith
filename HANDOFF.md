@@ -1,6 +1,6 @@
 # Caldrith: The Ages of Civilization — developer handoff
 
-Caldrith: The Ages of Civilization is a browser strategy game written in plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step. Made by Lennart1156 and Freebuff 🤞. **Current version: 3.1.0** (The Fleet Repair Update; Classic RTS boat movement repair; Grand Strategy save schema 7, compatible with older saves).
+Caldrith: The Ages of Civilization is a browser strategy game written in plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step. Made by Lennart1156 and Freebuff 🤞. **Current version: 3.2.0** (The Ferry Update; villagers board Transport Ships and an Unload button in Classic RTS; game tester Luis credited; Grand Strategy save schema 7, compatible with older saves).
 
 - Repository: <https://github.com/Lennart1156/caldrith>
 - Project page: <https://lennart1156.github.io/caldrith/>
@@ -11,7 +11,7 @@ Caldrith: The Ages of Civilization is a browser strategy game written in plain J
 
 ```
 node tools/server.mjs 3000      # http://localhost:3000  (landing page; /game.html or /strategy.html)
-node tools/simtest.mjs          # Classic RTS headless checks — ALL CHECKS PASSED, exit 0 (294 PASS lines, includes Test 7c boat movement and 2.3.0 victory-threat regression)
+node tools/simtest.mjs          # Classic RTS headless checks — ALL CHECKS PASSED, exit 0 (300 PASS lines, includes Test 7c boat movement, Test 7d villager boarding and 2.3.0 victory-threat regression)
 node tools/gstest.mjs           # Grand Strategy headless checks — 536 passed / 0 failed
 node tools/modtest.mjs          # modding layer checks — 299 passed / 0 failed
 node tools/savetest.mjs         # extreme save tests, Classic + GS — 82 passed / 0 failed / 2 skipped
@@ -19,11 +19,11 @@ node tools/multiplayer-test.mjs # real Net/Game/relay multiplayer suite — 133 
 node tools/stresstest.mjs       # AI/simulation stress — 120 passed / 0 failed
 node tools/balancetest.mjs      # Grand Strategy observer-AI balance matrix (192 provinces, 50y) -> docs/BALANCE_REPORT_2.4.0.md (13 jobs; runtime in the QA report)
 node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # Classic RTS 57-match study (re-run in 2.4.0; 57/57 matches completed in 280.8 s; determinism PASS)
-node tools/langcheck.mjs        # English dynamic defaults + German/Polish dictionaries: 4,467 keys each, 0 missing (--emit rebuilds tools/langkeys.json)
+node tools/langcheck.mjs        # English dynamic defaults + German/Polish dictionaries: 4,473 keys each, 0 missing (--emit rebuilds tools/langkeys.json)
 node tools/gsmp-test.mjs        # Grand Strategy shared campaigns over the real relay: 31 passed / 0 failed
 node tools/maptest.mjs          # map readability, colour-blind, routes/labels and budget: 41 passed / 0 failed
 node tools/a11ytest.mjs         # keyboard navigation and accessibility helpers: 63 passed / 0 failed
-node tools/battletest.mjs       # Classic battle readability and order feedback: 42 passed / 0 failed
+node tools/battletest.mjs       # Classic battle readability and order feedback: 43 passed / 0 failed
 node tools/profstest.mjs        # reproducible Grand Strategy profiler (10/30/50 years, budgets; ~6 min)
 ```
 
@@ -39,6 +39,16 @@ node tools/profstest.mjs        # reproducible Grand Strategy profiler (10/30/50
 - `tools/` — static server + WebSocket relay, simulation tests (`simtest.mjs`, `gstest.mjs`, `modtest.mjs`), balance study, language check, icon generators (`makeicons.mjs`, `makeuiicons.mjs`, `makeheraldry.mjs`).
 - `BALANCE_REPORT.md` — latest Classic RTS 57-match balance report.
 - `shots/` — local screenshots and test captures. **Not in git** (see `.gitignore`).
+
+## What changed in 3.2.0
+
+- **Classic RTS — villagers on Transport Ships:** `shipLoadCandidates` in `src/ui.js` returns every selected land unit (villagers and soldiers) that can board an own Transport Ship. Right-clicking an own Transport Ship in `src/main.js` loads those units, and `src/input.js` lets a touch tap on the ship do the same. `updateLoadOrder` in `src/sim.js` is shared by `updateCombatUnit` and `updateVillager`, so villagers walk to the ship and board. Capacity stays 10, carried resources stay with the villager, and `u.garrison` keeps passengers aboard until unload. `unloadTransport` puts villagers and soldiers on land with an idle order.
+- **Unload button and cargo count:** `src/ui.js` shows `Cargo: n / 10` for a selected Transport Ship and adds an **Unload** command when a selected ship has passengers. `commandHotkey('unload')` in `src/main.js` sends the existing `unload` order. The villager hint text now says that villagers can board your Transport Ship.
+- **Credits:** **Luis** is credited as game tester in the in-game Credits screen (`src/ui.js`), `CREDITS.md`, `README.md` and the landing page footer (`index.html`). The key `Game Tester: Luis` has German and Polish translations.
+- **i18n:** six new keys (`Cargo:`, `Unload`, `Sends all passengers from the selected transport ships ashore.`, `Right-click your Transport Ship to board it.`, `Tap your Transport Ship to board it.`, `Game Tester: Luis`); dictionaries now 4,473 keys each; `tools/langkeys.json` re-emitted.
+- **Tests:** `tools/simtest.mjs` Test 7d adds 6 checks (a villager boards, villagers and soldiers board together, carried resources stay aboard, save/load keeps villagers aboard, unload lands everyone and empties the ship, a mooring spot exists). Total 300 PASS lines, fixed-seed digest stays `aa017c82`. `tools/battletest.mjs` adds 1 check for the loading candidate rule; 43 passed / 0 failed. `gstest` version assertion updated to 3.2.0; schema stays 7.
+- **Version and docs:** `package.json` 3.2.0, `GS_GAME_VERSION = '3.2.0'`, `index.html`, README, ARCHITECTURE, DEVELOPMENT_CHECKLIST section 24 and this handoff; new `docs/RELEASE_NOTES_3.2.0.md` and `docs/QA_REPORT_3.2.0.md`.
+- **Limits:** no browser or Chromium in the VM, so right-click boarding, touch tapping, the cargo count, the Unload button and the Credits screen were not viewed in a browser; boarding and unloading are covered by headless simulation checks only. No balance or Grand Strategy rule changed.
 
 ## What changed in 3.1.0
 
@@ -122,6 +132,15 @@ node tools/profstest.mjs        # reproducible Grand Strategy profiler (10/30/50
 - **Modding:** validated JSON mod packs (`caldrith-gs-mod/1`) with transactional apply/rollback. Runtime add/replace for techs, focuses, events, decisions, buildings, templates and map modes; boot sections for terrains, governments, estates, laws and victories. Load/remove in Settings; packs persist in `localStorage.gs_mods` and reload at startup via `loadBootMods()`. See `MODDING.md`.
 - **Saves:** `gs_save_1..6`, `gs_save_auto`, `gs_save_quick`, settings `gs_settings`; schema 5 with migration from every older schema (schema 1 adds construction/frontlines/battle reports/victory/port; schema 2 adds rivals/memories/map history/historyYear; schema 3 adds projects, active project, chains, resource balance/shortages, overextension, loans, coalitions, conferences, landmarks, net migration; schema 4 adds inflation, crisis, civil-war, intel, chronicle, minority, autonomy and siege fields; schema 5 adds demography, regional prices, diplomatic history and guarantees, bonds, credit rating/score, reconstruction, war toll, AI threat and war-preparation state and decision memory, and per-province independence, entrenchment, investment, rebuild progress, migration/refugee flows, demography and specialisation), untouched pre-migration backup `gs_save_backup_<slot>`, JSON export/import with readable errors, camera/map-mode/history/difficulty persistence (old saves load as Standard), corrupt-save reporting; Classic RTS `ec_*` keys untouched.
 - **Localisation:** English, Deutsch, Polski — 4,232 keys per language in 2.2.0 (4,197 in 2.1.0), 0 missing, 0 placeholder mismatches (unused extractor extras are listed by the checker). New data registries (AI difficulties, country difficulty, achievements, months, identity fields, 1.7.0 projects/roles/hubs/landmarks/chain events, 1.8.0 factions/crisis events/spy missions/general abilities/city identities and 1.9.0 autonomy stages, investment, AI decisions/reasons and grand strategies) are extracted automatically. Dynamic history, notification, province-history and AI-decision entries are stored as `key` + `vars` and rendered by `entryText()`; the 281 dotted dynamic keys have English defaults in `src/lang/en.js` (checked by `langcheck`) and full German and Polish translations. Old plain-text entries still translate as before.
+
+## Verified checks (3.2.0)
+
+- `node --check src/*.js src/grandstrategy/*.js src/renderer3d/*.js tools/*.mjs`: clean, exit 0.
+- `gstest` 536 passed / 0 failed, exit 0 (version 3.2.0, schema 7).
+- `simtest` ALL CHECKS PASSED, exit 0, **300 PASS lines / 0 failed**; fixed-seed digest stays `aa017c82`. Test 7d adds 6 villager-boarding checks.
+- `battletest` 43 passed / 0 failed, exit 0 (new `shipLoadCandidates` check; fixed-seed digest `aa017c82`).
+- `langcheck` PASSED (DE/PL 4,473 keys each, 0 missing, 0 placeholder mismatches, EN dynamic 304/304).
+- Not verified: any browser view of right-click boarding, touch tapping, the cargo count, the Unload button or the Credits screen; no Chromium/Chrome binary exists in the VM.
 
 ## Verified checks (3.1.0)
 

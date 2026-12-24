@@ -3,6 +3,7 @@
 // one-finger tap = select / give order, two-finger pinch = zoom, two-finger tap = cancel,
 // minimap tap or drag = move the camera. Touch uses Pointer Events, so it also works on hybrid laptops.
 import { TS, BUILDINGS } from './config.js';
+import { shipLoadCandidates } from './ui.js';
 
 const WALLS = new Set(['palisade', 'stone_wall', 'gate']);
 const ZOOM_MIN = 0.42, ZOOM_MAX = 1.7;
@@ -357,6 +358,7 @@ export class Input {
       const needWork = !ent.done || ent.hp < ent.maxHp || (def && def.farm);
       if (needWork) { main.onCommand(ent, w.x, w.y, false); return; }
     }
+    if (ownUnit && !add && selUnits.length && shipLoadCandidates(selUnits, ent).length) { main.onCommand(ent, w.x, w.y, false); return; }
     if (ownUnit && !add) { main.onSelect([ent.id], false); return; }
     if (ownBld && !add) { main.onSelectEntity(ent, false); return; }
     if (selUnits.length) { main.onCommand(ent, w.x, w.y, false); return; }

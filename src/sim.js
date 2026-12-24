@@ -775,24 +775,30 @@ function engage(g, u, t, dt) {
   if (u.path.length || u.pathPending) advanceAndFollow(g, u, dt, t.x, t.y);
 }
 
+// Walk to an own transport ship and board it. Soldiers and villagers share this order.
+function updateLoadOrder(g, u, dt) {
+  const sh = g.byId.get(u.order.targetId);
+  if (!sh || sh.dead || sh.kind !== 'unit' || !UNITS[sh.type].capacity || sh.owner !== u.owner) {
+    u.order = { type: 'idle' }; return;
+  }
+  const d = dist(u.x, u.y, sh.x, sh.y);
+  if (d <= sh.radius + u.radius + 28) {
+    if (sh.cargo.length < UNITS[sh.type].capacity) {
+      sh.cargo.push(u.id); u.garrison = sh.id; u.path = []; u.order = { type: 'idle' }; u.combatTarget = 0;
+      u.working = false; if (u.type === 'villager') u.fleeT = 0;
+    }
+    return;
+  }
+  u.working = false;
+  if (!u.path.length && !u.pathPending && u.repathT <= 0) { g.requestPath(u, sh.x, sh.y); u.repathT = 0.5; }
+  if (u.path.length || u.pathPending) advanceAndFollow(g, u, dt, sh.x, sh.y);
+}
+
 function updateCombatUnit(g, u, dt) {
   const def = UNITS[u.type];
   const ord = u.order;
   // Boarding a transport ship
-  if (ord.type === 'load') {
-    const sh = g.byId.get(ord.targetId);
-    if (!sh || sh.dead || !UNITS[sh.type].capacity || sh.owner !== u.owner) { u.order = { type: 'idle' }; return; }
-    const d = dist(u.x, u.y, sh.x, sh.y);
-    if (d <= sh.radius + u.radius + 28) {
-      if (sh.cargo.length < UNITS[sh.type].capacity) {
-        sh.cargo.push(u.id); u.garrison = sh.id; u.path = []; u.order = { type: 'idle' }; u.combatTarget = 0;
-      }
-      return;
-    }
-    if (!u.path.length && !u.pathPending && u.repathT <= 0) { g.requestPath(u, sh.x, sh.y); u.repathT = 0.5; }
-    if (u.path.length || u.pathPending) advanceAndFollow(g, u, dt, sh.x, sh.y);
-    return;
-  }
+  if (ord.type === 'load') { updateLoadOrder(g, u, dt); return; }
   // Transport ships do not fight
   if (def.capacity && !def.atk) {
     if (ord.type === 'unload') { unloadTransport(g, u); return; }
@@ -1007,6 +1013,7 @@ function updateEnterShelter(g, u, dt) {
 function updateVillager(g, u, dt) {
   const ord = u.order;
   if (ord.type === 'enter') { updateEnterShelter(g, u, dt); return; }
+  if (ord.type === 'load') { updateLoadOrder(g, u, dt); return; }
   // Flee when hurt (unless explicitly fighting)
   if (u.fleeT > 0 && ord.type !== 'attack') {
     u.fleeT -= dt; u.working = false;

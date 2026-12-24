@@ -56,6 +56,11 @@ export function unitTaskName(u) {
   if (u && u.stance === 'guard' && o.type === 'idle') return t('Guarding');
   return t('Idle');
 }
+// Selected land units (soldiers, villagers and other land units) that can board the given transport ship.
+export function shipLoadCandidates(units = [], ship = null) {
+  if (!ship || ship.kind !== 'unit' || !UNITS[ship.type] || !(UNITS[ship.type].capacity > 0)) return [];
+  return units.filter(u => u && u.kind === 'unit' && !u.dead && !u.garrison && !u.isShip && u.id !== ship.id && u.owner === ship.owner);
+}
 // Composition, combined health and current orders for a multi-unit selection.
 export function selectionSummary(units = []) {
   const alive = units.filter(u => u && !u.dead);
@@ -256,6 +261,7 @@ export class UI {
       <div class="credits-cols">
         <div class="panel-box credits-box">
           <h3>${t('Made by Lennart1156 and Freebuff')}</h3>
+          <p>${t('Game Tester: Luis')}</p>
           <p>${t('Caldrith is an original strategy game. All civilizations, maps, units and sounds are original creations.')}</p>
           <p>${t('All icons, art and sounds are original work made for this game.')}</p>
         </div>
@@ -820,6 +826,7 @@ export class UI {
       const u = units[0], def = UNITS[u.type], own = u.owner === a.pid;
       let extra = '';
       if (u.carry.amount > 1 && u.carry.type) extra += `<span><b>${t('Carrying:')}</b> ${Math.floor(u.carry.amount)} ${resName(u.carry.type)}</span>`;
+      if (u.cargo && u.cargo.length) extra += `<span><b>${t('Cargo:')}</b> ${u.cargo.length} / ${def.capacity || 0}</span>`;
       if (own) extra += `<span><b>${t('Task:')}</b> ${this.taskName(u)}</span>`;
       const hpPct = Math.round(100 * u.hp / u.maxHp);
       const rel = own ? t('Your unit') : g.getRel(a.pid, u.owner) === 'war' ? t('Enemy') : t(g.getRel(a.pid, u.owner));
@@ -1031,6 +1038,8 @@ export class UI {
           cmds.push(cmd('cmd', 'data-cmd="stop"', 'stop', t('Stop'), t('Stop'), t('Cancels the current orders (X).'), 'X'));
           const canArmy = mil.some(u => { const def = UNITS[u.type]; return def && def.cls !== 'villager' && !def.worker && !def.trader && def.atk > 0; });
           if (canArmy) cmds.push(cmd('army-create', '', 't_tattered_banner', t('Form Army'), t('Form Army'), t('Forms a new army from the selected soldiers. Use a building rally point to send new soldiers into it.')));
+          const loadedShips = units.filter(u => UNITS[u.type] && UNITS[u.type].capacity > 0 && u.cargo && u.cargo.length);
+          if (loadedShips.length) cmds.push(cmd('cmd', 'data-cmd="unload"', 'quit', t('Unload'), t('Unload'), t('Sends all passengers from the selected transport ships ashore.')));
         }
         if (allVill) cmds.push(cmd('cmd', 'data-cmd="stop"', 'stop', t('Stop'), t('Stop'), t('Cancels the current orders (X).'), 'X'));
         if (mil.length) {
@@ -1044,8 +1053,8 @@ export class UI {
       }
       const info = allVill
         ? (touch
-          ? `<div class="info-box"><b>${t('Villagers:')}</b> ${t('Tap a tree, berry bush, gold or stone vein to gather. Tap an animal to hunt. Tap a shoreline or fish shoal to fish. Tap the ground to move, or an enemy to fight. Tap a damaged friendly building to repair it.')}</div>`
-          : `<div class="info-box"><b>${t('Villagers:')}</b> ${t('Right-click a tree, berry bush, gold or stone vein to gather. Right-click an animal to hunt. Right-click a shoreline or fish shoal to fish. Right-click the ground to move, or an enemy to fight. Right-click a damaged friendly building to repair it.')}</div>`)
+          ? `<div class="info-box"><b>${t('Villagers:')}</b> ${t('Tap a tree, berry bush, gold or stone vein to gather. Tap an animal to hunt. Tap a shoreline or fish shoal to fish. Tap the ground to move, or an enemy to fight. Tap a damaged friendly building to repair it.')} ${t('Tap your Transport Ship to board it.')}</div>`
+          : `<div class="info-box"><b>${t('Villagers:')}</b> ${t('Right-click a tree, berry bush, gold or stone vein to gather. Right-click an animal to hunt. Right-click a shoreline or fish shoal to fish. Right-click the ground to move, or an enemy to fight. Right-click a damaged friendly building to repair it.')} ${t('Right-click your Transport Ship to board it.')}</div>`)
         : (touch
           ? `<div class="info-box"><b>${t('Army:')}</b> ${t('Tap the ground to move (in formation). Tap an enemy to attack it. Use the attack-move button, then tap a target point.')}</div>`
           : `<div class="info-box"><b>${t('Army:')}</b> ${t('Right-click the ground to move (in formation). Right-click an enemy to attack it.')} ${t('Press {key} then click to attack-move. Stance {stance}, formation {formation}.', { key: 'Q', stance: 'C', formation: 'V' })}</div>`);
