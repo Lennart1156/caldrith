@@ -588,6 +588,174 @@ check('research: effect applied', g4.players[0].bonus.buildingHp > 1.1, `buildin
   check('difficulty: no free resources — easy and expert both start with the same set resources', !freeRes && startSame, `expert=${JSON.stringify(gStart.players[0].resources)} easy=${JSON.stringify(gStart.players[1].resources)}`);
 }
 
+// ---------- Test 7c: ship move orders — every ship type, clicks on land and unreachable water
+{
+  const shipCfg = (mapType = 'islands', seed = 777, over = {}) => ({
+    seed, mapType, mapSize: mapType === 'lakes' ? 88 : 64, gameSpeed: 1, victory: ['conquest'], startResources: 600,
+    startingVillagers: 3, startingScout: true, fog: false,
+    players: [
+      { name: 'A', civ: 'thalassara', team: 0, isAI: false },
+      { name: 'B', civ: 'valdoria', team: 1, isAI: false },
+    ], ...over,
+  });
+  const shipTypes = ['fishing_boat', 'transport_ship', 'warship', 'advanced_warship', 'trade_ship', 'thalassara_reaver'];
+  const onShipWater = (g, u) => g.costShip[Math.floor(u.y / TS) * g.w + Math.floor(u.x / TS)] > 0;
+
+  const baseMap = new Game(shipCfg());
+  const W = baseMap.w, H = baseMap.h;
+  // Largest connected sea, with no corner cutting, for open-water move targets.
+  const seaSeen = new Uint8Array(W * H);
+  let sea = [];
+  for (let i = 0; i < W * H; i++) {
+    if (baseMap.costShip[i] <= 0 || seaSeen[i]) continue;
+    const q = [i]; seaSeen[i] = 1;
+    for (let h = 0; h < q.length; h++) {
+      const c = q[h], cx = c % W, cy = (c / W) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const ni = ny * W + nx;
+        if (seaSeen[ni] || baseMap.costShip[ni] <= 0) continue;
+        if (dx && dy && (baseMap.costShip[cy * W + nx] <= 0 || baseMap.costShip[ny * W + cx] <= 0)) continue;
+        seaSeen[ni] = 1; q.push(ni);
+      }
+    }
+    if (q.length > sea.length) sea = q;
+  }
+  const openStart = sea[Math.floor(sea.length / 2)];
+  const openSx = (openStart % W + 0.5) * TS, openSy = (((openStart / W) | 0) + 0.5) * TS;
+  let openDest = null, openBest = 0;
+  for (const i of sea) {
+    const x = (i % W + 0.5) * TS, y = (((i / W) | 0) + 0.5) * TS, d = Math.hypot(x - openSx, y - openSy);
+    if (d > 8 * TS && d < 16 * TS && d > openBest) { openBest = d; openDest = { x, y }; }
+  }
+  let allMoved = true; const openDetail = [];
+  for (const type of shipTypes) {
+    const g = new Game(shipCfg()); g.players[0].age = 3; g.players[0].autoAssign = false;
+    const u = g.addUnit(type, 0, openSx, openSy);
+    const ok = g.act(0, { type: 'order', units: [u.id], order: { type: 'move', x: openDest.x, y: openDest.y, form: 'box' } });
+    step(g, 20, false);
+    const moved = Math.hypot(u.x - openSx, u.y - openSy);
+    const arrived = Math.hypot(u.x - openDest.x, u.y - openDest.y) < TS;
+    if (!ok || moved < 5 * TS || !arrived || !onShipWater(g, u) || u.order.type !== 'idle') allMoved = false;
+    openDetail.push(`${type}:${Math.round(moved)}px/${u.order.type}`);
+  }
+  check('ship move: every ship type (fishing, transport, war, advanced war, trade, unique) follows a move order and arrives on open water', allMoved, openDetail.join(', '));
+
+  // A far-inland click must move a ship to the closest water.
+  let far = null, farWater = null;
+  for (let ty = 7; ty < H - 7 && !far; ty++) {
+    for (let tx = 7; tx < W - 7 && !far; tx++) {
+      if (baseMap.costLand[ty * W + tx] <= 0) continue;
+      let waterNear = false;
+      for (let dy = -7; dy <= 7 && !waterNear; dy++) for (let dx = -7; dx <= 7; dx++) {
+        if (baseMap.costShip[(ty + dy) * W + tx + dx] > 0) { waterNear = true; break; }
+      }
+      if (!waterNear) far = { tx, ty };
+    }
+  }
+  let farBest = 1e18;
+  for (let i = 0; i < W * H; i++) {
+    if (baseMap.costShip[i] <= 0) continue;
+    const dx = (i % W) - far.tx, dy = ((i / W) | 0) - far.ty, d = dx * dx + dy * dy;
+    if (d < farBest) { farBest = d; farWater = { x: i % W, y: (i / W) | 0 }; }
+  }
+  // Start a few water tiles away in the same sea, so the move is visible.
+  const reach = new Int16Array(W * H).fill(-1);
+  const farStartI = farWater.y * W + farWater.x;
+  reach[farStartI] = 0; const rq = [farStartI];
+  for (let h = 0; h < rq.length; h++) {
+    const c = rq[h], cx = c % W, cy = (c / W) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      const ni = ny * W + nx;
+      if (reach[ni] >= 0 || baseMap.costShip[ni] <= 0) continue;
+      reach[ni] = reach[c] + 1; rq.push(ni);
+    }
+  }
+  let shoreStart = null, shoreBest = 99;
+  for (let i = 0; i < W * H; i++) {
+    if (reach[i] <= 0) continue;
+    const d = Math.hypot((i % W) - farWater.x, ((i / W) | 0) - farWater.y);
+    const delta = Math.abs(d - 5);
+    if (d >= 3.5 && d <= 7 && delta < shoreBest) { shoreBest = delta; shoreStart = { x: i % W, y: (i / W) | 0 }; }
+  }
+  let inlandOk = true; const inlandDetail = [];
+  for (const type of shipTypes) {
+    const g = new Game(shipCfg()); g.players[0].age = 3; g.players[0].autoAssign = false;
+    const sx = (shoreStart.x + 0.5) * TS, sy = (shoreStart.y + 0.5) * TS;
+    const u = g.addUnit(type, 0, sx, sy);
+    const ok = g.act(0, { type: 'order', units: [u.id], order: { type: 'move', x: (far.tx + 0.5) * TS, y: (far.ty + 0.5) * TS, form: 'box' } });
+    step(g, 25, false);
+    const moved = Math.hypot(u.x - sx, u.y - sy);
+    if (!ok || moved < 1.5 * TS || !onShipWater(g, u) || u.order.type !== 'idle') inlandOk = false;
+    inlandDetail.push(`${type}:${Math.round(moved)}px/${u.order.type}`);
+  }
+  check('ship move: every ship type moves to water when ordered onto land more than six tiles from the shore', inlandOk, inlandDetail.join(', '));
+
+  // Mixed group click onto land: all ships move and stay on water.
+  {
+    const g = new Game(shipCfg()); g.players[0].age = 3; g.players[0].autoAssign = false;
+    const spots = [{ x: shoreStart.x, y: shoreStart.y }];
+    for (let r = 1; r <= 4 && spots.length < 4; r++) for (let dy = -r; dy <= r && spots.length < 4; dy++) for (let dx = -r; dx <= r && spots.length < 4; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      const tx = shoreStart.x + dx, ty = shoreStart.y + dy;
+      if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
+      if (baseMap.costShip[ty * W + tx] > 0 && reach[ty * W + tx] >= 0) spots.push({ x: tx, y: ty });
+    }
+    const groupTypes = ['warship', 'transport_ship', 'fishing_boat', 'trade_ship'];
+    const ships = groupTypes.map((type, i) => g.addUnit(type, 0, (spots[i].x + 0.5) * TS, (spots[i].y + 0.5) * TS));
+    const before = ships.map(u => ({ x: u.x, y: u.y }));
+    const ok = g.act(0, { type: 'order', units: ships.map(u => u.id), order: { type: 'move', x: (far.tx + 0.5) * TS, y: (far.ty + 0.5) * TS, form: 'box' } });
+    step(g, 30, false);
+    const movedAll = ships.every((u, i) => Math.hypot(u.x - before[i].x, u.y - before[i].y) > 1.5 * TS && onShipWater(g, u) && u.order.type === 'idle');
+    check('ship move: a mixed group ordered onto far land moves together and every ship stops on water', ok && movedAll, ships.map((u, i) => `${u.type}:${Math.round(Math.hypot(u.x - before[i].x, u.y - before[i].y))}px/${u.order.type}`).join(', '));
+  }
+
+  // A ship ordered into a lake it cannot reach stops at the closest reachable water instead of looping in a move order.
+  {
+    const lm = new Game(shipCfg('lakes', 42));
+    const LW = lm.w, LH = lm.h;
+    const comp = new Int32Array(LW * LH).fill(-1); const comps = [];
+    for (let i = 0; i < LW * LH; i++) {
+      if (lm.costShip[i] <= 0 || comp[i] >= 0) continue;
+      const id = comps.length, q = [i]; comp[i] = id;
+      for (let h = 0; h < q.length; h++) {
+        const c = q[h], cx = c % LW, cy = (c / LW) | 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= LW || ny >= LH) continue;
+          const ni = ny * LW + nx;
+          if (comp[ni] >= 0 || lm.costShip[ni] <= 0) continue;
+          comp[ni] = id; q.push(ni);
+        }
+      }
+      comps.push(q);
+    }
+    comps.sort((a, b) => b.length - a.length);
+    const fromI = comps[0][Math.floor(comps[0].length / 2)];
+    let toI = comps[1][0], toBest = 1e18;
+    for (let k = 1; k < comps.length; k++) for (const i of comps[k]) {
+      const dx = (i % LW) - (fromI % LW), dy = ((i / LW) | 0) - ((fromI / LW) | 0), d = dx * dx + dy * dy;
+      if (d < toBest) { toBest = d; toI = i; }
+    }
+    let unreachableOk = true; const unreachableDetail = [];
+    for (const type of ['warship', 'fishing_boat']) {
+      const g = new Game(shipCfg('lakes', 42));
+      const sx = (fromI % LW) + 0.5, sy = ((fromI / LW) | 0) + 0.5;
+      const tx = (toI % LW) + 0.5, ty = ((toI / LW) | 0) + 0.5;
+      const u = g.addUnit(type, 0, sx * TS, sy * TS);
+      const ok = g.act(0, { type: 'order', units: [u.id], order: { type: 'move', x: tx * TS, y: ty * TS, form: 'box' } });
+      step(g, 80, false);
+      const moved = Math.hypot(u.x - sx * TS, u.y - sy * TS);
+      if (!ok || moved < 2 * TS || u.order.type !== 'idle' || u.pathPending || !onShipWater(g, u)) unreachableOk = false;
+      unreachableDetail.push(`${type}:${Math.round(moved)}px/${u.order.type}${u.pathPending ? '/pending' : ''}`);
+    }
+    check('ship move: a ship sent to unreachable water sails to the closest reachable water and stops idle', unreachableOk, unreachableDetail.join(', '));
+  }
+}
+
 // ---------- Test 8: seeded AI-vs-AI matches on Islands and Archipelago reach conquest by sea
 const NAVAL_MATCHES = [
   { seed: 777, mapType: 'islands', dA: 'hard', pA: 'aggressive', dB: 'normal', pB: 'defensive' },

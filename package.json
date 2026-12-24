@@ -1,9 +1,9 @@
 {
   "name": "caldrith",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "type": "module",
-  "description": "Caldrith 3.0.0 — The Shared Crown Update: a browser real-time strategy game with a living historical Grand Strategy mode, shared campaigns for friends on one 2D/3D world map and a clearer battlefield",
+  "description": "Caldrith 3.1.0 — The Fleet Repair Update: a browser real-time strategy game with working Classic RTS ship movement, a living historical Grand Strategy mode, shared campaigns for friends and one 2D/3D world map",
   "license": "MIT",
   "homepage": "https://lennart1156.github.io/caldrith/",
   "repository": {

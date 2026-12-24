@@ -32,7 +32,7 @@ export function updateGame(g, dt) {
     if (u.failT > 5) { u.failT = 0; g.applyOrder(u.owner, [u.id], { type: 'stop' }); panicRelocate(g, u); continue; }
     try {
       if (u.type === 'villager') updateVillager(g, u, dt);
-      else if (u.type === 'fishing_boat') updateGather(g, u, dt);
+      else if (u.type === 'fishing_boat') updateFishingBoat(g, u, dt);
       else if (u.type === 'trade_cart' || u.type === 'trade_ship') updateTrader(g, u, dt);
       else updateCombatUnit(g, u, dt);
     } catch (err) {
@@ -366,11 +366,15 @@ function processPathQueue(g) {
       if (st) { sx = st.x; sy = st.y; }
     }
     let tiles = pf.find(cost, g.gateOwner, u.owner, sx, sy, req.gx, req.gy, 20000, grid.minCost);
+    let altGoal = null;
     if (!tiles || tiles.length === 0) {
       // Goal tile is unreachable (for example a passable pocket behind trees): aim for the nearest reachable tile instead.
       const fx = clamp(Math.floor(req.finalX / TS), 0, g.w - 1), fy = clamp(Math.floor(req.finalY / TS), 0, g.h - 1);
       const alt = pf.reachableGoal(cost, g.gateOwner, u.owner, sx, sy, fx, fy);
-      if (alt && (alt.x !== req.gx || alt.y !== req.gy)) tiles = pf.find(cost, g.gateOwner, u.owner, sx, sy, alt.x, alt.y, 20000, grid.minCost);
+      if (alt && (alt.x !== req.gx || alt.y !== req.gy)) {
+        tiles = pf.find(cost, g.gateOwner, u.owner, sx, sy, alt.x, alt.y, 20000, grid.minCost);
+        if (tiles && tiles.length) altGoal = alt;
+      }
     }
     u.pathPending = false;
     if (!tiles || tiles.length === 0) {
@@ -413,6 +417,16 @@ function processPathQueue(g) {
       if (nc >= req.oldCost * (1 - PATH_RULES.switchMargin)) {
         u.pathEpoch = g.pathEpoch; u.routeEpoch = g.routeEpoch;
         continue;
+      }
+    }
+    // A ship ordered across land or to another sea sails to the closest water tile it can reach and stops there.
+    if (altGoal && req.ship) {
+      const ord = u.order;
+      if (ord && (ord.type === 'move' || ord.type === 'attackMove')) {
+        const ax = (altGoal.x + 0.5) * TS, ay = (altGoal.y + 0.5) * TS;
+        ord.x = ax; ord.y = ay; ord.cx = ax; ord.cy = ay;
+        u.dest = { x: ax, y: ay };
+        u.pathGoalX = ax; u.pathGoalY = ay;
       }
     }
     u.path = pts; u.pathIdx = 0; u.stuckT = 0; u.lastX = u.x; u.lastY = u.y;
@@ -1021,6 +1035,17 @@ function updateVillager(g, u, dt) {
   if (p.autoAssign && u.order.type === 'idle') {
     assignIdleVillagers(g, u.owner, null);
   }
+}
+
+// Fishing boats follow normal move orders like other ships; otherwise they gather from shoals.
+function updateFishingBoat(g, u, dt) {
+  const type = u.order && u.order.type;
+  if (type === 'move' || type === 'attackMove' || type === 'patrol') {
+    u.working = false;
+    handleOrderMovement(g, u, dt);
+    return;
+  }
+  updateGather(g, u, dt);
 }
 
 function updateGather(g, u, dt) {

@@ -2,16 +2,14 @@
 // Node-only: uses the real simulation, the real renderer drawing methods with a recording 2D context stub,
 // and the pure UI helper functions. It never changes simulation rules, balance, saves or the multiplayer protocol.
 // Usage: node tools/battletest.mjs
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Game } from '../src/game.js';
 import { updateGame } from '../src/sim.js';
 import { initAllAI, updateAI } from '../src/ai.js';
 import { TS, UNITS, BUILDINGS } from '../src/config.js';
 import { stateDigest, sanitizeAction } from '../src/mp_protocol.js';
+import de from '../src/lang/de.js';
+import pl from '../src/lang/pl.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DT = 1 / 30;
 
 // Minimal browser stubs so the renderer and UI modules can be imported in Node.
@@ -247,12 +245,11 @@ section('HUD: mixed-army summary, hover status model, order confirmations and ho
   app.hover = sp; app.paused = true; UI.prototype.updateHoverCard.call(stubUi, app);
   check('hover card hides while the game is paused', classes.has('hidden'));
 
-  // Pending translation snippets for the seven new strings.
-  const pending = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/i18n-pending/classic.json'), 'utf8'));
+  // The seven new strings must be in the full German and Polish dictionaries with matching placeholders.
   const newKeys = ['Combined health', 'Move: {n} units · {formation}', 'Attack-move: {n} units · {formation}', 'Patrol: {n} units', 'Stop: {n} units', 'Guard: {n} units', 'Group {n}: {count} units · {comp}'];
   const ph = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join(',');
-  check('all seven new English strings have pending German and Polish translations with matching placeholders',
-    newKeys.every(k => pending[k] && pending[k].de && pending[k].pl && ph(pending[k].de) === ph(k) && ph(pending[k].pl) === ph(k)));
+  check('all seven new English strings have German and Polish translations with matching placeholders',
+    newKeys.every(k => de[k] && pl[k] && ph(de[k]) === ph(k) && ph(pl[k]) === ph(k)));
 }
 
 // =================================================================== 4. real simulation: mixed-army targeting

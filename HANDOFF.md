@@ -1,6 +1,6 @@
 # Caldrith: The Ages of Civilization — developer handoff
 
-Caldrith: The Ages of Civilization is a browser strategy game written in plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step. Made by Lennart1156 and Freebuff 🤞. **Current version: 3.0.0** (The Shared Crown Update; Grand Strategy save schema 7, compatible with older saves).
+Caldrith: The Ages of Civilization is a browser strategy game written in plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step. Made by Lennart1156 and Freebuff 🤞. **Current version: 3.1.0** (The Fleet Repair Update; Classic RTS boat movement repair; Grand Strategy save schema 7, compatible with older saves).
 
 - Repository: <https://github.com/Lennart1156/caldrith>
 - Project page: <https://lennart1156.github.io/caldrith/>
@@ -11,7 +11,7 @@ Caldrith: The Ages of Civilization is a browser strategy game written in plain J
 
 ```
 node tools/server.mjs 3000      # http://localhost:3000  (landing page; /game.html or /strategy.html)
-node tools/simtest.mjs          # Classic RTS headless checks — ALL CHECKS PASSED, exit 0 (290 PASS lines, includes 2.3.0 victory-threat regression)
+node tools/simtest.mjs          # Classic RTS headless checks — ALL CHECKS PASSED, exit 0 (294 PASS lines, includes Test 7c boat movement and 2.3.0 victory-threat regression)
 node tools/gstest.mjs           # Grand Strategy headless checks — 536 passed / 0 failed
 node tools/modtest.mjs          # modding layer checks — 299 passed / 0 failed
 node tools/savetest.mjs         # extreme save tests, Classic + GS — 82 passed / 0 failed / 2 skipped
@@ -39,6 +39,13 @@ node tools/profstest.mjs        # reproducible Grand Strategy profiler (10/30/50
 - `tools/` — static server + WebSocket relay, simulation tests (`simtest.mjs`, `gstest.mjs`, `modtest.mjs`), balance study, language check, icon generators (`makeicons.mjs`, `makeuiicons.mjs`, `makeheraldry.mjs`).
 - `BALANCE_REPORT.md` — latest Classic RTS 57-match balance report.
 - `shots/` — local screenshots and test captures. **Not in git** (see `.gitignore`).
+
+## What changed in 3.1.0
+
+- **Classic RTS — boat movement repair:** `updateFishingBoat` in `src/sim.js` sends fishing boats through `handleOrderMovement` for `move`, `attackMove` and `patrol` orders; they keep `updateGather` only for automatic fishing. `shipFallback` and `nearestPassable(costShip, ..., max(w,h))` in `src/game.js` resolve ship move clicks on land to the nearest water, and ship orders store the resolved water tile. `processPathQueue` tracks `altGoal` when a reachable fallback is used and rewrites ship `move`/`attackMove` orders, destination and path goal to that water tile, so ships stop idle at the closest reachable water instead of looping.
+- **Tests:** `tools/simtest.mjs` Test 7c adds 4 checks: all six ship types (`fishing_boat`, `transport_ship`, `warship`, `advanced_warship`, `trade_ship`, `thalassara_reaver`) move on open water and idle; all six clicked far inland move to water and idle; a mixed group ordered far inland moves; a ship ordered to unreachable water moves toward it and stops idle. Total 294 PASS lines, fixed-seed digest stays `aa017c82`. `tools/battletest.mjs` reads the current `de`/`pl` dictionaries instead of the removed `docs/i18n-pending/classic.json`; 42 passed / 0 failed. `gstest` version assertion updated to 3.1.0; schema stays 7.
+- **Version and docs:** `package.json` 3.1.0, `GS_GAME_VERSION = '3.1.0'`, `index.html`, README and this handoff; new `docs/RELEASE_NOTES_3.1.0.md` and `docs/QA_REPORT_3.1.0.md`; DEVELOPMENT_CHECKLIST section 23.
+- **Limits:** no browser or Chromium in the VM, so the Classic RTS click-and-sail behaviour, minimap and HUD were not visually verified; movement is covered by headless simulation checks only. No UI strings or balance values changed.
 
 ## What changed in 3.0.0
 
@@ -115,6 +122,14 @@ node tools/profstest.mjs        # reproducible Grand Strategy profiler (10/30/50
 - **Modding:** validated JSON mod packs (`caldrith-gs-mod/1`) with transactional apply/rollback. Runtime add/replace for techs, focuses, events, decisions, buildings, templates and map modes; boot sections for terrains, governments, estates, laws and victories. Load/remove in Settings; packs persist in `localStorage.gs_mods` and reload at startup via `loadBootMods()`. See `MODDING.md`.
 - **Saves:** `gs_save_1..6`, `gs_save_auto`, `gs_save_quick`, settings `gs_settings`; schema 5 with migration from every older schema (schema 1 adds construction/frontlines/battle reports/victory/port; schema 2 adds rivals/memories/map history/historyYear; schema 3 adds projects, active project, chains, resource balance/shortages, overextension, loans, coalitions, conferences, landmarks, net migration; schema 4 adds inflation, crisis, civil-war, intel, chronicle, minority, autonomy and siege fields; schema 5 adds demography, regional prices, diplomatic history and guarantees, bonds, credit rating/score, reconstruction, war toll, AI threat and war-preparation state and decision memory, and per-province independence, entrenchment, investment, rebuild progress, migration/refugee flows, demography and specialisation), untouched pre-migration backup `gs_save_backup_<slot>`, JSON export/import with readable errors, camera/map-mode/history/difficulty persistence (old saves load as Standard), corrupt-save reporting; Classic RTS `ec_*` keys untouched.
 - **Localisation:** English, Deutsch, Polski — 4,232 keys per language in 2.2.0 (4,197 in 2.1.0), 0 missing, 0 placeholder mismatches (unused extractor extras are listed by the checker). New data registries (AI difficulties, country difficulty, achievements, months, identity fields, 1.7.0 projects/roles/hubs/landmarks/chain events, 1.8.0 factions/crisis events/spy missions/general abilities/city identities and 1.9.0 autonomy stages, investment, AI decisions/reasons and grand strategies) are extracted automatically. Dynamic history, notification, province-history and AI-decision entries are stored as `key` + `vars` and rendered by `entryText()`; the 281 dotted dynamic keys have English defaults in `src/lang/en.js` (checked by `langcheck`) and full German and Polish translations. Old plain-text entries still translate as before.
+
+## Verified checks (3.1.0)
+
+- `node --check src/*.js src/grandstrategy/*.js src/renderer3d/*.js tools/*.mjs`: clean, exit 0.
+- `gstest` 536 passed / 0 failed, exit 0 (version 3.1.0, schema 7).
+- `simtest` ALL CHECKS PASSED, exit 0, **294 PASS lines / 0 failed**; fixed-seed digest stays `aa017c82`. Test 7c: all six ship types move on open water (494–496 px, idle), all six clicked far inland move to water (483 px, idle), a mixed group moves together (456–509 px, idle), and a ship sent to unreachable water stops at the closest reachable water (1,169–1,170 px, idle).
+- `battletest` 42 passed / 0 failed, exit 0. `langcheck` PASSED (DE/PL 4,467 keys each, 0 missing, 0 placeholder mismatches).
+- Not verified: any browser view of click-to-sail, selection, minimap or HUD; no Chromium/Chrome binary exists in the VM.
 
 ## Verified checks (3.0.0)
 

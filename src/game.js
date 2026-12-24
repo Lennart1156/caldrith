@@ -1124,6 +1124,8 @@ export class Game {
       const spacing = anyShip ? 38 : 23;
       const form = units.length > 1 ? (order.form || 'box') : 'single';
       const slots = formationSlots(units.length, form, spacing);
+      // A ship click can land far inland: resolve the closest water tile to the click once for the whole group.
+      let shipFallback = null, shipFallbackDone = false;
       // assign slots by proximity for tighter groups
       for (let i = 0; i < units.length; i++) {
         const u = units[i];
@@ -1134,10 +1136,19 @@ export class Game {
         const cg = u.isShip ? this.costShip : this.landCostFor(u.owner);
         const stx = clamp(Math.floor(sx / TS), 0, this.w - 1), sty = clamp(Math.floor(sy / TS), 0, this.h - 1);
         if (!this.paths.passable(cg, this.gateOwner, u.owner, sty * this.w + stx)) {
-          const np = this.paths.nearestPassable(cg, this.gateOwner, u.owner, stx, sty, 2);
+          let np = this.paths.nearestPassable(cg, this.gateOwner, u.owner, stx, sty, u.isShip ? 4 : 2);
+          if (!np && u.isShip) {
+            if (!shipFallbackDone) {
+              const dtx = clamp(Math.floor(dx / TS), 0, this.w - 1), dty = clamp(Math.floor(dy / TS), 0, this.h - 1);
+              shipFallback = this.paths.nearestPassable(this.costShip, this.gateOwner, u.owner, dtx, dty, Math.max(this.w, this.h));
+              shipFallbackDone = true;
+            }
+            np = shipFallback;
+          }
           if (np) { sx = (np.x + 0.5) * TS; sy = (np.y + 0.5) * TS; } else { sx = dx; sy = dy; }
         }
-        u.order = { type, x: sx, y: sy, form, cx: dx, cy: dy };
+        // Ships keep their resolved water slot as the fallback centre; a land group retries at the click centre.
+        u.order = { type, x: sx, y: sy, form, cx: u.isShip ? sx : dx, cy: u.isShip ? sy : dy };
         u.dest = { x: sx, y: sy };
         u.combatTarget = 0; u.targetId = 0; u.taskPhase = null; u.working = false; u.huntId = 0;
         u.path = []; u.pathIdx = 0; u.stuckT = 0; u.pathPending = false;
