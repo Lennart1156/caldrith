@@ -213,11 +213,13 @@ export function stateDigest(save) {
   for (const u of units) {
     p.push('U', u.id, u.owner, u.type, rnd(u.x), rnd(u.y), rnd(u.hp), rnd(u.maxHp), u.dead ? 1 : 0, u.garrison ? 1 : 0,
       u.order?.type || '-', u.order?.targetId || 0, rnd(u.carry?.amount), u.carry?.type || '-');
+    if (Array.isArray(u.cargo) && u.cargo.length) p.push('UC', u.id, u.cargo.slice().sort((a, b) => a - b).join('.'));
   }
   const buildings = Array.isArray(save.buildings) ? save.buildings.slice().sort((a, b) => a.id - b.id) : [];
   for (const b of buildings) {
     p.push('B', b.id, b.owner, b.type, rnd(b.hp), b.done ? 1 : 0, rnd(b.progress, 100), (b.queue || []).map(q => q.type).join('.'), b.research?.id || '-', b.advance?.to || 0,
       b.rally ? `${b.rally.type}:${rnd(b.rally.x)}:${rnd(b.rally.y)}:${b.rally.targetId || 0}:${b.rally.armyId || 0}` : '-');
+    if (Array.isArray(b.cargo) && b.cargo.length) p.push('BC', b.id, b.cargo.slice().sort((a, b) => a - b).join('.'));
   }
   const armies = Array.isArray(save.armies) ? save.armies.slice().sort((a, b) => a.id - b.id) : [];
   for (const a of armies) p.push('A', a.id, a.owner, (a.units || []).slice().sort((x, y) => x - y).join('.'), rnd(a.x), rnd(a.y));

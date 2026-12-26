@@ -59,6 +59,8 @@ export const BALANCE = {
   leash: 240,
   garrisonHeal: 0,
   tcShelter: 15,
+  towerGarrison: { watchtower: 4, fortified_tower: 6, castle: 8 },
+  towerGarrisonShare: 0.5,
   housePop: 5,
   basePop: 10,
   startUnits: { villagers: 3, scout: true },

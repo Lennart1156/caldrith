@@ -1,9 +1,9 @@
 {
   "name": "caldrith",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "private": true,
   "type": "module",
-  "description": "Caldrith 3.2.0 — The Ferry Update: a browser real-time strategy game with villagers boarding Transport Ships in Classic RTS, a living historical Grand Strategy mode, shared campaigns for friends and one 2D/3D world map",
+  "description": "Caldrith 3.3.0 — The Watchtower Update: a browser real-time strategy game with soldiers garrisoning Watchtowers, Fortified Towers and Castles in Classic RTS, a living historical Grand Strategy mode, shared campaigns for friends and one 2D/3D world map",
   "license": "MIT",
   "homepage": "https://lennart1156.github.io/caldrith/",
   "repository": {

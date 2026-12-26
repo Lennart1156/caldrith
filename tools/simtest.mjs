@@ -808,6 +808,124 @@ check('research: effect applied', g4.players[0].bonus.buildingHp > 1.1, `buildin
   check('villagers by boat: unload puts villagers and soldiers on land and empties the ship', unloadOk === true && boatL.cargo.length === 0 && onLand(vL1) && onLand(vL2) && onLand(sL), `cargo=${boatL.cargo.length}, v1=${vL1 ? vL1.order.type : 'gone'}, v2=${vL2 ? vL2.order.type : 'gone'}`);
 }
 
+// ---------- Test 7e: soldiers garrison Watchtowers and Castles
+{
+  const cfgT = {
+    seed: 777, mapType: 'plains', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 600,
+    startingVillagers: 3, startingScout: true, fog: false,
+    players: [
+      { name: 'A', civ: 'kaldmark', team: 0, isAI: false, difficulty: 'normal', personality: 'balanced' },
+      { name: 'B', civ: 'valdoria', team: 1, isAI: false, difficulty: 'normal', personality: 'balanced' },
+    ],
+  };
+  const gt = new Game(cfgT); initAllAI(gt);
+  gt.players[0].autoAssign = false; gt.players[0].age = 3; gt.refreshPlayer(0);
+  const tcT = gt.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const tcx = Math.floor(tcT.x / TS), tcy = Math.floor(tcT.y / TS);
+  const spotT = gt.findBuildSpot(0, 'watchtower', tcx, tcy, 8);
+  const spotT2 = gt.findBuildSpot(0, 'watchtower', tcx, tcy, 12);
+  check('tower garrison: free build spots for two Watchtowers exist', !!spotT && !!spotT2);
+  const tower = gt.addBuilding(0, 'watchtower', spotT.bx, spotT.by, { complete: true });
+  const tower2 = gt.addBuilding(0, 'watchtower', spotT2.bx, spotT2.by, { complete: true });
+  const nearT = (dx, dy = 0) => gt.findFreeSpotNear(tower.x + dx, tower.y + dy, false, 12, 0);
+  const p1 = nearT(70), p2 = nearT(28);
+  const s1 = gt.addUnit('swordsman', 0, p1.x, p1.y), a1 = gt.addUnit('archer', 0, p2.x, p2.y);
+  const fakeUnit = (o = {}) => ({ kind: 'unit', id: 9000, owner: 0, type: 'swordsman', isShip: false, garrison: 0, dead: false, atk: 8, ...o });
+  const fakeTower = (o = {}) => ({ kind: 'building', id: 9999, owner: 0, type: 'watchtower', done: true, dead: false, cargo: [], ...o });
+  check('tower garrison: only own land soldiers can enter; Watchtower, Fortified Tower and Castle hold 4, 6 and 8',
+    gt.canGarrison(tower, s1) && gt.canGarrison(tower, a1) && !gt.canGarrison(tower, fakeUnit({ type: 'villager' })) && !gt.canGarrison(tower, fakeUnit({ type: 'battering_ram' })) &&
+    !gt.canGarrison(tower, fakeUnit({ type: 'scout' })) && !gt.canGarrison(tower, fakeUnit({ type: 'transport_ship', isShip: true })) && !gt.canGarrison(tower, fakeUnit({ owner: 1 })) &&
+    !gt.canGarrison(tcT, s1) && gt.garrisonCapacity('watchtower') === 4 && gt.garrisonCapacity('fortified_tower') === 6 && gt.garrisonCapacity('castle') === 8 &&
+    gt.canGarrison(fakeTower({ type: 'castle', cargo: new Array(7).fill(0) }), s1) && !gt.canGarrison(fakeTower({ type: 'castle', cargo: new Array(8).fill(0) }), s1) &&
+    gt.canGarrison(fakeTower({ type: 'fortified_tower', cargo: new Array(5).fill(0) }), s1) && !gt.canGarrison(fakeTower({ type: 'fortified_tower', cargo: new Array(6).fill(0) }), s1));
+  const vT = gt.addUnit('villager', 0, p2.x, p2.y);
+  const gOrder = gt.act(0, { type: 'order', units: [s1.id, a1.id, vT.id], order: { type: 'garrison', targetId: tower.id } });
+  step(gt, 3, false);
+  const bonusT = gt.garrisonAttackBonus(tower);
+  check('tower garrison: soldiers walk into the tower, villagers stay out and the garrison adds attack',
+    gOrder === true && tower.cargo.length === 2 && tower.cargo.includes(s1.id) && tower.cargo.includes(a1.id) && s1.garrison === tower.id && a1.garrison === tower.id &&
+    s1.order.type === 'idle' && a1.order.type === 'idle' && vT.garrison === 0 && bonusT === Math.round((s1.atk + a1.atk) * BALANCE.towerGarrisonShare) && bonusT > 0,
+    `cargo=${tower.cargo.length}, bonus=${bonusT}`);
+  const pAdj = gt.findFreeSpotNear(tower2.x + 20, tower2.y, false, 10, 0);
+  const five = [];
+  for (let i = 0; i < 5; i++) five.push(gt.addUnit('swordsman', 0, pAdj.x, pAdj.y));
+  const capOrder = gt.act(0, { type: 'order', units: five.map(u => u.id), order: { type: 'garrison', targetId: tower2.id } });
+  step(gt, 2, false);
+  const outsideT = five.find(u => u.garrison !== tower2.id);
+  check('tower garrison: a Watchtower holds at most 4 soldiers and extra soldiers stay outside',
+    capOrder === true && tower2.cargo.length === 4 && five.filter(u => u.garrison === tower2.id).length === 4 && !!outsideT && !outsideT.dead,
+    `cargo=${tower2.cargo.length}, outside=${five.filter(u => !u.garrison).length}`);
+  const milLostBefore = gt.players[0].stats.militaryLost;
+  gt.removeBuilding(tower2, true);
+  check('tower garrison: a destroyed tower kills its garrison and counts the military losses',
+    five.filter(u => u.dead).length === 4 && !!outsideT && gt.byId.has(outsideT.id) && gt.players[0].stats.militaryLost - milLostBefore === 4,
+    `dead=${five.filter(u => u.dead).length}, lost=+${gt.players[0].stats.militaryLost - milLostBefore}`);
+  const pEnemy = gt.findFreeSpotNear(tower.x + 110, tower.y, false, 12, 1);
+  gt.addUnit('swordsman', 1, pEnemy.x, pEnemy.y);
+  let firedAtk = 0;
+  for (let i = 0; i < 30 && !firedAtk; i++) {
+    updateGame(gt, DT);
+    for (const pr of gt.projectiles) if (pr.srcType === 'watchtower' && pr.owner === 0) firedAtk = pr.atk;
+  }
+  check('tower garrison: a garrisoned tower fires a stronger shot', firedAtk === tower.atk + bonusT && bonusT > 0, `atk=${firedAtk} base=${tower.atk} bonus=${bonusT}`);
+  const snapT = JSON.parse(JSON.stringify(gt.serialize()));
+  const lt = new Game(cfgT, snapT);
+  const towerL = lt.byId.get(tower.id), s1L = lt.byId.get(s1.id), a1L = lt.byId.get(a1.id);
+  check('tower garrison: save/load keeps soldiers inside the tower and keeps the attack bonus',
+    !!towerL && towerL.cargo.length === 2 && towerL.cargo.includes(s1.id) && towerL.cargo.includes(a1.id) && !!s1L && s1L.garrison === tower.id && !!a1L && a1L.garrison === tower.id && lt.garrisonAttackBonus(towerL) === bonusT);
+  for (const ou of lt.units.slice()) if (ou.owner === 1 && ou.type === 'swordsman') lt.removeUnit(ou, { silent: true });
+  if (s1L) { s1L.stance = 'guard'; s1L.homeX = tower.x - 400; s1L.homeY = tower.y; }
+  const unloadT = lt.act(0, { type: 'order', units: [], order: { type: 'ungarrison', targetId: towerL.id } });
+  const s1Raw = lt.byId.get(s1.id);
+  const guardHomeFixed = !!s1Raw && !s1Raw.garrison && Math.abs(s1Raw.homeX - s1Raw.x) < 0.001 && Math.abs(s1Raw.homeY - s1Raw.y) < 0.001;
+  step(lt, 1, false);
+  const onLandT = (u) => !!u && !u.garrison && u.order.type === 'idle' && lt.costLand[Math.floor(u.y / TS) * lt.w + Math.floor(u.x / TS)] > 0;
+  const s1U = lt.byId.get(s1.id), a1U = lt.byId.get(a1.id);
+  check('tower garrison: Ungarrison puts soldiers on land with an idle order and empties the tower',
+    unloadT === true && towerL.cargo.length === 0 && onLandT(s1U) && onLandT(a1U) && lt.events.some(e => e.pid === 0 && /soldiers left the Watchtower/.test(e.text)),
+    `cargo=${towerL.cargo.length}, s1=${s1U ? s1U.order.type : 'gone'}, a1=${a1U ? a1U.order.type : 'gone'}`);
+  let guardEngaged = false, guardHpText = '';
+  if (s1U) {
+    const eSpot = lt.findFreeSpotNear(s1U.x + 55, s1U.y, false, 8, 1);
+    const eGuard = lt.addUnit('swordsman', 1, eSpot.x, eSpot.y);
+    const eHp0 = eGuard.hp;
+    step(lt, 1.5, false);
+    guardEngaged = s1U.combatTarget === eGuard.id || eGuard.hp < eHp0;
+    guardHpText = `hp ${eHp0} -> ${Math.round(eGuard.hp)}`;
+  }
+  check('tower garrison: a guard-stance soldier guards its new post after ungarrison', guardHomeFixed && guardEngaged, `home=${guardHomeFixed} engaged=${guardEngaged} ${guardHpText}`);
+  const delOk = gt.act(0, { type: 'delete', ids: [s1.id] });
+  const a1Still = gt.byId.get(a1.id);
+  check('tower garrison: deleting a garrisoned soldier clears its cargo slot and attack bonus',
+    delOk === true && !gt.byId.has(s1.id) && tower.cargo.length === 1 && !tower.cargo.includes(s1.id) && gt.garrisonAttackBonus(tower) === Math.round((a1Still ? a1Still.atk : 0) * BALANCE.towerGarrisonShare),
+    `cargo=${tower.cargo.length}, bonus=${gt.garrisonAttackBonus(tower)}`);
+  const gcT = new Game(cfgT); gcT.players[0].age = 3; gcT.refreshPlayer(0);
+  const findSpotFor = (type, size) => {
+    for (let y = 1; y < gcT.h - size - 1; y++) for (let x = 1; x < gcT.w - size - 1; x++) if (gcT.canPlace(0, type, x, y)) return { bx: x, by: y };
+    return null;
+  };
+  const fSpot = findSpotFor('fortified_tower', 1), cSpot = findSpotFor('castle', 4);
+  const fort = fSpot ? gcT.addBuilding(0, 'fortified_tower', fSpot.bx, fSpot.by, { complete: true }) : null;
+  const cast = cSpot ? gcT.addBuilding(0, 'castle', cSpot.bx, cSpot.by, { complete: true }) : null;
+  const fillGarrison = (b, type, n) => {
+    if (!b) return 0;
+    const pos = gcT.findFreeSpotNear(b.x, b.y, false, 12, 0);
+    const ids = [];
+    for (let i = 0; i < n; i++) ids.push(gcT.addUnit(type, 0, pos.x, pos.y).id);
+    gcT.act(0, { type: 'order', units: ids, order: { type: 'garrison', targetId: b.id } });
+    step(gcT, 3, false);
+    return (b.cargo || []).length;
+  };
+  const fCount = fillGarrison(fort, 'archer', 6), cCount = fillGarrison(cast, 'swordsman', 8);
+  const fUnit = fort && fort.cargo.length ? gcT.byId.get(fort.cargo[0]) : null;
+  const cUnit = cast && cast.cargo.length ? gcT.byId.get(cast.cargo[0]) : null;
+  check('tower garrison: real Fortified Towers hold 6 soldiers and Castles hold 8 with a scaled attack bonus',
+    !!fort && !!cast && fCount === 6 && cCount === 8 && !!fUnit && !!cUnit &&
+    gcT.garrisonAttackBonus(fort) === Math.round(6 * fUnit.atk * BALANCE.towerGarrisonShare) &&
+    gcT.garrisonAttackBonus(cast) === Math.round(8 * cUnit.atk * BALANCE.towerGarrisonShare),
+    `fort=${fCount} bonus=${fort ? gcT.garrisonAttackBonus(fort) : 0}, castle=${cCount} bonus=${cast ? gcT.garrisonAttackBonus(cast) : 0}`);
+}
+
 // ---------- Test 8: seeded AI-vs-AI matches on Islands and Archipelago reach conquest by sea
 const NAVAL_MATCHES = [
   { seed: 777, mapType: 'islands', dA: 'hard', pA: 'aggressive', dB: 'normal', pB: 'defensive' },

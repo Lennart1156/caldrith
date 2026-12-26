@@ -8,14 +8,14 @@ import de from './lang/de.js';
 import pl from './lang/pl.js';
 registerDict('de', de); registerDict('pl', pl);
 import { fmtTime } from './util.js';
-import { Game, isMilitaryUnitType } from './game.js';
+import { Game, isMilitaryUnitType, isGarrisonUnitType, TOWER_GARRISON_TYPES } from './game.js';
 import { updateGame } from './sim.js';
 import { initAllAI, createAIState, updateAI } from './ai.js';
 import { Renderer } from './renderer.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { Net } from './net.js';
-import { UI, DEFAULT_SETTINGS, DEFAULT_KEYS, orderFeedbackText, selectionSummary, stanceLabel, shipLoadCandidates } from './ui.js';
+import { UI, DEFAULT_SETTINGS, DEFAULT_KEYS, orderFeedbackText, selectionSummary, stanceLabel, shipLoadCandidates, garrisonCandidates } from './ui.js';
 import { CAMPAIGN_BY_ID, buildCampaignMatch, initCampaignState, updateCampaign, saveCampaignProgress } from './campaign.js';
 import { buildMultiplayerCfg, HostSession, ClientSession } from './mp_protocol.js';
 import { readClassicSave, writeClassicSave, listClassicSaves, deleteClassicSave } from './save_slots.js';
@@ -738,6 +738,11 @@ const main = {
       else if (ent.kind === 'building' && isOwn && ent.done && ent.hp < ent.maxHp && vill.length) { order = { type: 'repair', targetId: ent.id }; who = vill.map(u => u.id); }
       else if (ent.kind === 'building' && isOwn && ent.done && BUILDINGS[ent.type].farm && vill.length) { order = { type: 'gather', targetId: ent.id }; who = vill.map(u => u.id); }
       else if (ent.kind === 'building' && isOwn && ent.done && ent.type === 'town_center' && vill.length) { order = { type: 'garrison', targetId: ent.id }; who = vill.map(u => u.id); }
+      else if (ent.kind === 'building' && isOwn && ent.done && TOWER_GARRISON_TYPES.has(ent.type)) {
+        const gc = garrisonCandidates(units, ent);
+        const trySoldiers = gc.length ? gc : units.filter(u => isGarrisonUnitType(u.type));
+        if (trySoldiers.length) { order = { type: 'garrison', targetId: ent.id }; who = trySoldiers.map(u => u.id); }
+      }
       else if (ent.kind === 'unit' && isOwn && cap) {
         const board = shipLoadCandidates(units, ent);
         if (board.length) { order = { type: 'load', targetId: ent.id }; who = board.map(u => u.id); }

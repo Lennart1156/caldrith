@@ -4567,4 +4567,12 @@ export default {
  "Connection lost. The shared campaign is paused locally.": "Utracono połączenie. Wspólna kampania jest wstrzymana lokalnie.",
  "Connection lost. Reconnecting failed.": "Utracono połączenie. Ponowne połączenie nie powiodło się.",
  "Connection lost. Reconnecting…": "Utracono połączenie. Ponowne łączenie…",
+ "Taking shelter": "Szuka schronienia",
+ "Entering the garrison": "Wchodzi do garnizonu",
+ "Sends the garrisoned soldiers outside.": "Wysyła żołnierzy z garnizonu na zewnątrz.",
+ "{n} soldiers left the {name}.": "{n} żołnierzy opuściło {name}.",
+ "{name} cannot reach the tower.": "{name} nie może dotrzeć do wieży.",
+ "Right-click your Watchtower, Fortified Tower or Castle to garrison soldiers.": "Kliknij prawym przyciskiem swoją Wieżę strażniczą, Wzmocnioną wieżę lub Zamek, aby rozmieścić żołnierzy.",
+ "Tap your Watchtower, Fortified Tower or Castle to garrison soldiers.": "Dotknij swojej Wieży strażniczej, Wzmocnionej wieży lub Zamku, aby rozmieścić żołnierzy.",
+ "Each garrisoned soldier adds half its attack to the tower shot.": "Każdy żołnierz w garnizonie dodaje połowę swojego ataku do strzału wieży.",
 };

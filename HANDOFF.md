@@ -1,6 +1,6 @@
 # Caldrith: The Ages of Civilization — developer handoff
 
-Caldrith: The Ages of Civilization is a browser strategy game written in plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step. Made by Lennart1156 and Freebuff 🤞. **Current version: 3.2.0** (The Ferry Update; villagers board Transport Ships and an Unload button in Classic RTS; game tester Luis credited; Grand Strategy save schema 7, compatible with older saves).
+Caldrith: The Ages of Civilization is a browser strategy game written in plain JavaScript modules (Canvas 2D, WebGL2, Web Audio). No packages, no build step. Made by Lennart1156 and Freebuff 🤞. **Current version: 3.3.0** (The Watchtower Update; soldiers garrison Watchtowers, Fortified Towers and Castles in Classic RTS with an Ungarrison button; game tester Luis credited; Grand Strategy save schema 7, compatible with older saves).
 
 - Repository: <https://github.com/Lennart1156/caldrith>
 - Project page: <https://lennart1156.github.io/caldrith/>
@@ -11,7 +11,7 @@ Caldrith: The Ages of Civilization is a browser strategy game written in plain J
 
 ```
 node tools/server.mjs 3000      # http://localhost:3000  (landing page; /game.html or /strategy.html)
-node tools/simtest.mjs          # Classic RTS headless checks — ALL CHECKS PASSED, exit 0 (300 PASS lines, includes Test 7c boat movement, Test 7d villager boarding and 2.3.0 victory-threat regression)
+node tools/simtest.mjs          # Classic RTS headless checks — ALL CHECKS PASSED, exit 0 (311 PASS lines, includes Test 7c boat movement, Test 7d villager boarding, Test 7e tower garrisons and 2.3.0 victory-threat regression)
 node tools/gstest.mjs           # Grand Strategy headless checks — 536 passed / 0 failed
 node tools/modtest.mjs          # modding layer checks — 299 passed / 0 failed
 node tools/savetest.mjs         # extreme save tests, Classic + GS — 82 passed / 0 failed / 2 skipped
@@ -19,11 +19,11 @@ node tools/multiplayer-test.mjs # real Net/Game/relay multiplayer suite — 133 
 node tools/stresstest.mjs       # AI/simulation stress — 120 passed / 0 failed
 node tools/balancetest.mjs      # Grand Strategy observer-AI balance matrix (192 provinces, 50y) -> docs/BALANCE_REPORT_2.4.0.md (13 jobs; runtime in the QA report)
 node tools/balance.mjs --workers=2 --out=BALANCE_REPORT.md --verify  # Classic RTS 57-match study (re-run in 2.4.0; 57/57 matches completed in 280.8 s; determinism PASS)
-node tools/langcheck.mjs        # English dynamic defaults + German/Polish dictionaries: 4,473 keys each, 0 missing (--emit rebuilds tools/langkeys.json)
+node tools/langcheck.mjs        # English dynamic defaults + German/Polish dictionaries: 4,481 keys each, 0 missing (--emit rebuilds tools/langkeys.json)
 node tools/gsmp-test.mjs        # Grand Strategy shared campaigns over the real relay: 31 passed / 0 failed
 node tools/maptest.mjs          # map readability, colour-blind, routes/labels and budget: 41 passed / 0 failed
 node tools/a11ytest.mjs         # keyboard navigation and accessibility helpers: 63 passed / 0 failed
-node tools/battletest.mjs       # Classic battle readability and order feedback: 43 passed / 0 failed
+node tools/battletest.mjs       # Classic battle readability and order feedback: 46 passed / 0 failed
 node tools/profstest.mjs        # reproducible Grand Strategy profiler (10/30/50 years, budgets; ~6 min)
 ```
 
@@ -39,6 +39,16 @@ node tools/profstest.mjs        # reproducible Grand Strategy profiler (10/30/50
 - `tools/` — static server + WebSocket relay, simulation tests (`simtest.mjs`, `gstest.mjs`, `modtest.mjs`), balance study, language check, icon generators (`makeicons.mjs`, `makeuiicons.mjs`, `makeheraldry.mjs`).
 - `BALANCE_REPORT.md` — latest Classic RTS 57-match balance report.
 - `shots/` — local screenshots and test captures. **Not in git** (see `.gitignore`).
+
+## What changed in 3.3.0
+
+- **Classic RTS — tower and castle garrisons:** `TOWER_GARRISON_TYPES` and `isGarrisonUnitType` in `src/game.js` define Watchtower, Fortified Tower and Castle garrisons for infantry, archers and cavalry. Watchtowers hold 4 soldiers, Fortified Towers 6 and Castles 8 (`BALANCE.towerGarrison`); villagers, scouts, siege engines, ships and foreign units cannot enter. `Game.canGarrison`, `garrisonReach`, `garrisonCapacity` and `enterGarrison` manage entry. `applyOrder` accepts a `garrison` order for these buildings and sends soldiers with an `enter` order; `updateEnterGarrison` in `src/sim.js` walks them to the building. Entering detaches a soldier from its field army. `garrisonAttackBonus` sums half of each garrisoned soldier's current attack (`BALANCE.towerGarrisonShare`); `updateBuildings` adds this bonus to the tower's projectile attack. `removeBuilding` kills the garrison with the building and counts the military losses. `ungarrisonBuilding` and the existing `ungarrison` order put soldiers on land with an idle order; the message now names the tower.
+- **Controls and UI:** `garrisonCandidates` in `src/ui.js` checks the selected soldiers and free capacity. `src/main.js` right-click on an own completed tower or castle sends selected soldiers inside; `src/input.js` touch tap does the same. The selection panel shows `Garrison: n / cap` and `Attack: base (+bonus)`; the command panel of a tower or castle has a **Garrison** column with the count, the bonus rule and an **Ungarrison** button when soldiers are inside. Army hints on mouse and touch mention tower garrisons; `unitTaskName` shows `Entering the garrison` and `Taking shelter` while units walk inside.
+- **Multiplayer state digest:** `stateDigest` in `src/mp_protocol.js` now appends building cargo and unit cargo tokens only when a cargo list is not empty. The pre-3.0.0 fixed-seed digest stays `aa017c82`, and a desync in tower or transport cargo is now detected.
+- **i18n:** eight new keys (`Taking shelter`, `Entering the garrison`, `Sends the garrisoned soldiers outside.`, `{n} soldiers left the {name}.`, `{name} cannot reach the tower.`, `Right-click your Watchtower, Fortified Tower or Castle to garrison soldiers.`, `Tap your Watchtower, Fortified Tower or Castle to garrison soldiers.`, `Each garrisoned soldier adds half its attack to the tower shot.`); dictionaries now 4,481 keys each; `tools/langkeys.json` re-emitted.
+- **Tests:** `tools/simtest.mjs` Test 7e adds 11 checks (build spots, eligibility and capacities 4/6/8, soldiers enter and add attack, Watchtower cap 4 with extras outside, destroyed tower kills its garrison and counts losses, stronger tower shot, save/load keeps the garrison, Ungarrison lands soldiers and empties the tower, a guard-stance soldier uses its new post after leaving, deleting a garrisoned soldier clears its cargo slot, and real Fortified Towers/Castles hold 6/8 with a scaled attack bonus). Total 311 PASS lines. `tools/battletest.mjs` adds 2 `garrisonCandidates` checks and 1 cargo-digest check covering building and unit cargo; 46 passed / 0 failed, fixed-seed digest `aa017c82`. `tools/gstest.mjs` version assertion updated to 3.3.0; schema stays 7.
+- **Version and docs:** `package.json` 3.3.0, `GS_GAME_VERSION = '3.3.0'`, `index.html`, README, ARCHITECTURE, DEVELOPMENT_CHECKLIST section 25 and this handoff; new `docs/RELEASE_NOTES_3.3.0.md` and `docs/QA_REPORT_3.3.0.md`.
+- **Limits:** no browser or Chromium in the VM, so right-click and touch garrisoning, the garrison count, the Ungarrison button, the hints and the attack bonus display were not viewed in a browser; the feature is covered by headless simulation checks only. Garrisoned units have no map badge yet; the count shows in the selection panel. The AI does not use tower garrisons yet. No Grand Strategy rules changed and no balance matrix or profiler was re-run.
 
 ## What changed in 3.2.0
 
@@ -132,6 +142,17 @@ node tools/profstest.mjs        # reproducible Grand Strategy profiler (10/30/50
 - **Modding:** validated JSON mod packs (`caldrith-gs-mod/1`) with transactional apply/rollback. Runtime add/replace for techs, focuses, events, decisions, buildings, templates and map modes; boot sections for terrains, governments, estates, laws and victories. Load/remove in Settings; packs persist in `localStorage.gs_mods` and reload at startup via `loadBootMods()`. See `MODDING.md`.
 - **Saves:** `gs_save_1..6`, `gs_save_auto`, `gs_save_quick`, settings `gs_settings`; schema 5 with migration from every older schema (schema 1 adds construction/frontlines/battle reports/victory/port; schema 2 adds rivals/memories/map history/historyYear; schema 3 adds projects, active project, chains, resource balance/shortages, overextension, loans, coalitions, conferences, landmarks, net migration; schema 4 adds inflation, crisis, civil-war, intel, chronicle, minority, autonomy and siege fields; schema 5 adds demography, regional prices, diplomatic history and guarantees, bonds, credit rating/score, reconstruction, war toll, AI threat and war-preparation state and decision memory, and per-province independence, entrenchment, investment, rebuild progress, migration/refugee flows, demography and specialisation), untouched pre-migration backup `gs_save_backup_<slot>`, JSON export/import with readable errors, camera/map-mode/history/difficulty persistence (old saves load as Standard), corrupt-save reporting; Classic RTS `ec_*` keys untouched.
 - **Localisation:** English, Deutsch, Polski — 4,232 keys per language in 2.2.0 (4,197 in 2.1.0), 0 missing, 0 placeholder mismatches (unused extractor extras are listed by the checker). New data registries (AI difficulties, country difficulty, achievements, months, identity fields, 1.7.0 projects/roles/hubs/landmarks/chain events, 1.8.0 factions/crisis events/spy missions/general abilities/city identities and 1.9.0 autonomy stages, investment, AI decisions/reasons and grand strategies) are extracted automatically. Dynamic history, notification, province-history and AI-decision entries are stored as `key` + `vars` and rendered by `entryText()`; the 281 dotted dynamic keys have English defaults in `src/lang/en.js` (checked by `langcheck`) and full German and Polish translations. Old plain-text entries still translate as before.
+
+## Verified checks (3.3.0)
+
+- `node --check src/*.js src/grandstrategy/*.js src/renderer3d/*.js tools/*.mjs`: clean, exit 0.
+- `simtest` ALL CHECKS PASSED, exit 0, **311 PASS lines / 0 failed**; Test 7e adds 11 tower-garrison checks; all seeded AI-vs-AI matches pass.
+- `battletest` 46 passed / 0 failed, exit 0 (2 `garrisonCandidates` checks, 1 cargo-digest check covering building and unit cargo; fixed-seed digest `aa017c82`).
+- `gstest` 536 passed / 0 failed, exit 0 (version 3.3.0, schema 7).
+- `savetest` 82 passed / 0 failed / 2 skipped, exit 0.
+- `multiplayer-test` 133 passed / 0 failed / 6 skipped, exit 0.
+- `langcheck` PASSED (DE/PL 4,481 keys each, 0 missing, 0 placeholder mismatches, EN dynamic 304/304).
+- Not verified: any browser view of right-click or touch garrisoning, the garrison count, the Ungarrison button, the hint text or the attack bonus display; no Chromium/Chrome binary exists in the VM.
 
 ## Verified checks (3.2.0)
 

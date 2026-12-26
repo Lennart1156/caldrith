@@ -20,6 +20,20 @@ export function isMilitaryUnitType(type) {
   return def.cls === 'naval' && def.atk > 0;
 }
 
+// Towers and castles that can hold a garrison of soldiers (the keys of BALANCE.towerGarrison).
+export const TOWER_GARRISON_TYPES = new Set(Object.keys(BALANCE.towerGarrison || {}));
+// Land soldiers (infantry, archers, cavalry) that can stand in a tower garrison. Scouts, villagers, siege and ships cannot.
+export function isGarrisonUnitType(type) {
+  const def = UNITS[type];
+  return !!def && isMilitaryUnitType(type) && def.cls !== 'naval' && def.cls !== 'siege';
+}
+// Pure eligibility check shared by the game rules and the UI candidate helper.
+export function canGarrisonUnit(b, u) {
+  return !!(b && !b.dead && b.kind === 'building' && b.done && TOWER_GARRISON_TYPES.has(b.type) && u && u.kind === 'unit' && !u.dead
+    && u.owner === b.owner && !u.garrison && !u.isShip && isGarrisonUnitType(u.type)
+    && (Array.isArray(b.cargo) ? b.cargo.length : 0) < (BALANCE.towerGarrison[b.type] || 0));
+}
+
 export function newPlayerStats() {
   return {
     gathered: { food: 0, wood: 0, gold: 0, stone: 0 }, gatheredTotal: 0,
@@ -716,11 +730,15 @@ export class Game {
     const def = BUILDINGS[b.type];
     this._blockBuilding(b, false);
     const p = this.players[b.owner];
-    // Villagers sheltering inside a Town Center die with it.
+    // Villagers sheltering in a Town Center and soldiers garrisoned in a tower or castle die with it.
     if (Array.isArray(b.cargo) && b.cargo.length) {
       for (const cid of b.cargo.slice()) {
         const cu = this.byId.get(cid);
-        if (cu && !cu.dead) { cu.garrison = 0; this.removeUnit(cu, { silent: true }); }
+        if (cu && !cu.dead) {
+          cu.garrison = 0;
+          if (isMilitaryUnitType(cu.type)) { p.stats.militaryLost++; p.stats.militaryLostByType[cu.type] = (p.stats.militaryLostByType[cu.type] || 0) + 1; }
+          this.removeUnit(cu, { silent: true });
+        }
       }
       b.cargo.length = 0;
     }
@@ -770,6 +788,16 @@ export class Game {
         }
       }
       u.cargo.length = 0;
+    }
+    // A removed unit must never stay in a building or transport cargo list.
+    u.garrison = 0;
+    for (const b of this.buildings) {
+      if (!Array.isArray(b.cargo)) continue;
+      const i = b.cargo.indexOf(u.id); if (i >= 0) b.cargo.splice(i, 1);
+    }
+    for (const o of this.units) {
+      if (!Array.isArray(o.cargo)) continue;
+      const i = o.cargo.indexOf(u.id); if (i >= 0) o.cargo.splice(i, 1);
     }
     if (!opts.silent) { this.byId.delete(u.id); }
   }
@@ -981,6 +1009,35 @@ export class Game {
       && u.type === 'villager' && !u.isShip && u.owner === b.owner && !u.garrison
       && (Array.isArray(b.cargo) ? b.cargo.length : 0) < BALANCE.tcShelter);
   }
+  // ---------------------------------------------------------------- Tower and castle garrisons
+  garrisonCapacity(btype) { return TOWER_GARRISON_TYPES.has(btype) ? (BALANCE.towerGarrison[btype] || 0) : 0; }
+  garrisonReach(u, b) { return dist(u.x, u.y, b.x, b.y) <= (b.size * TS / 2) + 26; }
+  canGarrison(b, u) { return canGarrisonUnit(b, u); }
+  // Each garrisoned soldier adds a share (half) of its current attack to the building's defensive shot.
+  garrisonAttackBonus(b) {
+    if (!b || !TOWER_GARRISON_TYPES.has(b.type) || !Array.isArray(b.cargo) || !b.cargo.length) return 0;
+    let sum = 0;
+    for (const cid of b.cargo) {
+      const u = this.byId.get(cid);
+      if (u && !u.dead && u.owner === b.owner && !u.isShip && isGarrisonUnitType(u.type)) sum += u.atk || 0;
+    }
+    return Math.round(sum * BALANCE.towerGarrisonShare);
+  }
+  detachFromArmy(u) {
+    if (!this.armies || !this.armies.length) return;
+    for (const a of this.armies) if (a.units.includes(u.id)) a.units = a.units.filter(id => id !== u.id);
+    this.armies = this.armies.filter(a => a.units.length > 0);
+  }
+  enterGarrison(u, b) {
+    if (!this.canGarrison(b, u)) return false;
+    if (!Array.isArray(b.cargo)) b.cargo = [];
+    u.garrison = b.id; u.path = []; u.pathIdx = 0; u.pathPending = false; u.pathReqId = 0;
+    u.order = { type: 'idle' }; u.combatTarget = 0; u.targetId = 0; u.taskPhase = null; u.working = false; u.huntId = 0; u.fleeT = 0; u.resType = null;
+    u.repathT = 0; u.noPathT = 0; u.stuckT = 0; u.lastX = u.x; u.lastY = u.y;
+    this.detachFromArmy(u);
+    b.cargo.push(u.id);
+    return true;
+  }
   enterShelter(u, b) {
     if (!this.canShelter(b, u)) return false;
     if (!Array.isArray(b.cargo)) b.cargo = [];
@@ -995,7 +1052,7 @@ export class Game {
     const ang = (idx * 2.39996) + 0.7;
     const px = b.x + Math.cos(ang) * (b.size * TS / 2 + 26), py = b.y + Math.sin(ang) * (b.size * TS / 2 + 26);
     const pos = this.findFreeSpotNear(px, py, false, 12, u.owner);
-    u.x = pos.x; u.y = pos.y; u.garrison = 0;
+    u.x = pos.x; u.y = pos.y; u.homeX = pos.x; u.homeY = pos.y; u.garrison = 0;
     u.path = []; u.pathIdx = 0; u.pathPending = false; u.pathReqId = 0; u.combatTarget = 0;
     u.repathT = 0; u.noPathT = 0; u.stuckT = 0; u.lastX = u.x; u.lastY = u.y;
   }
@@ -1075,7 +1132,7 @@ export class Game {
       const b = this.byId.get(order.targetId);
       if (!b || b.dead || b.kind !== 'building' || b.owner !== pid) return false;
       const n = this.ungarrisonBuilding(b);
-      if (n) this.msg(pid, t('{n} villagers left the Town Center.', { n }), 'info');
+      if (n) this.msg(pid, b.type === 'town_center' ? t('{n} villagers left the Town Center.', { n }) : t('{n} soldiers left the {name}.', { n, name: BUILDINGS[b.type].name }), 'info');
       return n > 0;
     }
     const units = [];
@@ -1086,10 +1143,23 @@ export class Game {
     if (!units.length) return false;
     if (type === 'garrison') {
       const b = this.byId.get(order.targetId != null ? order.targetId : order.target);
-      if (!b || b.dead || b.kind !== 'building' || b.owner !== pid || !b.done || b.type !== 'town_center') return false;
+      if (!b || b.dead || b.kind !== 'building' || b.owner !== pid || !b.done) return false;
+      const tower = TOWER_GARRISON_TYPES.has(b.type);
+      if (b.type !== 'town_center' && !tower) return false;
       if (!Array.isArray(b.cargo)) b.cargo = [];
       let ok = false;
       for (const u of units) {
+        if (tower) {
+          if (!isGarrisonUnitType(u.type) || u.garrison) continue;
+          if (b.cargo.length >= this.garrisonCapacity(b.type)) break;
+          if (this.garrisonReach(u, b)) { ok = this.enterGarrison(u, b) || ok; continue; }
+          u.order = { type: 'enter', targetId: b.id };
+          u.resType = null; u.taskPhase = null; u.targetId = 0; u.combatTarget = 0; u.working = false; u.huntId = 0; u.fleeT = 0;
+          u.path = []; u.pathIdx = 0; u.pathPending = false; u.pathReqId = 0; u.repathT = 0; u.noPathT = 0;
+          this.requestPath(u, b.x, b.y);
+          ok = true;
+          continue;
+        }
         if (u.type !== 'villager' || u.isShip || u.garrison) continue;
         if (b.cargo.length >= BALANCE.tcShelter) break;
         if (this.shelterReach(u, b)) { ok = this.enterShelter(u, b) || ok; continue; }

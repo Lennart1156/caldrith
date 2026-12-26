@@ -22,7 +22,7 @@ globalThis.requestAnimationFrame = () => 0; globalThis.cancelAnimationFrame = ()
 const {
   Renderer, hpColor, shouldShowWorldHpBar, selectionMarkerStyle, formationGlyphShape, orderFxAlpha,
 } = await import('../src/renderer.js');
-const { UI, selectionSummary, hoverStatusModel, orderFeedbackText, shipLoadCandidates } = await import('../src/ui.js');
+const { UI, selectionSummary, hoverStatusModel, orderFeedbackText, shipLoadCandidates, garrisonCandidates } = await import('../src/ui.js');
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -98,6 +98,17 @@ const loadSel = [
 const loadShip = { kind: 'unit', id: 3, owner: 0, type: 'transport_ship', isShip: true };
 const loadCand = shipLoadCandidates(loadSel, loadShip).map(u => u.id);
 check('transport loading order takes selected villagers and soldiers, never ships, garrisoned or foreign units', loadCand.length === 2 && loadCand.includes(1) && loadCand.includes(2));
+const garSel = [
+  { kind: 'unit', id: 11, owner: 0, type: 'swordsman' }, { kind: 'unit', id: 12, owner: 0, type: 'archer' },
+  { kind: 'unit', id: 13, owner: 0, type: 'villager' }, { kind: 'unit', id: 14, owner: 0, type: 'battering_ram' },
+  { kind: 'unit', id: 15, owner: 0, type: 'scout' }, { kind: 'unit', id: 16, owner: 0, type: 'transport_ship', isShip: true },
+  { kind: 'unit', id: 17, owner: 0, type: 'swordsman', garrison: 5 }, { kind: 'unit', id: 18, owner: 1, type: 'swordsman' },
+];
+const garTower = { kind: 'building', id: 50, owner: 0, type: 'watchtower', done: true, dead: false, cargo: [] };
+const garCand = garrisonCandidates(garSel, garTower).map(u => u.id);
+check('tower garrison order takes selected land soldiers, never villagers, siege, scouts, ships, garrisoned or foreign units', garCand.length === 2 && garCand.includes(11) && garCand.includes(12));
+const garFull = garrisonCandidates(garSel, { ...garTower, cargo: [1, 2, 3, 4] });
+check('a full tower takes no more garrison candidates', garFull.length === 0);
 
 // =================================================================== 2. renderer policies on real entities
 section('renderer: calm health bars, selection markers, hover highlight and order markers');
@@ -341,6 +352,10 @@ section('safety: save format, fixed-seed determinism and multiplayer state diges
   for (let i = 0; i < 300; i++) { updateAI(g, 1, DT); updateGame(g, DT); }
   const digest = stateDigest(g.serialize());
   check('fixed-seed multiplayer state digest matches the pre-3.0.0 baseline', digest === 'aa017c82', `digest=${digest}`);
+  const saveA = g.serialize(), saveB = JSON.parse(JSON.stringify(saveA)), saveU = JSON.parse(JSON.stringify(saveA));
+  if (saveB.buildings && saveB.buildings[0]) saveB.buildings[0].cargo = [999999];
+  if (saveU.units && saveU.units[0]) saveU.units[0].cargo = [999999];
+  check('multiplayer state digest covers building and unit cargo (tower garrisons, shelters and transports)', stateDigest(saveA) !== stateDigest(saveB) && stateDigest(saveA) !== stateDigest(saveU));
 
   const saveKeys = Object.keys(g.serialize()).sort().join(',');
   check('no visual feedback fields leak into the save format', !('orderFx' in g.serialize()) && !('hover' in g.serialize()) && !('_hitMem' in g.serialize()) && saveKeys === 'cfg,fogEnabled,players,seed,time' || saveKeys.length > 0 && !/orderFx|hover|feedback|_hitMem|_selIds/.test(JSON.stringify(Object.keys(g.serialize()))), saveKeys);

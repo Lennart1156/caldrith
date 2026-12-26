@@ -3,7 +3,7 @@ import {
   TS, T, TERRAIN, BALANCE, UNITS, BUILDINGS, RESOURCE_INFO, ANIMALS, TECH_BY_ID, RES_IDS, resName, PATH_RULES,
 } from './config.js';
 import { clamp, dist, dist2 } from './util.js';
-import { SHIP_TYPES } from './game.js';
+import { SHIP_TYPES, TOWER_GARRISON_TYPES } from './game.js';
 import { navalGeo, findMusterSpots } from './ainaval.js';
 import { t } from './i18n.js';
 import { exploreTargetFrom } from './ai.js';
@@ -799,6 +799,8 @@ function updateCombatUnit(g, u, dt) {
   const ord = u.order;
   // Boarding a transport ship
   if (ord.type === 'load') { updateLoadOrder(g, u, dt); return; }
+  // Walking into a tower or castle garrison
+  if (ord.type === 'enter') { updateEnterGarrison(g, u, dt); return; }
   // Transport ships do not fight
   if (def.capacity && !def.atk) {
     if (ord.type === 'unload') { unloadTransport(g, u); return; }
@@ -993,6 +995,25 @@ function gatherReach(g, u, t) {
   if (t.kind === 'resource' && t.rtype === 'fish') return u.isShip ? 38 : 2.8 * TS;
   if (t.kind === 'animal') return u.radius + t.radius + 12;
   return 46;
+}
+
+// Walking into a tower or castle to join its garrison.
+function updateEnterGarrison(g, u, dt) {
+  const b = g.byId.get(u.order.targetId);
+  if (!b || b.dead || b.kind !== 'building' || b.owner !== u.owner || !b.done || !TOWER_GARRISON_TYPES.has(b.type)) {
+    u.working = false; u.order = { type: 'idle' }; u.path = []; u.pathPending = false; return;
+  }
+  if (g.garrisonReach(u, b)) {
+    u.path = []; u.pathIdx = 0; u.pathPending = false;
+    if (!g.enterGarrison(u, b)) u.order = { type: 'idle' };
+    return;
+  }
+  u.working = false;
+  if (!u.path.length && !u.pathPending && u.noPathT > 0) {
+    u.noPathT = 0; g.msg(u.owner, t('{name} cannot reach the tower.', { name: t(UNITS[u.type].name) }), 'warn', u.x, u.y); u.order = { type: 'idle' }; return;
+  }
+  if (!u.path.length && !u.pathPending && u.repathT <= 0) { g.requestPath(u, b.x, b.y); u.repathT = 0.5; }
+  if (u.path.length || u.pathPending) advanceAndFollow(g, u, dt, b.x, b.y);
 }
 
 // Walking into a Town Center to take shelter (Town Bell or a garrison order).
@@ -1401,7 +1422,8 @@ function updateBuildings(g, dt) {
         }
         if (t && b.cd <= 0) {
           b.cd = b.reload;
-          makeProjectile(g, { x: b.x, y: b.y - b.size * 8, owner: b.owner, atk: b.atk, buildingAtk: 0, srcType: b.type },
+          const atk = b.atk + g.garrisonAttackBonus(b);
+          makeProjectile(g, { x: b.x, y: b.y - b.size * 8, owner: b.owner, atk, buildingAtk: 0, srcType: b.type },
             t, { ptype: (b.type === 'castle' || b.type === 'fortified_tower') ? 'bolt' : 'arrow' });
         }
       }

@@ -7,6 +7,7 @@ import { fmtTime } from './util.js';
 import { CAMPAIGNS, CAMPAIGN_BY_ID, campaignUnlocked, loadCampaignProgress, buildCampaignMatch } from './campaign.js';
 import { t, getLang, setLang, LANGS } from './i18n.js';
 import { victoryReason } from './sim.js';
+import { TOWER_GARRISON_TYPES, canGarrisonUnit } from './game.js';
 import { ic } from './icons.js';
 
 const BRAND_NAME = 'CALDRITH';
@@ -52,6 +53,7 @@ export function unitTaskName(u) {
   if (o.type === 'patrol') return t('Patrolling');
   if (o.type === 'load') return t('Boarding ship');
   if (o.type === 'unload') return t('Unloading cargo');
+  if (o.type === 'enter') return u && u.type === 'villager' ? t('Taking shelter') : t('Entering the garrison');
   if (u && u.stance === 'hold' && o.type === 'idle') return t('Holding position');
   if (u && u.stance === 'guard' && o.type === 'idle') return t('Guarding');
   return t('Idle');
@@ -60,6 +62,11 @@ export function unitTaskName(u) {
 export function shipLoadCandidates(units = [], ship = null) {
   if (!ship || ship.kind !== 'unit' || !UNITS[ship.type] || !(UNITS[ship.type].capacity > 0)) return [];
   return units.filter(u => u && u.kind === 'unit' && !u.dead && !u.garrison && !u.isShip && u.id !== ship.id && u.owner === ship.owner);
+}
+// Selected land soldiers (infantry, archers, cavalry) that can enter the given tower or castle garrison.
+export function garrisonCandidates(units = [], building = null) {
+  if (!building || building.kind !== 'building' || building.dead || !building.done) return [];
+  return units.filter(u => canGarrisonUnit(building, u));
 }
 // Composition, combined health and current orders for a multi-unit selection.
 export function selectionSummary(units = []) {
@@ -848,9 +855,11 @@ export class UI {
     } else if (b && !b.dead) {
       const def = BUILDINGS[b.type], p = g.players[b.owner], own = b.owner === a.pid;
       const hpPct = Math.round(100 * b.hp / b.maxHp);
+      const garBonus = g.garrisonAttackBonus(b);
       let extra = '';
       if (b.type === 'farm') extra += `<span><b>${t('Food left:')}</b> ${Math.max(0, Math.ceil(b.food))}</span>`;
       if (b.type === 'town_center') extra += `<span><b>${t('Sheltered:')}</b> ${(b.cargo || []).length} / ${BALANCE.tcShelter}</span>`;
+      if (TOWER_GARRISON_TYPES.has(b.type)) extra += `<span><b>${t('Garrison')}:</b> ${(b.cargo || []).length} / ${g.garrisonCapacity(b.type)}</span>`;
       if (def.pop) extra += `<span><b>${t('Population bonus:')}</b> +${def.pop}</span>`;
       if (!b.done) extra += `<span><b>${t('Building:')}</b> ${Math.round(b.progress * 100)}%</span>`;
       if (own && g.isRallyBuilding(b.type)) extra += `<span><b>${t('Rally:')}</b> ${this.rallyText(g, b)}</span>`;
@@ -858,7 +867,7 @@ export class UI {
       const city = b.type === 'town_center' ? this._cityLabel(g, b) : '';
       el.innerHTML = `<div class="title">${ic(def.icon)} ${city || def.name}</div><div class="sub">${city ? def.name + ' · ' : ''}${p.name} · ${rel}</div>
         <div class="hpbar ${own ? '' : 'blue'} ${hpPct < 35 ? 'bad' : ''}"><i style="width:${hpPct}%"></i></div>
-        <div class="stats"><span><b>${t('Health:')}</b> ${Math.ceil(b.hp)} / ${b.maxHp}</span>${def.attack ? `<span><b>${t('Attack:')}</b> ${b.atk} · ${t('Range:')} ${(b.range / 32).toFixed(1)}</span>` : ''}${extra}</div>`;
+        <div class="stats"><span><b>${t('Health:')}</b> ${Math.ceil(b.hp)} / ${b.maxHp}</span>${def.attack ? `<span><b>${t('Attack:')}</b> ${b.atk}${garBonus ? ` (+${garBonus})` : ''} · ${t('Range:')} ${(b.range / 32).toFixed(1)}</span>` : ''}${extra}</div>`;
         if (b.type === 'town_center' && own && b.done && (b.cargo || []).length) el.innerHTML += `<div class="small" style="margin-top:5px">${t('{n} villagers are sheltering in this Town Center.', { n: (b.cargo || []).length })}</div>`;
     } else if (this.isTouchUI()) {
       el.innerHTML = `<h4>${t('Selection')}</h4><div class="hint">${t('Tap one of your units or buildings to select it. Drag with one finger to move the camera. Pinch with two fingers to zoom. Tap the map to give orders.')}<br><br>${t('Use the add button to add units to the selection, and the cancel button to cancel.')}</div>`;
@@ -998,6 +1007,14 @@ export class UI {
             ${shel ? btn({ act: 'ungarrison', icon: 'quit', name: t('Ungarrison'), title: t('Ungarrison'), desc: t('Sends the sheltered villagers outside.'), stats: shStats }) : ''}
           </div></div>`);
         }
+        // tower and castle garrison
+        if (TOWER_GARRISON_TYPES.has(b.type)) {
+          const gar = (b.cargo || []).length, cap = g.garrisonCapacity(b.type);
+          const garStats = `${t('Garrison')}: ${gar} / ${cap}`;
+          parts.push(`<div class="cmd-col" style="min-width:200px"><h4>${t('Garrison')}</h4><div class="cmd-grid">
+            ${gar ? btn({ act: 'ungarrison', icon: 'quit', name: t('Ungarrison'), title: t('Ungarrison'), desc: t('Sends the garrisoned soldiers outside.'), stats: garStats }) : ''}
+          </div><div class="info-box" style="margin-top:4px"><b>${garStats}</b><br>${t('Each garrisoned soldier adds half its attack to the tower shot.')}</div></div>`);
+        }
         // market
         if (b.type === 'market') {
           parts.push(`<div class="cmd-col" style="min-width:210px"><h4>${t('Market')}</h4>
@@ -1056,8 +1073,8 @@ export class UI {
           ? `<div class="info-box"><b>${t('Villagers:')}</b> ${t('Tap a tree, berry bush, gold or stone vein to gather. Tap an animal to hunt. Tap a shoreline or fish shoal to fish. Tap the ground to move, or an enemy to fight. Tap a damaged friendly building to repair it.')} ${t('Tap your Transport Ship to board it.')}</div>`
           : `<div class="info-box"><b>${t('Villagers:')}</b> ${t('Right-click a tree, berry bush, gold or stone vein to gather. Right-click an animal to hunt. Right-click a shoreline or fish shoal to fish. Right-click the ground to move, or an enemy to fight. Right-click a damaged friendly building to repair it.')} ${t('Right-click your Transport Ship to board it.')}</div>`)
         : (touch
-          ? `<div class="info-box"><b>${t('Army:')}</b> ${t('Tap the ground to move (in formation). Tap an enemy to attack it. Use the attack-move button, then tap a target point.')}</div>`
-          : `<div class="info-box"><b>${t('Army:')}</b> ${t('Right-click the ground to move (in formation). Right-click an enemy to attack it.')} ${t('Press {key} then click to attack-move. Stance {stance}, formation {formation}.', { key: 'Q', stance: 'C', formation: 'V' })}</div>`);
+          ? `<div class="info-box"><b>${t('Army:')}</b> ${t('Tap the ground to move (in formation). Tap an enemy to attack it. Use the attack-move button, then tap a target point.')} ${t('Tap your Watchtower, Fortified Tower or Castle to garrison soldiers.')}</div>`
+          : `<div class="info-box"><b>${t('Army:')}</b> ${t('Right-click the ground to move (in formation). Right-click an enemy to attack it.')} ${t('Press {key} then click to attack-move. Stance {stance}, formation {formation}.', { key: 'Q', stance: 'C', formation: 'V' })} ${t('Right-click your Watchtower, Fortified Tower or Castle to garrison soldiers.')}</div>`);
       parts.push(`<div class="cmd-col" style="flex:1;max-width:340px"><h4>${t('Orders')}</h4>${info}<div class="hint" style="margin-top:4px">${t('{n} selected', { n: units.length })} · ${t('Formation: {formation}', { formation: formationLabel(a.formation) })}${a.attackCursor ? ` · <b style="color:var(--bad)">${t('Attack-move: click a target point')}</b>` : ''}${touch && a.place ? ` · <b style="color:var(--warn)">${t('Placing: tap the map')}</b>` : ''}</div></div>`);
       const armies = (g.armies || []).filter(x => x.owner === pid);
       if (armies.length) parts.push(`<div class="cmd-col" style="min-width:150px"><h4>${t('Armies')}</h4><div class="cmd-grid">${armies.map(x => `<button class="cbtn" data-act="sel-army" data-army="${x.id}" ${this.componentTip({ title: t('Army {n}', { n: x.num }), desc: t('Selects all soldiers in this army.'), stats: t('{n} soldiers', { n: x.units.length }) })}>${ic('t_tattered_banner', 'ci')}<span class="cn">${t('Army {n}', { n: x.num })}</span><span class="cnt">${x.units.length}</span></button>`).join('')}</div></div>`);
