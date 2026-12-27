@@ -1,7 +1,7 @@
 // AI naval invasions: coast and sea geometry, dock sites, transport waves, escorts, landing choice,
 // beachhead assault and retreat. All decisions read the game state, respect fog of war and act only
 // through g.act so the simulation stays deterministic and network compatible.
-import { TS, UNITS, BUILDINGS, T } from './config.js';
+import { TS, UNITS, BUILDINGS, T, CIV_BY_ID } from './config.js';
 import { dist2, clamp } from './util.js';
 
 const CAP_EVERY = 450; // ticks: sea/land reachability cache refreshes at most every 15 s
@@ -488,8 +488,16 @@ function navBuilder(g, pid, x, y) {
   return best;
 }
 
-function pickWarship(g, pid, list) {
-  for (const t of ['warship', 'thalassara_reaver', 'advanced_warship']) {
+// Prefer the realm's own unique ship when it can fight, then the strongest hull the dock can afford.
+// This lets Thalassara field Tide Reavers and every realm upgrade to Advanced Warships in the last age.
+export function pickWarship(g, pid, list) {
+  const p = g.players[pid];
+  const civ = CIV_BY_ID[p.civ] || {};
+  const uq = civ.uniqueUnit;
+  const order = [];
+  if (uq && UNITS[uq] && UNITS[uq].cls === 'naval' && UNITS[uq].atk > 0) order.push(uq);
+  order.push('advanced_warship', 'warship', 'thalassara_reaver');
+  for (const t of order) {
     if (!list.includes(t)) continue;
     if (g.canAfford(pid, g.unitCost(pid, t)) && g.popSpace(pid) >= UNITS[t].pop) return t;
   }
@@ -759,6 +767,9 @@ export function updateNaval(g, pid, st, p, pers, d, base, plan) {
       if (g.act(pid, { type: 'place', btype: 'dock', tx: site.bx, ty: site.by, builders: builder ? [builder] : [], silent: true })) nv.dockT = time;
     }
   }
+  const civNaval = CIV_BY_ID[p.civ] || {};
+  const eliteShip = civNaval.uniqueUnit && UNITS[civNaval.uniqueUnit] && UNITS[civNaval.uniqueUnit].from.includes('dock') && UNITS[civNaval.uniqueUnit].cls === 'naval' && UNITS[civNaval.uniqueUnit].atk > 0 ? civNaval.uniqueUnit : null;
+  const eliteHeld = !!(plan.eliteHold && eliteShip && p.age >= UNITS[eliteShip].age);
   const canBuildShips = !plan.savingAge || plan.conserveWood || (plan.acrossWater && plan.prepare);
   if (docks.length && canBuildShips) {
     const countType = (t) => { let n = 0; for (const u of g.units) if (u.owner === pid && !u.dead && u.type === t) n++; return n; };
@@ -768,6 +779,13 @@ export function updateNaval(g, pid, st, p, pers, d, base, plan) {
       if (b.queue.length >= 2) continue;
       const list = g.trainableUnits(pid, b.type);
       const afford = (t) => g.canAfford(pid, g.unitCost(pid, t)) && g.popSpace(pid) >= UNITS[t].pop;
+      // While the realm's unique flagship is being saved for, only that ship may use the Dock.
+      if (eliteHeld) {
+        if (list.includes(eliteShip) && countType(eliteShip) + queued(t => t === eliteShip) < 1 && afford(eliteShip) && b.queue.length < 2) {
+          g.act(pid, { type: 'train', building: b.id, unit: eliteShip, silent: true });
+        }
+        continue;
+      }
       if (list.includes('fishing_boat') && fishCount < 2 && afford('fishing_boat')) {
         if (g.act(pid, { type: 'train', building: b.id, unit: 'fishing_boat', silent: true })) fishCount++;
         continue;
@@ -788,6 +806,11 @@ export function updateNaval(g, pid, st, p, pers, d, base, plan) {
       if (wCount < wantWars && wType) {
         g.act(pid, { type: 'train', building: b.id, unit: wType, silent: true });
         continue;
+      }
+      // One flagship of the realm's own unique ship (Thalassara's Tide Reaver) joins a war fleet
+      // even after the escort quota is full, so the unique ship is not locked out by earlier Warships.
+      if (eliteShip && wList.includes(eliteShip) && wCount >= wantWars && countType(eliteShip) + queued(t => t === eliteShip) < 1 && afford(eliteShip)) {
+        g.act(pid, { type: 'train', building: b.id, unit: eliteShip, silent: true });
       }
     }
   }

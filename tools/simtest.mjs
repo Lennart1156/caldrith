@@ -4,7 +4,7 @@ import { updateGame, assignIdleVillagers } from '../src/sim.js';
 import { initAllAI, updateAI, findVictoryThreat } from '../src/ai.js';
 import { T, TS, UNITS, BUILDINGS, RES_IDS, BALANCE, PERSONALITIES, DIFFICULTY, CIVS, TECHS, BALANCE_TEST } from '../src/config.js';
 import { generateMap, EUROPE_BOUNDS, EUROPE_COUNTRIES, europeCountryAt } from '../src/mapgen.js';
-import { navalGeo, isLandReachable, coastApproach, findDockSite, findMusterSpots, navalProfile, analyzeNaval, evalNavalThreat, findLandingSpot, targetLandmass } from '../src/ainaval.js';
+import { navalGeo, isLandReachable, coastApproach, findDockSite, findMusterSpots, navalProfile, analyzeNaval, evalNavalThreat, findLandingSpot, targetLandmass, pickWarship } from '../src/ainaval.js';
 import { buildMatchSpecs, runMatch, analyzeResults, formatReport, pairingRound } from './balance.mjs';
 
 const DT = 1 / 30;
@@ -1033,6 +1033,168 @@ check('research: effect applied', g4.players[0].bonus.buildingHp > 1.1, `buildin
   check('AI tower defenders: Fortified Towers take 3 soldiers and Castles take 4 as their half-garrison',
     fRes.ok && cRes.ok && fRes.cargo === 3 && fRes.maxCargo === 3 && cRes.cargo === 4 && cRes.maxCargo === 4 && !fRes.errors && !cRes.errors,
     `fort=${fRes.cargo}/${fRes.maxCargo} castle=${cRes.cargo}/${cRes.maxCargo}`);
+}
+
+// ---------- Test 7g: 3.5.0 AI Castles, realm champions and special ships
+{
+  const cfgC = {
+    seed: 5151, mapType: 'plains', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 200,
+    startingVillagers: 3, startingScout: true, fog: false,
+    players: [
+      { name: 'Tester', civ: 'edenmoor', team: 0, isAI: false, difficulty: 'normal', personality: 'balanced' },
+      { name: 'AI Valdoria', civ: 'valdoria', team: 1, isAI: true, difficulty: 'normal', personality: 'balanced' },
+    ],
+  };
+  // A: at Age III the AI saves wood and stone for a Castle instead of spending stone on towers.
+  const gc = new Game(cfgC); initAllAI(gc);
+  const pc = gc.players[1], tcC = gc.buildings.find(b => b.owner === 1 && b.type === 'town_center');
+  const txC = Math.floor(tcC.x / TS), tyC = Math.floor(tcC.y / TS);
+  pc.age = 2; pc.resources = { food: 700, wood: 450, gold: 400, stone: 200 };
+  for (const bt of ['lumber_camp', 'mill', 'barracks', 'mining_camp', 'market', 'blacksmith', 'archery_range', 'stable', 'siege_workshop']) {
+    const s = gc.findBuildSpot(1, bt, txC, tyC, 14);
+    if (s) gc.placeBuilding(1, bt, s.bx, s.by, { free: true, complete: true });
+  }
+  for (let k = 0; k < 11; k++) { const s = gc.findFreeSpotNear(tcC.x + (k % 5 - 2) * 40, tcC.y + 70 + (k % 3) * 30, false, 8, 1); gc.addUnit('villager', 1, s.x, s.y); }
+  const stC = gc.aiStates[1]; stC.thinkT = 0;
+  for (let i = 0; i < 30 * 12; i++) { updateAI(gc, 1, DT); updateGame(gc, DT); }
+  const gatherC = {};
+  for (const v of gc.units) if (v.owner === 1 && v.type === 'villager' && v.order.type === 'gather') gatherC[v.resType] = (gatherC[v.resType] || 0) + 1;
+  const towersBefore = gc.buildings.filter(b => b.owner === 1 && (b.type === 'watchtower' || b.type === 'fortified_tower')).length;
+  const castleBefore = gc.buildings.some(b => b.owner === 1 && b.type === 'castle');
+  pc.resources.wood = 900; pc.resources.stone = 500;
+  stC.thinkT = 0; updateAI(gc, 1, DT);
+  const castleC = gc.buildings.find(b => b.owner === 1 && b.type === 'castle');
+  const woodSpentC = Math.round(900 - pc.resources.wood), stoneSpentC = Math.round(500 - pc.resources.stone);
+  check('AI castle plan: gatherers go to stone, towers wait and a Castle is placed once wood and stone are ready',
+    (gatherC.stone || 0) >= 1 && towersBefore === 0 && !castleBefore && !!castleC && !castleC.done && stoneSpentC === 300 && woodSpentC >= 650 && woodSpentC <= 710 && (stC.errors || 0) === 0,
+    `stoneGatherers=${gatherC.stone || 0} towersBefore=${towersBefore} castle=${!!castleC} woodSpent=${woodSpentC} stoneSpent=${stoneSpentC} errors=${stC.errors || 0}`);
+
+  // B: every realm whose unique unit comes from a Castle trains that unit once its Castle stands.
+  for (const civ of CIVS.filter(c => UNITS[c.uniqueUnit].from.includes('castle'))) {
+    const gch = new Game({ ...cfgC, players: [cfgC.players[0], { ...cfgC.players[1], name: 'AI ' + civ.name, civ: civ.id }] });
+    initAllAI(gch);
+    const pch = gch.players[1], tcH = gch.buildings.find(b => b.owner === 1 && b.type === 'town_center');
+    pch.age = 3; pch.resources = { food: 2000, wood: 2000, gold: 1200, stone: 1200 };
+    for (let k = 0; k < 11; k++) { const s = gch.findFreeSpotNear(tcH.x + (k % 5 - 2) * 40, tcH.y + 70 + (k % 3) * 30, false, 8, 1); gch.addUnit('villager', 1, s.x, s.y); }
+    for (let k = 0; k < 5; k++) { const s = gch.findBuildSpot(1, 'house', Math.floor(tcH.x / TS), Math.floor(tcH.y / TS), 14); if (s) gch.placeBuilding(1, 'house', s.bx, s.by, { free: true, complete: true }); }
+    const stH = gch.aiStates[1]; stH.thinkT = 0; updateAI(gch, 1, DT);
+    const castleH = gch.buildings.find(b => b.owner === 1 && b.type === 'castle');
+    // Test shortcut: complete the placed Castle so unique-unit training is checked without an 80 s build walk.
+    if (castleH) { castleH.done = true; castleH.progress = 1; gch.refreshBuilding(castleH); gch.recomputePopCap(1); }
+    pch.resources = { food: 1500, wood: 800, gold: 1200, stone: 500 };
+    for (let i = 0; i < 30 * 70; i++) { updateAI(gch, 1, DT); updateGame(gch, DT); }
+    const made = pch.stats.producedByType[civ.uniqueUnit] || 0;
+    check(`AI castle champions: ${civ.name} builds a Castle and trains its unique unit (${UNITS[civ.uniqueUnit].name})`,
+      !!castleH && made >= 1 && (stH.errors || 0) === 0, `placed=${!!castleH} produced=${made} errors=${stH.errors || 0}`);
+  }
+
+  // C: Thalassara adds its Tide Reaver flagship from the Dock, and late-age AI upgrades to Advanced Warships.
+  // These checks start below cost, so the first-ship hold must accumulate what the Dock UU needs; they
+  // also cover wood-poor islands and a lost flagship.
+  const mkThal = (sea, res, extras) => {
+    const g = new Game({ seed: 2026, mapType: 'islands', mapSize: 64, gameSpeed: 1, victory: ['conquest', 'wonder', 'relic'], startResources: 200,
+      startingVillagers: 3, startingScout: true, fog: false,
+      players: [
+        { name: 'AI Thalassara', civ: 'thalassara', team: 0, isAI: true, difficulty: 'normal', personality: 'balanced' },
+        { name: 'AI Kaldmark', civ: 'kaldmark', team: 1, isAI: true, difficulty: 'normal', personality: 'balanced' },
+      ] });
+    initAllAI(g);
+    const p = g.players[0], tc0 = g.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+    p.age = 3; p.resources = { ...res };
+    if (sea) for (const r of g.resources) if (r.rtype === 'tree') { r.amount = 0; r.dead = true; }
+    const geo = navalGeo(g, 0, tc0), site = findDockSite(g, 0, tc0, geo);
+    if (site) g.placeBuilding(0, 'dock', site.bx, site.by, { free: true, complete: true });
+    for (let k = 0; k < 5; k++) { const s = g.findBuildSpot(0, 'house', Math.floor(tc0.x / TS), Math.floor(tc0.y / TS), 14); if (s) g.placeBuilding(0, 'house', s.bx, s.by, { free: true, complete: true }); }
+    for (const bt of extras) {
+      if (bt === 'lumber_camp') {
+        // Place the camp beside the nearest tree, as the AI does when no camp exists yet.
+        let best = null, bd = 1e9;
+        for (const r of g.resources) { if (r.amount <= 0 || r.rtype !== 'tree') continue; const d = Math.hypot(r.x - tc0.x, r.y - tc0.y); if (d < bd) { bd = d; best = r; } }
+        const s = best && g.findBuildSpot(0, 'lumber_camp', Math.floor(best.x / TS), Math.floor(best.y / TS), 5);
+        if (s) g.placeBuilding(0, 'lumber_camp', s.bx, s.by, { free: true, complete: true });
+        continue;
+      }
+      const s = g.findBuildSpot(0, bt, Math.floor(tc0.x / TS), Math.floor(tc0.y / TS), 16);
+      if (s) g.placeBuilding(0, bt, s.bx, s.by, { free: true, complete: true });
+    }
+    for (let k = 0; k < 11; k++) { const s = g.findFreeSpotNear(tc0.x + (k % 5 - 2) * 40, tc0.y + 70 + (k % 3) * 30, false, 8, 0); g.addUnit('villager', 0, s.x, s.y); }
+    const st = g.aiStates[0]; st.thinkT = 0;
+    return { g, p, st, site };
+  };
+  const LAND_MIL = ['spearman', 'swordsman', 'archer', 'crossbowman', 'longbowman', 'elite_archer', 'elite_infantry', 'heavy_infantry', 'light_cavalry', 'heavy_cavalry', 'mounted_archer', 'battering_ram', 'catapult', 'trebuchet', 'monk'];
+  const landMade = (p) => LAND_MIL.reduce((n, t) => n + (p.stats.producedByType[t] || 0), 0);
+
+  // C1: start below 180 wood / 80 gold: the hold must let gatherers close the gap and raise the flagship.
+  const gt7 = mkThal(false, { food: 1000, wood: 100, gold: 200, stone: 100 }, ['lumber_camp', 'mill', 'barracks', 'mining_camp']).g;
+  const pt7 = gt7.players[0], stT7 = gt7.aiStates[0];
+  for (let i = 0; i < 30 * 100; i++) { updateAI(gt7, 0, DT); updateGame(gt7, DT); }
+  check('AI naval champion: Thalassara accumulates 180 wood and 80 gold from below cost, then fields a Tide Reaver from its Dock',
+    gt7.buildings.some(b => b.owner === 0 && b.type === 'dock' && b.done) && (pt7.stats.producedByType.thalassara_reaver || 0) === 1 && (stT7.errors || 0) === 0,
+    `woodStart=100 goldStart=200 reavers=${pt7.stats.producedByType.thalassara_reaver || 0} errors=${stT7.errors || 0}`);
+
+  // C2: wood-poor island (no trees, 0 wood, 1000 gold) with a market must buy wood, raise the flagship,
+  // train land troops and research instead of freezing under the hold.
+  const gw = mkThal(true, { food: 2000, wood: 0, gold: 1000, stone: 100 }, ['market', 'barracks', 'archery_range', 'blacksmith']);
+  for (let i = 0; i < 30 * 180; i++) { updateAI(gw.g, 0, DT); updateGame(gw.g, DT); }
+  check('AI naval champion: on a wood-poor island with a market Thalassara buys wood, raises a Tide Reaver, trains land troops and researches',
+    !!gw.site && (gw.p.stats.producedByType.thalassara_reaver || 0) >= 1 && landMade(gw.p) >= 1 && gw.p.stats.techs.length >= 1 && (gw.st.errors || 0) === 0,
+    `dock=${!!gw.site} wood=${Math.round(gw.p.resources.wood)} gold=${Math.round(gw.p.resources.gold)} reavers=${gw.p.stats.producedByType.thalassara_reaver || 0} land=${landMade(gw.p)} techs=${gw.p.stats.techs.length} errors=${gw.st.errors || 0}`);
+
+  // C3: the same island without a market cannot buy wood: the hold must give up quickly and normal play resumes.
+  const gn = mkThal(true, { food: 2000, wood: 0, gold: 500, stone: 100 }, ['barracks', 'archery_range', 'blacksmith']);
+  let firstLand = null, firstTech = null;
+  for (let i = 0; i < 30 * 120; i++) {
+    updateAI(gn.g, 0, DT); updateGame(gn.g, DT);
+    if (firstLand == null && landMade(gn.p) >= 1) firstLand = gn.g.time;
+    if (firstTech == null && gn.p.stats.techs.length >= 1) firstTech = gn.g.time;
+  }
+  check('AI naval champion: without a market a wood-poor island gives up the hold quickly and still trains land troops and researches',
+    firstLand != null && firstLand < 60 && firstTech != null && (gn.st.errors || 0) === 0,
+    `firstLand=${firstLand == null ? 'never' : firstLand.toFixed(1) + 's'} firstTech=${firstTech == null ? 'never' : firstTech.toFixed(1) + 's'} land=${landMade(gn.p)} techs=${gn.p.stats.techs.length} errors=${gn.st.errors || 0}`);
+
+  // C4: a lost Tide Reaver is replaced, but the first-ship hold does not re-arm for the replacement.
+  const gr = mkThal(false, { food: 1000, wood: 300, gold: 200, stone: 100 }, ['lumber_camp', 'mill', 'barracks', 'mining_camp']);
+  for (let i = 0; i < 30 * 90; i++) { updateAI(gr.g, 0, DT); updateGame(gr.g, DT); }
+  const beforeLoss = gr.p.stats.producedByType.thalassara_reaver || 0;
+  const lostShip = gr.g.units.find(u => u.owner === 0 && !u.dead && u.type === 'thalassara_reaver');
+  if (lostShip) gr.g.removeUnit(lostShip, { silent: true });
+  gr.p.resources.wood = 300; gr.p.resources.gold = 200; gr.st.thinkT = 0;
+  for (let i = 0; i < 30 * 90; i++) { updateAI(gr.g, 0, DT); updateGame(gr.g, DT); }
+  const afterLoss = gr.p.stats.producedByType.thalassara_reaver || 0;
+  check('AI naval champion: a lost Tide Reaver is replaced without re-arming the first-ship wood and gold hold',
+    beforeLoss >= 1 && afterLoss > beforeLoss && (gr.st.errors || 0) === 0,
+    `before=${beforeLoss} after=${afterLoss} hold=${gr.st.eliteHoldT == null ? 'off' : 'on'} errors=${gr.st.errors || 0}`);
+
+  // C5: a Castle the AI can afford but cannot place (no site for 20 s) releases its saving plan instead of deadlocking.
+  const gs = new Game({ ...cfgC }); initAllAI(gs);
+  const ps = gs.players[1], tcs = gs.buildings.find(b => b.owner === 1 && b.type === 'town_center');
+  ps.age = 2; ps.resources = { food: 700, wood: 2000, gold: 400, stone: 800 };
+  for (const bt of ['lumber_camp', 'mill', 'barracks', 'mining_camp', 'market', 'blacksmith', 'archery_range', 'stable', 'siege_workshop']) {
+    const s = gs.findBuildSpot(1, bt, Math.floor(tcs.x / TS), Math.floor(tcs.y / TS), 14);
+    if (s) gs.placeBuilding(1, bt, s.bx, s.by, { free: true, complete: true });
+  }
+  for (let k = 0; k < 11; k++) { const s = gs.findFreeSpotNear(tcs.x + (k % 5 - 2) * 40, tcs.y + 70 + (k % 3) * 30, false, 8, 1); gs.addUnit('villager', 1, s.x, s.y); }
+  const stS = gs.aiStates[1]; stS.thinkT = 0;
+  const origCanPlace = gs.canPlace.bind(gs);
+  gs.canPlace = (pid, btype, bx, by) => btype === 'castle' ? false : origCanPlace(pid, btype, bx, by);
+  let readyAt = null;
+  for (let i = 0; i < 30 * 8; i++) { updateAI(gs, 1, DT); updateGame(gs, DT); if (readyAt == null && stS.castleReadyT != null) readyAt = gs.time; }
+  const towersEarly = gs.buildings.filter(b => b.owner === 1 && (b.type === 'watchtower' || b.type === 'fortified_tower')).length;
+  let towerAt = null;
+  for (let i = 0; i < 30 * 20; i++) { updateAI(gs, 1, DT); updateGame(gs, DT); if (towerAt == null && gs.buildings.some(b => b.owner === 1 && (b.type === 'watchtower' || b.type === 'fortified_tower'))) towerAt = gs.time; }
+  const towersAfter = gs.buildings.filter(b => b.owner === 1 && (b.type === 'watchtower' || b.type === 'fortified_tower')).length;
+  const castleBlocked = gs.buildings.some(b => b.owner === 1 && b.type === 'castle');
+  gs.canPlace = origCanPlace; ps.resources = { food: 700, wood: 900, gold: 400, stone: 500 }; stS.thinkT = 0; updateAI(gs, 1, DT);
+  const castlePlaced = gs.buildings.some(b => b.owner === 1 && b.type === 'castle');
+  check('AI castle plan: when no Castle site opens for 20 s the saving plan releases, other building resumes, and a Castle is placed once a site exists',
+    readyAt != null && towersEarly === 0 && !castleBlocked && towersAfter >= 1 && towerAt != null && towerAt >= 19 && castlePlaced && (stS.errors || 0) === 0,
+    `readyAt=${readyAt == null ? 'never' : readyAt.toFixed(1) + 's'} towersEarly=${towersEarly} towersAfter=${towersAfter} towerAt=${towerAt == null ? 'never' : towerAt.toFixed(1) + 's'} castleBeforeRestore=${castleBlocked} castlePlaced=${castlePlaced} errors=${stS.errors || 0}`);
+  gt7.players[0].resources = { food: 2000, wood: 5000, gold: 5000, stone: 2000 };
+  gt7.players[1].resources = { food: 2000, wood: 5000, gold: 5000, stone: 2000 };
+  const thPick = pickWarship(gt7, 0, ['warship', 'thalassara_reaver', 'advanced_warship']);
+  const kdPick = pickWarship(gt7, 1, ['warship', 'advanced_warship']);
+  check('AI warship choice: a realm unique ship comes first and Advanced Warships replace Warships in the last age',
+    thPick === 'thalassara_reaver' && kdPick === 'advanced_warship', `thalassara=${thPick} kaldmark=${kdPick}`);
 }
 
 // ---------- Test 8: seeded AI-vs-AI matches on Islands and Archipelago reach conquest by sea

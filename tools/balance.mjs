@@ -363,7 +363,7 @@ export function formatReport(analysis, meta = {}) {
   L.push('- Win rate is wins divided by decisive matches (wins plus losses). Timeouts are draws and are listed separately, so a slow stalemate cannot make every civilization look weak. Age-progression averages use only matches that start in Age I.');
   const lateSc = Object.values(analysis.scenarios).filter(sc => (sc.startAge || 0) > 0);
   if (lateSc.length) L.push(`- Late-game check: ${lateSc.map(sc => sc.id).join(', ')} starts in Age IV with rich resources and is excluded from age-progression averages; its wins and economy data stay in the totals.`);
-  L.push('- AI note: the computer players spend most Town Center time on villagers, rarely hold 300 stone for a Castle, and do not reach every late technology. Low unique-unit production or unique-tech research is therefore an AI-access signal as well as a balance signal; the report separates static comparisons from observed usage.');
+  L.push('- AI note: the computer players spend most Town Center time on villagers and do not reach every late technology. Since 3.5.0 they save wood and stone for a Castle once they have 14 villagers, place it with a wider search radius (18 tiles), train their realm\'s Castle unique unit, and Thalassara adds Tide Reavers to its fleet. Low unique-unit production or unique-tech research is still an AI-access signal as well as a balance signal; the report separates static comparisons from observed usage.');
   L.push('- Statistics come from the simulation itself. "Spent" counts resources paid for units, buildings, technologies and ages (refunds subtract); "Territory" is controlled land tiles using the same building-influence rule as the map overlay (or kingdom land on Europe — Nations); "Military strength" is the military power score at the end, and peak strength/territory are sampled during the match.');
   L.push('- Unique units are only counted when trained (not starting units). Military units exclude villagers, scouts, traders, fishing boats and transports.');
   L.push('');
@@ -429,7 +429,7 @@ export function formatReport(analysis, meta = {}) {
   if (analysis.uuUnder.length) L.push(`- **Underpowered unique-unit candidates** (value/cost ≤ 0.78× reference, or clearly lower win rate with the unit): ${analysis.uuUnder.map(id => { const u = analysis.uuRows.find(x => x.civ === id); return `${u.name} — ${u.uniqueUnitName} (${u.flags.join('/')}; ${num(u.valueRatio, 2)}× value/cost${u.uuWinRate == null ? '' : `, ${pct(u.uuWinRate)} win rate with it`}, ${num(u.perGame, 2)} built per game)`; }).join('; ')}.`);
   else L.push('- **Underpowered unique-unit candidates:** none. No unique unit fell below the review threshold (value/cost ≤ 0.78× reference, or clearly lower win rate with the unit over at least 3 games).');
   const totalUU = analysis.uuRows.reduce((s, u) => s + u.produced, 0);
-  if (analysis.uuUnderused.length) L.push(`- **Underused unique units:** ${analysis.uuUnderused.map(id => { const u = analysis.uuRows.find(x => x.civ === id); return `${u.name} — ${u.uniqueUnitName} (${u.produced} trained, ${num(u.perGame, 2)}/game)`; }).join(', ')}.${totalUU === 0 ? ' The AI trained no unique unit in this run because it rarely holds 300 stone for a Castle; static value/cost ratios, not the zero production column, decide whether the unit itself is weak.' : ' Low use can come from Castle access or AI build order, not only from unit strength.'}`);
+  if (analysis.uuUnderused.length) L.push(`- **Underused unique units:** ${analysis.uuUnderused.map(id => { const u = analysis.uuRows.find(x => x.civ === id); return `${u.name} — ${u.uniqueUnitName} (${u.produced} trained, ${num(u.perGame, 2)}/game)`; }).join(', ')}.${totalUU === 0 ? ' The AI trained no unique unit in this run; static value/cost ratios, not the zero production column, decide whether the unit itself is weak.' : ' Low use can still come from Castle timing, resources or army space, not only from unit strength.'}`);
   else if (totalUU === 0) L.push('- No unique unit was trained in this run. Static value/cost ratios are compared with the standard unit of the same class and closest age.');
   L.push('');
   L.push('### Economic bonuses');
@@ -486,7 +486,7 @@ export function formatReport(analysis, meta = {}) {
   L.push('');
   const adj = meta.adjustments || [];
   if (adj.length) {
-    L.push('The entries below record balance changes from earlier passes (1.4.0–2.0.0) and the review against this run. No balance value was changed for this report; the findings above are the evidence base for a later, repeated change.');
+    L.push('The entries below record balance changes from earlier passes (1.4.0–2.4.0). Their review notes refer to the 2.4.0 run and are kept as history; the tables above are the current results. No balance value was changed for this report; the findings above are the evidence base for a later, repeated change.');
     L.push('');
     for (const a of adj) {
       L.push(`- **${a.civ} — ${a.change}.** ${a.reason}`);
