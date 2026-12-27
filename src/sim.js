@@ -1349,6 +1349,13 @@ function updateBuildings(g, dt) {
     const def = BUILDINGS[b.type];
     const p = g.players[b.owner];
     if (b.done) {
+      // Garrison rest: units inside towers, castles and Town Centers recover slowly.
+      if (BALANCE.garrisonHeal > 0 && Array.isArray(b.cargo) && b.cargo.length) {
+        for (const cid of b.cargo) {
+          const cu = g.byId.get(cid);
+          if (cu && !cu.dead && cu.hp < cu.maxHp) cu.hp = Math.min(cu.maxHp, cu.hp + BALANCE.garrisonHeal * dt);
+        }
+      }
       // Production
       if (b.queue.length) {
         const q = b.queue[0];

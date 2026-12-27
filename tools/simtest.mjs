@@ -926,6 +926,115 @@ check('research: effect applied', g4.players[0].bonus.buildingHp > 1.1, `buildin
     `fort=${fCount} bonus=${fort ? gcT.garrisonAttackBonus(fort) : 0}, castle=${cCount} bonus=${cast ? gcT.garrisonAttackBonus(cast) : 0}`);
 }
 
+// ---------- Test 7f: 3.4.0 garrison rest, shelter recovery and AI tower defenders
+{
+  const cfgR = {
+    seed: 781, mapType: 'plains', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 200,
+    startingVillagers: 3, startingScout: true, fog: false,
+    players: [
+      { name: 'A', civ: 'kaldmark', team: 0, isAI: false, difficulty: 'normal', personality: 'balanced' },
+      { name: 'B', civ: 'valdoria', team: 1, isAI: false, difficulty: 'normal', personality: 'balanced' },
+    ],
+  };
+  check('garrison recovery: the rest rate is a positive tunable value', BALANCE.garrisonHeal > 0, `rate=${BALANCE.garrisonHeal}`);
+  const gh = new Game(cfgR);
+  gh.players[0].autoAssign = false; gh.players[0].age = 3; gh.refreshPlayer(0);
+  const tcH = gh.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+  const spotH = gh.findBuildSpot(0, 'watchtower', Math.floor(tcH.x / TS), Math.floor(tcH.y / TS), 8);
+  const towerH = gh.addBuilding(0, 'watchtower', spotH.bx, spotH.by, { complete: true });
+  const pH = gh.findFreeSpotNear(towerH.x + 20, towerH.y, false, 10, 0);
+  const swH = gh.addUnit('swordsman', 0, pH.x, pH.y), arH = gh.addUnit('archer', 0, pH.x, pH.y), spH = gh.addUnit('spearman', 0, pH.x, pH.y);
+  gh.act(0, { type: 'order', units: [swH.id, arH.id, spH.id], order: { type: 'garrison', targetId: towerH.id } });
+  step(gh, 1, false);
+  swH.hp = 30; arH.hp = 20;
+  const outPosH = gh.findFreeSpotNear(towerH.x + 90, towerH.y, false, 10, 0);
+  const outH = gh.addUnit('swordsman', 0, outPosH.x, outPosH.y); outH.hp = 30;
+  step(gh, 5, false);
+  const healed5 = Math.abs(swH.hp - (30 + BALANCE.garrisonHeal * 5)) < 0.05 && Math.abs(arH.hp - (20 + BALANCE.garrisonHeal * 5)) < 0.05;
+  const fullStay = Math.abs(spH.hp - spH.maxHp) < 0.001;
+  const outStay = Math.abs(outH.hp - 30) < 0.001;
+  step(gh, 60, false);
+  const capped = Math.abs(swH.hp - swH.maxHp) < 0.001 && Math.abs(arH.hp - arH.maxHp) < 0.001;
+  check('garrison recovery: wounded soldiers heal inside a Watchtower up to full health, outside units do not',
+    towerH.cargo.length === 3 && healed5 && fullStay && outStay && capped,
+    `sw=${swH.hp} ar=${arH.hp} full=${spH.hp}/${spH.maxHp} outside=${outH.hp}`);
+  const tcPos = gh.findFreeSpotNear(tcH.x + 60, tcH.y, false, 12, 0);
+  const vH = gh.addUnit('villager', 0, tcPos.x, tcPos.y);
+  gh.act(0, { type: 'order', units: [vH.id], order: { type: 'garrison', targetId: tcH.id } });
+  step(gh, 1, false);
+  const inTc = vH.garrison === tcH.id;
+  vH.hp = 10;
+  step(gh, 5, false);
+  const vHeal = Math.abs(vH.hp - (10 + BALANCE.garrisonHeal * 5)) < 0.05;
+  check('garrison recovery: a wounded villager recovers while sheltered in the Town Center',
+    inTc && tcH.cargo.includes(vH.id) && vHeal, `garrison=${vH.garrison} hp=${vH.hp}`);
+
+  const cfgA = {
+    seed: 7814, mapType: 'plains', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 200,
+    startingVillagers: 3, startingScout: true, fog: false,
+    players: [
+      { name: 'A', civ: 'kaldmark', team: 0, isAI: false, difficulty: 'normal', personality: 'balanced' },
+      { name: 'B', civ: 'valdoria', team: 1, isAI: true, difficulty: 'normal', personality: 'defensive' },
+    ],
+  };
+  const ga = new Game(cfgA); initAllAI(ga);
+  ga.players[1].autoAssign = false; ga.players[1].age = 3; ga.refreshPlayer(1);
+  const tcA = ga.buildings.find(b => b.owner === 1 && b.type === 'town_center');
+  const spotA = ga.findBuildSpot(1, 'watchtower', Math.floor(tcA.x / TS), Math.floor(tcA.y / TS), 8);
+  const towerA = ga.addBuilding(1, 'watchtower', spotA.bx, spotA.by, { complete: true });
+  const nearA = ga.findFreeSpotNear(towerA.x + 4 * TS, towerA.y, false, 10, 1);
+  const aiArchers = [];
+  for (let i = 0; i < 6; i++) aiArchers.push(ga.addUnit('archer', 1, nearA.x, nearA.y));
+  for (let i = 0; i < 150; i++) { updateAI(ga, 1, DT); updateGame(ga, DT); }
+  check('AI tower defenders: a quiet AI tower stays empty',
+    towerA.cargo.length === 0 && aiArchers.every(u => !u.garrison) && (ga.aiStates[1].errors || 0) === 0,
+    `cargo=${towerA.cargo.length} errors=${ga.aiStates[1].errors || 0}`);
+  const ramPos = ga.findFreeSpotNear(towerA.x - 4 * TS, towerA.y, false, 10, 0);
+  const ramA = ga.addUnit('battering_ram', 0, ramPos.x, ramPos.y);
+  ramA.stance = 'hold'; ramA.order = { type: 'idle' }; ramA.hp = 5000; ramA.maxHp = 5000;
+  let tGarrison = 0, maxGarCargo = 0;
+  for (let i = 0; i < 450; i++) { updateAI(ga, 1, DT); updateGame(ga, DT); tGarrison += DT; maxGarCargo = Math.max(maxGarCargo, towerA.cargo.length); }
+  const aiGarrisoned = towerA.cargo.length === 2 && maxGarCargo === 2 && ga.garrisonAttackBonus(towerA) > 0 && towerA.cargo.every(id => ga.byId.get(id) && ga.byId.get(id).owner === 1);
+  check('AI tower defenders: nearby soldiers man a threatened Watchtower with a defensive half-garrison',
+    aiGarrisoned, `cargo=${towerA.cargo.length} max=${maxGarCargo} bonus=${ga.garrisonAttackBonus(towerA)} after=${tGarrison.toFixed(1)}s errors=${ga.aiStates[1].errors || 0}`);
+  for (let i = 0; i < 660; i++) { updateAI(ga, 1, DT); updateGame(ga, DT); maxGarCargo = Math.max(maxGarCargo, towerA.cargo.length); }
+  check('AI tower defenders: the garrison stays inside while the enemy remains near',
+    !ramA.dead && towerA.cargo.length === 2 && maxGarCargo === 2 && ga.garrisonAttackBonus(towerA) > 0,
+    `cargo=${towerA.cargo.length} max=${maxGarCargo} ramHp=${Math.round(ramA.hp)} towerHp=${Math.round(towerA.hp)} errors=${ga.aiStates[1].errors || 0}`);
+  const insideIds = towerA.cargo.slice();
+  ga.removeUnit(ramA, { silent: true });
+  let tRelease = 0;
+  for (let i = 0; i < 750 && towerA.cargo.length > 0; i++) { updateAI(ga, 1, DT); updateGame(ga, DT); tRelease += DT; }
+  const releasedInside = insideIds.map(id => ga.byId.get(id)).filter(u => u && !u.dead && !u.garrison);
+  check('AI tower defenders: the garrison comes back out after the area is quiet',
+    towerA.cargo.length === 0 && insideIds.length === 2 && releasedInside.length === insideIds.length && (ga.aiStates[1].errors || 0) === 0,
+    `cargo=${towerA.cargo.length} released=${releasedInside.length}/${insideIds.length} after=${tRelease.toFixed(1)}s errors=${ga.aiStates[1].errors || 0}`);
+  const aiHalfCapFor = (btype, nUnits) => {
+    const gc = new Game({ ...cfgA });
+    initAllAI(gc);
+    gc.players[1].autoAssign = false; gc.players[1].age = 3; gc.refreshPlayer(1);
+    const tcC = gc.buildings.find(b => b.owner === 1 && b.type === 'town_center');
+    const spotC = gc.findBuildSpot(1, btype, Math.floor(tcC.x / TS), Math.floor(tcC.y / TS), 12) || (() => {
+      for (let y = 1; y < gc.h - 5; y++) for (let x = 1; x < gc.w - 5; x++) if (gc.canPlace(1, btype, x, y)) return { bx: x, by: y };
+      return null;
+    })();
+    if (!spotC) return { ok: false, cargo: 0, maxCargo: 0, errors: 1 };
+    const b = gc.addBuilding(1, btype, spotC.bx, spotC.by, { complete: true });
+    const pos = gc.findFreeSpotNear(b.x + 4 * TS, b.y, false, 10, 1);
+    for (let i = 0; i < nUnits; i++) gc.addUnit('archer', 1, pos.x, pos.y);
+    const rp = gc.findFreeSpotNear(b.x - 4 * TS, b.y, false, 10, 0);
+    const ram = gc.addUnit('battering_ram', 0, rp.x, rp.y);
+    ram.stance = 'hold'; ram.order = { type: 'idle' }; ram.hp = 5000; ram.maxHp = 5000;
+    let maxCargo = 0;
+    for (let i = 0; i < 450; i++) { updateAI(gc, 1, DT); updateGame(gc, DT); maxCargo = Math.max(maxCargo, b.cargo.length); }
+    return { ok: true, cargo: b.cargo.length, maxCargo, errors: gc.aiStates[1].errors || 0 };
+  };
+  const fRes = aiHalfCapFor('fortified_tower', 8), cRes = aiHalfCapFor('castle', 8);
+  check('AI tower defenders: Fortified Towers take 3 soldiers and Castles take 4 as their half-garrison',
+    fRes.ok && cRes.ok && fRes.cargo === 3 && fRes.maxCargo === 3 && cRes.cargo === 4 && cRes.maxCargo === 4 && !fRes.errors && !cRes.errors,
+    `fort=${fRes.cargo}/${fRes.maxCargo} castle=${cRes.cargo}/${cRes.maxCargo}`);
+}
+
 // ---------- Test 8: seeded AI-vs-AI matches on Islands and Archipelago reach conquest by sea
 const NAVAL_MATCHES = [
   { seed: 777, mapType: 'islands', dA: 'hard', pA: 'aggressive', dB: 'normal', pB: 'defensive' },

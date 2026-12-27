@@ -57,7 +57,7 @@ export const BALANCE = {
   popHardCap: 200,
   aggroRange: 170,
   leash: 240,
-  garrisonHeal: 0,
+  garrisonHeal: 2, // HP per second recovered by units inside a tower, castle or Town Center
   tcShelter: 15,
   towerGarrison: { watchtower: 4, fortified_tower: 6, castle: 8 },
   towerGarrisonShare: 0.5,

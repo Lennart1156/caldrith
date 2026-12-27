@@ -1005,7 +1005,7 @@ export class UI {
           parts.push(`<div class="cmd-col" style="min-width:170px"><h4>${t('Town Center')}</h4><div class="cmd-grid">
             ${btn({ act: 'bell', icon: 'bell', name: bellOn ? t('Release villagers') : t('Town Bell'), hot: KEYNAME(a.settings.keys.bell), title: bellOn ? t('Release villagers') : t('Town Bell'), desc: bellOn ? t('Sends the sheltered villagers back to the work they had before.') : t('Calls every villager into the nearest Town Center. Ring it again to send them back to work.'), stats: shStats })}
             ${shel ? btn({ act: 'ungarrison', icon: 'quit', name: t('Ungarrison'), title: t('Ungarrison'), desc: t('Sends the sheltered villagers outside.'), stats: shStats }) : ''}
-          </div></div>`);
+          </div><div class="hint" style="margin-top:4px">${t('Units inside recover {rate} health per second.', { rate: BALANCE.garrisonHeal })}</div></div>`);
         }
         // tower and castle garrison
         if (TOWER_GARRISON_TYPES.has(b.type)) {
@@ -1013,7 +1013,7 @@ export class UI {
           const garStats = `${t('Garrison')}: ${gar} / ${cap}`;
           parts.push(`<div class="cmd-col" style="min-width:200px"><h4>${t('Garrison')}</h4><div class="cmd-grid">
             ${gar ? btn({ act: 'ungarrison', icon: 'quit', name: t('Ungarrison'), title: t('Ungarrison'), desc: t('Sends the garrisoned soldiers outside.'), stats: garStats }) : ''}
-          </div><div class="info-box" style="margin-top:4px"><b>${garStats}</b><br>${t('Each garrisoned soldier adds half its attack to the tower shot.')}</div></div>`);
+          </div><div class="info-box" style="margin-top:4px"><b>${garStats}</b><br>${t('Each garrisoned soldier adds half its attack to the tower shot.')}<br>${t('Units inside recover {rate} health per second.', { rate: BALANCE.garrisonHeal })}</div></div>`);
         }
         // market
         if (b.type === 'market') {

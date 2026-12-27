@@ -4575,4 +4575,5 @@ export default {
  "Right-click your Watchtower, Fortified Tower or Castle to garrison soldiers.": "Klicke mit rechts auf deinen Wachturm, deinen Befestigten Turm oder deine Burg, um Soldaten zu stationieren.",
  "Tap your Watchtower, Fortified Tower or Castle to garrison soldiers.": "Tippe auf deinen Wachturm, deinen Befestigten Turm oder deine Burg, um Soldaten zu stationieren.",
  "Each garrisoned soldier adds half its attack to the tower shot.": "Jeder garnisonierte Soldat erhöht den Schaden des Turms um die Hälfte seines Angriffs.",
+ "Units inside recover {rate} health per second.": "Einheiten im Inneren erholen sich um {rate} Gesundheit pro Sekunde.",
 };

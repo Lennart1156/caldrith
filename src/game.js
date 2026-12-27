@@ -1126,13 +1126,13 @@ export class Game {
     return true;
   }
 
-  applyOrder(pid, ids, order) {
+  applyOrder(pid, ids, order, silent = false) {
     const type = order && order.type;
     if (type === 'ungarrison') {
       const b = this.byId.get(order.targetId);
       if (!b || b.dead || b.kind !== 'building' || b.owner !== pid) return false;
       const n = this.ungarrisonBuilding(b);
-      if (n) this.msg(pid, b.type === 'town_center' ? t('{n} villagers left the Town Center.', { n }) : t('{n} soldiers left the {name}.', { n, name: BUILDINGS[b.type].name }), 'info');
+      if (n && !silent) this.msg(pid, b.type === 'town_center' ? t('{n} villagers left the Town Center.', { n }) : t('{n} soldiers left the {name}.', { n, name: BUILDINGS[b.type].name }), 'info');
       return n > 0;
     }
     const units = [];
@@ -1415,7 +1415,7 @@ export class Game {
     if (!action || pid == null || !this.players[pid] || this.players[pid].defeated) return false;
     const p = this.players[pid];
     switch (action.type) {
-      case 'order': return this.applyOrder(pid, action.units || [], action.order || {});
+      case 'order': return this.applyOrder(pid, action.units || [], action.order || {}, !!action.silent);
       case 'train': {
         const b = this.byId.get(action.building);
         if (!b || b.kind !== 'building' || b.owner !== pid || !b.done) return false;

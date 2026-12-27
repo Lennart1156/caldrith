@@ -51,8 +51,8 @@ src/
   renderer3d/            (unified WebGL2 world renderer: blended camera, terrain, water, rivers, picking)
 tools/
   server.mjs     (static file host + WebSocket relay for online rooms; no dependencies)
-  simtest.mjs    (headless Classic RTS simulation checks, 311 PASS lines in 3.3.0)
-  gstest.mjs     (Grand Strategy headless suite, 536 checks in 3.3.0)
+  simtest.mjs    (headless Classic RTS simulation checks, 319 PASS lines in 3.4.0)
+  gstest.mjs     (Grand Strategy headless suite, 536 checks in 3.4.0)
   gsmp-test.mjs  (shared-campaign integration suite with real relay and sessions, 31 checks)
   maptest.mjs    (map readability, colour-blind and frame-budget checks, 41 checks)
   a11ytest.mjs   (keyboard and accessibility helpers, 63 checks)
@@ -260,8 +260,8 @@ The 3D presentation (`src/renderer3d/`) is a real WebGL2 renderer over the same 
 
 - `tools/gstest.mjs` uses Node only (no browser) and runs **536 checks (536 passed, 0 failed)**: 96-province world and geometry, economy, politics, diplomacy, military, long AI simulations (25-year two-country, 12-year observer, 15-year eight-country), rulers/regencies/succession disputes, society values, research catch-up and tech effects, decisions and requirements, doctrines/generals/frontlines, pacts/federations/rivalries/memories/tension/independence, events and triggers, AI goals/personalities, AI difficulty (no starting bonuses), explainable plans and threat assessment, country identities/starts/dossier, start screen HTML, runtime date localisation, province history/workforce/terrain costs/sawmills, achievements, reform cooldown, save difficulty, historical map snapshots and styles, unified camera blend/hysteresis/limits/presets/picking, rivers/roads, mod bundle integration, save/load/migration/camera persistence, shared 2D–3D state and all 21 panels plus province panel and map legends/modes, plus 2.3.0 traditions, national decisions, society consequences, relation drift, AI intentions and victory-threat checks, and 2.4.0 realm projects (ownership, foreign rejection, AI, panel, save/load) and realm chains (8 chains / 16 events, country gate, choice resolution with `tempMods`).
 - `tools/modtest.mjs`: **299 checks (299 passed, 0 failed)** covering schema validation, id safety, section rules, transactional rollback with zero registry mutation on failure, stored-only sections, boot loading via mock window/storage and removal.
-- `tools/langcheck.mjs` scans both modes recursively (data registries, command error reasons and UI strings) and verifies DE/PL dictionaries and placeholders. Current total: **4,481 keys, 0 missing, 89 unused extra keys, 0 placeholder mismatches**, plus **304/304 English dynamic defaults**. Dynamic history, notification and province-history entries render through keyed templates with German and Polish translations.
-- Classic RTS checks remain separate: `tools/simtest.mjs` (311 PASS lines, ALL CHECKS PASSED in 3.3.0, including Test 7c boat movement, Test 7d villager boarding and Test 7e tower garrisons; 290 lines in 2.4.0) and `tools/balance.mjs` (57-match study, writes `BALANCE_REPORT.md`; re-run in 2.4.0 with 57/57 matches completed in 280.8 s, determinism PASS and a new Victory types table; see `docs/QA_REPORT_2.4.0.md`). `tools/multiplayer-test.mjs` runs **133 passed / 0 failed / 6 skipped** in 2.4.0, including the new reconnect and host-migration blocks.
+- `tools/langcheck.mjs` scans both modes recursively (data registries, command error reasons and UI strings) and verifies DE/PL dictionaries and placeholders. Current total: **4,482 keys, 0 missing, 89 unused extra keys, 0 placeholder mismatches**, plus **304/304 English dynamic defaults**. Dynamic history, notification and province-history entries render through keyed templates with German and Polish translations.
+- Classic RTS checks remain separate: `tools/simtest.mjs` (319 PASS lines, ALL CHECKS PASSED in 3.4.0, including Test 7c boat movement, Test 7d villager boarding, Test 7e tower garrisons and Test 7f garrison rest and AI tower defenders; 290 lines in 2.4.0) and `tools/balance.mjs` (57-match study, writes `BALANCE_REPORT.md`; re-run in 2.4.0 with 57/57 matches completed in 280.8 s, determinism PASS and a new Victory types table; see `docs/QA_REPORT_2.4.0.md`). `tools/multiplayer-test.mjs` runs **133 passed / 0 failed / 6 skipped** in 2.4.0, including the new reconnect and host-migration blocks.
 - Browser checks for 1.4.0 (narrow ~386 px preview viewport, Cloud Chromium): boot, 96 provinces, no console errors, all panels, 2D↔3D switching with observed camera modes/blends, historical map legend and reset, DE/PL panel strings, mod loader with persistence after reload. Details in [WORLD_MAP_STATUS.md](WORLD_MAP_STATUS.md).
 
 ## Website and publishing
@@ -296,6 +296,13 @@ The 3D presentation (`src/renderer3d/`) is a real WebGL2 renderer over the same 
 - **UI:** 25 panels (new `civilization`, `reforms`, `industry`), 28 map modes (new `industrialization`, `language`, `wealth`, `civ_stage` with real legends and colours), tutorial modal, world detail selector on the start screen, notification filters, new chart categories, resource icons and help topics.
 - **Classic RTS:** `config.js`, `game.js`, `ai.js`, `mapgen.js`, `campaign.js` and `src/ui.js` add two maps, two campaigns, eight second unique technologies, six general technologies, AI research/siege priorities and market fee tuning; mechanics and saves stay compatible.
 - **Modding:** `modding.js` validates new safe categories and still applies bundles transactionally.
+
+## 3.4.0 additions (The Muster Update)
+
+- **Classic garrison rest:** `BALANCE.garrisonHeal = 2` HP/s; `updateBuildings` in `src/sim.js` heals living units in completed-building cargo (tower and castle garrisons, and Town Center shelter) up to `maxHp`; outside units and transport cargo are unaffected.
+- **Classic AI tower defenders:** `towerThreatNear` and `aiManageGarrisons` in `src/ai.js` let defensive leaders (`pers.wall > 0.6`) send eligible soldiers within 4 tiles into threatened towers and castles (enemy visible within 6 tiles or recent hit), up to a defensive half-garrison (Watchtower 2, Fortified Tower 3, Castle 4, `Math.ceil(cap / 2)`). Soldiers already on an `enter` order to that building count as incoming, so repeated AI thinks cannot overfill it; AI ungarrisons are silent. They hold for 20 seconds and release when the area is quiet. `st.garrisonHold` stores the hold timers; `onEnterOrder` keeps entering units out of `my.army`, the incoming count and the candidate loop.
+- **Classic UI:** tower and Town Center command panels show the recovery rate (`Units inside recover {rate} health per second.`; one new EN key, DE/PL dictionaries 4,482 keys each).
+- **Tests:** `simtest.mjs` Test 7f (8 checks, 319 PASS lines; includes Watchtower, Fortified Tower and Castle half-garrison caps and exact-member release), `battletest.mjs` 46 checks (fixed-seed digest `aa017c82`), `gstest.mjs` 536 checks with the 3.4.0 assertion; reports in `docs/RELEASE_NOTES_3.4.0.md` and `docs/QA_REPORT_3.4.0.md`. No browser verification in 3.4.0.
 
 ## 3.3.0 additions (The Watchtower Update)
 

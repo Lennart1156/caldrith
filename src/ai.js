@@ -6,6 +6,7 @@ import {
 import { dist, dist2, clamp } from './util.js';
 import { findNearestResource } from './sim.js';
 import { newNavalState, analyzeNaval, updateNaval, isLandReachable, findDockSite, navalGeo } from './ainaval.js';
+import { TOWER_GARRISON_TYPES, canGarrisonUnit } from './game.js';
 
 export function initAllAI(g) {
   for (const p of g.players) if (p.isAI) createAIState(g, p.id);
@@ -129,7 +130,7 @@ function aiThink(g, pid, st, d) {
       if (u.order.type === 'build') my.builders++;
     } else {
       const def = UNITS[u.type];
-      if (['infantry', 'archer', 'cavalry', 'siege'].includes(def.cls) && !def.worker && !def.trader && u.type !== 'scout') my.army.push(u);
+      if (['infantry', 'archer', 'cavalry', 'siege'].includes(def.cls) && !def.worker && !def.trader && u.type !== 'scout' && !onEnterOrder(u)) my.army.push(u);
     }
   }
   const bcount = {};
@@ -629,6 +630,9 @@ function aiThink(g, pid, st, d) {
     }
   }
 
+  // ---- tower garrisons: defensive leaders man threatened towers, then release them when the area is quiet
+  if (pers.wall > 0.6) aiManageGarrisons(g, pid, st);
+
   // ---- diplomacy: seek peace when outmatched, alliances with friends
   if (g.time - st.lastDiploT > 60) {
     st.lastDiploT = g.time;
@@ -678,6 +682,50 @@ function aiThink(g, pid, st, d) {
 }
 
 // ------------------------------------------------------------------ helpers
+function onEnterOrder(u) { return !!(u && u.order && u.order.type === 'enter'); }
+// True when a visible enemy soldier (or a recent hit) is close to the building.
+function towerThreatNear(g, pid, b, radiusTiles = 6) {
+  if (b.lastHitT && g.time - b.lastHitT < 3) return true;
+  const r2 = (radiusTiles * TS) ** 2;
+  for (const u of g.units) {
+    if (u.dead || u.garrison || u.owner === pid || u.isShip || !g.isEnemy(pid, u.owner)) continue;
+    const cls = UNITS[u.type].cls;
+    if (cls === 'villager' || cls === 'trade' || u.type === 'scout') continue;
+    if (dist2(u.x, u.y, b.x, b.y) <= r2 && g.isVisiblePx(pid, u.x, u.y)) return true;
+  }
+  return false;
+}
+// AI defenders man threatened Watchtowers, Fortified Towers and Castles, and come out when the area is quiet.
+function aiManageGarrisons(g, pid, st) {
+  const hold = st.garrisonHold || (st.garrisonHold = {});
+  for (const b of g.buildings) {
+    if (b.owner !== pid || b.dead || !b.done || !TOWER_GARRISON_TYPES.has(b.type)) continue;
+    const cap = g.garrisonCapacity(b.type);
+    if (cap <= 0) continue;
+    if (towerThreatNear(g, pid, b)) {
+      hold[b.id] = g.time + 20;
+      // A defensive half-garrison: the AI keeps most of its soldiers in the field.
+      // Count soldiers already walking in, so repeated AI thinks cannot overfill the tower.
+      const maxGarrison = Math.ceil(cap / 2);
+      let incoming = 0;
+      for (const u of g.units) if (u.owner === pid && !u.dead && !u.garrison && onEnterOrder(u) && u.order.targetId === b.id) incoming++;
+      const free = maxGarrison - (Array.isArray(b.cargo) ? b.cargo.length : 0) - incoming;
+      if (free <= 0) continue;
+      const cands = [];
+      for (const u of g.units) {
+        if (u.owner !== pid || onEnterOrder(u) || !canGarrisonUnit(b, u)) continue;
+        const d = dist2(u.x, u.y, b.x, b.y);
+        if (d <= (4 * TS) ** 2) cands.push({ u, d });
+      }
+      cands.sort((a, c) => a.d - c.d || a.u.id - c.u.id);
+      const ids = cands.slice(0, free).map(c => c.u.id);
+      if (ids.length) g.act(pid, { type: 'order', units: ids, order: { type: 'garrison', targetId: b.id }, silent: true });
+    } else if (g.time > (hold[b.id] ?? 0)) {
+      if (Array.isArray(b.cargo) && b.cargo.length) g.act(pid, { type: 'order', units: [], order: { type: 'ungarrison', targetId: b.id }, silent: true });
+      if (hold[b.id] != null) delete hold[b.id];
+    }
+  }
+}
 function ageVillagerNeed(age, pers, d) {
   // Villagers wanted before saving for the next age. Kept near a fixed pace so every AI reaches the later ages
   // in a reasonable time; personality and difficulty only nudge it.

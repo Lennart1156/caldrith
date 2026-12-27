@@ -1,5 +1,5 @@
 {
- "count": 4481,
+ "count": 4482,
  "notes": {
   "Age": "Table column: age of a player",
   "aggressive": "Stance name (single word)",
@@ -4244,6 +4244,7 @@
   "Unite the great fiefs and lead the Christian west.",
   "United Provinces",
   "Units guard their current position and chase nearby enemies a short distance (G).",
+  "Units inside recover {rate} health per second.",
   "Units march to the clicked point and attack every enemy they meet along the way (Q, then click).",
   "unity",
   "University",

@@ -1,9 +1,9 @@
 {
   "name": "caldrith",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "private": true,
   "type": "module",
-  "description": "Caldrith 3.3.0 — The Watchtower Update: a browser real-time strategy game with soldiers garrisoning Watchtowers, Fortified Towers and Castles in Classic RTS, a living historical Grand Strategy mode, shared campaigns for friends and one 2D/3D world map",
+  "description": "Caldrith 3.4.0 — The Muster Update: a browser real-time strategy game where Classic RTS soldiers garrison Watchtowers, Fortified Towers and Castles, recover health inside, and defensive AI leaders man threatened towers, with a living historical Grand Strategy mode, shared campaigns for friends and one 2D/3D world map",
   "license": "MIT",
   "homepage": "https://lennart1156.github.io/caldrith/",
   "repository": {

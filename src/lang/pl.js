@@ -4575,4 +4575,5 @@ export default {
  "Right-click your Watchtower, Fortified Tower or Castle to garrison soldiers.": "Kliknij prawym przyciskiem swoją Wieżę strażniczą, Wzmocnioną wieżę lub Zamek, aby rozmieścić żołnierzy.",
  "Tap your Watchtower, Fortified Tower or Castle to garrison soldiers.": "Dotknij swojej Wieży strażniczej, Wzmocnionej wieży lub Zamku, aby rozmieścić żołnierzy.",
  "Each garrisoned soldier adds half its attack to the tower shot.": "Każdy żołnierz w garnizonie dodaje połowę swojego ataku do strzału wieży.",
+ "Units inside recover {rate} health per second.": "Jednostki w środku odzyskują {rate} punktów zdrowia na sekundę.",
 };
