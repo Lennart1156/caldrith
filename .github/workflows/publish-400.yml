@@ -1,0 +1,35 @@
+name: Publish Caldrith 4.0.0
+
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-400.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download release archive
+        run: |
+          curl -fsSL "https://tmpfiles.org/dl/1798417759.a37e527295b7e9d8/wgAD8reNBskg/caldrith-4.0.0.zip" -o /tmp/caldrith.zip
+          ls -l /tmp/caldrith.zip
+          mkdir -p /tmp/payload
+          unzip -q /tmp/caldrith.zip -d /tmp/payload
+          test -f /tmp/payload/package.json
+          grep '"version": "4.0.0"' /tmp/payload/package.json
+      - name: Replace tree and commit
+        run: |
+          rsync -a --delete --exclude=.git --exclude=.github /tmp/payload/ ./
+          rm -rf .github
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Release Caldrith 4.0.0 — The Golden Crown Update" || echo "No changes to commit"
+          git push origin main
