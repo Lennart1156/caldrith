@@ -61,7 +61,9 @@ export function buildMatchSpecs(cfg = BALANCE_TEST, overrides = {}) {
     const scRepeat = overrides.repeat != null ? repeat : (sc.repeat != null ? sc.repeat : repeat);
     for (let rep = 0; rep < scRepeat; rep++) {
       const seed = sc.baseSeed + rep * 101;
-      const order = CIV_IDS.map((_, i) => CIV_IDS[(i + rep) % CIV_IDS.length]);
+      // Europe — Nations has eight kingdom slots; the ten civilizations rotate through them by repeat.
+      const count = Math.min(sc.players || 8, 8, CIV_IDS.length);
+      const order = Array.from({ length: count }, (_, i) => CIV_IDS[(i + rep) % CIV_IDS.length]);
       specs.push({
         ...base, maxSeconds: sc.maxSeconds != null ? sc.maxSeconds : base.maxSeconds,
         id: `${sc.id}_r${rep}`, scenarioId: sc.id, group: 'multiplayer', repeat: rep, seed,

@@ -861,6 +861,7 @@ body.touch .trade-row { flex-wrap: wrap; }
 .ic-berries { --ic: url("assets/icons/berries.svg"); }
 .ic-blacksmith { --ic: url("assets/icons/blacksmith.svg"); }
 .ic-boar { --ic: url("assets/icons/boar.svg"); }
+.ic-brammoor_colossus { --ic: url("assets/icons/brammoor_colossus.svg"); }
 .ic-build { --ic: url("assets/icons/build.svg"); }
 .ic-cancel { --ic: url("assets/icons/cancel.svg"); }
 .ic-carcass { --ic: url("assets/icons/carcass.svg"); }
@@ -868,11 +869,13 @@ body.touch .trade-row { flex-wrap: wrap; }
 .ic-catapult { --ic: url("assets/icons/catapult.svg"); }
 .ic-check { --ic: url("assets/icons/check.svg"); }
 .ic-civ_aurelia { --ic: url("assets/icons/civ_aurelia.svg"); }
+.ic-civ_brammoor { --ic: url("assets/icons/civ_brammoor.svg"); }
 .ic-civ_edenmoor { --ic: url("assets/icons/civ_edenmoor.svg"); }
 .ic-civ_grimhold { --ic: url("assets/icons/civ_grimhold.svg"); }
 .ic-civ_kaldmark { --ic: url("assets/icons/civ_kaldmark.svg"); }
 .ic-civ_luminar { --ic: url("assets/icons/civ_luminar.svg"); }
 .ic-civ_ravengard { --ic: url("assets/icons/civ_ravengard.svg"); }
+.ic-civ_sylvanor { --ic: url("assets/icons/civ_sylvanor.svg"); }
 .ic-civ_thalassara { --ic: url("assets/icons/civ_thalassara.svg"); }
 .ic-civ_valdoria { --ic: url("assets/icons/civ_valdoria.svg"); }
 .ic-crossbowman { --ic: url("assets/icons/crossbowman.svg"); }
@@ -941,6 +944,7 @@ body.touch .trade-row { flex-wrap: wrap; }
 .ic-scout { --ic: url("assets/icons/scout.svg"); }
 .ic-siege_tower { --ic: url("assets/icons/siege_tower.svg"); }
 .ic-siege_workshop { --ic: url("assets/icons/siege_workshop.svg"); }
+.ic-sovereign { --ic: url("assets/icons/sovereign.svg"); }
 .ic-spearman { --ic: url("assets/icons/spearman.svg"); }
 .ic-stable { --ic: url("assets/icons/stable.svg"); }
 .ic-stance { --ic: url("assets/icons/stance.svg"); }
@@ -948,6 +952,7 @@ body.touch .trade-row { flex-wrap: wrap; }
 .ic-stone_wall { --ic: url("assets/icons/stone_wall.svg"); }
 .ic-stop { --ic: url("assets/icons/stop.svg"); }
 .ic-storehouse { --ic: url("assets/icons/storehouse.svg"); }
+.ic-sylvanor_stalker { --ic: url("assets/icons/sylvanor_stalker.svg"); }
 .ic-swordsman { --ic: url("assets/icons/swordsman.svg"); }
 .ic-t_abacus { --ic: url("assets/icons/t_abacus.svg"); }
 .ic-t_anvil { --ic: url("assets/icons/t_anvil.svg"); }

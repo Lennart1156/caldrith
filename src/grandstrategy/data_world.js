@@ -69,6 +69,29 @@ export const GS_PROJECTS = [
 ];
 export const GS_PROJECT_BY_ID = Object.fromEntries(GS_PROJECTS.map(p => [p.id, p]));
 
+// Wonders (4.0.0): one-of-a-kind monuments. A realm may build one wonder at a time, each wonder can be claimed
+// only once in the world, and it must stand in a province that meets its requirements.
+export const GS_WONDERS = [
+  { id: 'grand_cathedral', name: 'Grand Cathedral', desc: 'A soaring cathedral of gilded spires and stained glass. Pilgrims and princes alike bow to its splendour.', cost: { gold: 1200, timber: 100, stone: 260, cloth: 40 }, days: 400, requires: { building: 'church', level: 2, minPopulation: 40000 }, mods: { stability: 2, legitimacyPerTurn: 0.08, cultureInfluence: 0.12, prestigePerTurn: 0.12 }, provinceBoost: { development: 0.6, localMods: { adminMult: 0.008 } }, prestige: 120, icon: 'temple' },
+  { id: 'royal_library', name: 'Royal Library', desc: 'A vast library of manuscripts, maps and star tables, open to every scholar of the realm.', cost: { gold: 1100, timber: 80, stone: 140, cloth: 50 }, days: 390, requires: { building: 'university', level: 1, minPopulation: 45000 }, mods: { researchMult: 0.08, adminMult: 0.03, cultureInfluence: 0.08, prestigePerTurn: 0.06 }, provinceBoost: { development: 0.5, localMods: { researchMult: 0.01 } }, prestige: 110, icon: 'book' },
+  { id: 'grand_exchange', name: 'Grand Exchange', desc: 'A marble exchange where bankers, brokers and merchants set the price of goods across the continent.', cost: { gold: 1300, timber: 60, stone: 90, luxury: 40 }, days: 380, requires: { building: 'exchange', level: 1, minPopulation: 50000 }, mods: { tradeMult: 0.08, taxMult: 0.04, interestDown: 0.08, prestigePerTurn: 0.06 }, provinceBoost: { economy: 0.25, development: 0.4, localMods: { tradeMult: 0.012, taxMult: 0.006 } }, prestige: 100, icon: 'coins' },
+  { id: 'colossal_lighthouse', name: 'Colossal Lighthouse', desc: 'A tower of white stone whose beacon guides every hull safely into harbour.', cost: { gold: 1100, timber: 140, stone: 160, iron: 20 }, days: 390, requires: { coastal: true, building: 'port', level: 2, minPopulation: 40000 }, mods: { navalCap: 0.15, tradeMult: 0.05, supplyMult: 0.03, prestigePerTurn: 0.08 }, provinceBoost: { economy: 0.15, development: 0.4, localMods: { tradeMult: 0.008, navalCap: 0.012 } }, prestige: 100, icon: 'anchor' },
+  { id: 'citadel_of_kings', name: 'Citadel of Kings', desc: 'An unbroken ring of curtain walls and royal towers, built to hold against any host.', cost: { gold: 1200, timber: 60, stone: 280, iron: 60 }, days: 410, requires: { building: 'fort', level: 2, minPopulation: 45000 }, mods: { armyDef: 0.10, fortMult: 0.12, armyEquip: 0.05, stability: 1 }, provinceBoost: { fortification: 0.5, development: 0.3 }, prestige: 110, icon: 'shield' },
+  { id: 'hall_of_champions', name: 'Hall of Champions', desc: 'Statues and banners of the realm’s greatest soldiers inspire every recruit who passes beneath them.', cost: { gold: 1000, timber: 80, stone: 120, iron: 40, horses: 30 }, days: 380, requires: { building: 'town_hall', level: 1, minPopulation: 40000 }, mods: { armyAtk: 0.08, recruitment: 0.08, armyEquip: 0.04, prestigePerTurn: 0.10 }, provinceBoost: { development: 0.5, localMods: { adminMult: 0.006 } }, prestige: 110, icon: 'swords' },
+  { id: 'imperial_observatory', name: 'Imperial Observatory', desc: 'Astronomers chart the heavens from a copper dome, and their tables guide fleets, farmers and generals.', cost: { gold: 1150, timber: 60, stone: 170, tools: 40 }, days: 420, requires: { building: 'school', level: 3, minPopulation: 50000 }, mods: { researchMult: 0.10, prestigePerTurn: 0.12, cultureInfluence: 0.06 }, provinceBoost: { development: 0.6, localMods: { researchMult: 0.01 } }, prestige: 130, icon: 'star' },
+  { id: 'great_hospital_wonder', name: 'Great Hospital', desc: 'Clean wards, herb gardens and salaried physicians care for the sick of the whole realm.', cost: { gold: 1000, timber: 80, stone: 140, cloth: 40 }, days: 380, requires: { building: 'hospital', level: 1, minPopulation: 40000 }, mods: { popGrowth: 0.0006, stability: 1.5, foodMult: 0.02, prestigePerTurn: 0.05 }, provinceBoost: { development: 0.4, localMods: { foodMult: 0.01 } }, prestige: 90, icon: 'people' },
+];
+export const GS_WONDER_BY_ID = Object.fromEntries(GS_WONDERS.map(w => [w.id, w]));
+
+// Golden Ages (4.0.0): earned with Splendour, they last five years and need five quiet years before the next one.
+export const GS_GOLDEN_AGE = { splendourThreshold: 65, durationDays: 1825, cooldownDays: 1825 };
+export const GS_GOLDEN_AGES = [
+  { id: 'letters', name: 'Golden Age of Letters', desc: 'Poets, scholars and architects crowd the court; learning, culture and prestige flourish.', mods: { researchMult: 0.10, cultureInfluence: 0.25, prestigePerTurn: 0.25, adminMult: 0.02 }, icon: 'book' },
+  { id: 'trade', name: 'Golden Age of Trade', desc: 'Fairs, banks and workshops prosper; trade, taxes and public works quicken.', mods: { tradeMult: 0.10, taxMult: 0.05, buildSpeed: 0.05, interestDown: 0.10 }, icon: 'coins' },
+  { id: 'arms', name: 'Golden Age of Arms', desc: 'Veterans return in triumph and drill the levies; armies fight and recover better.', mods: { armyAtk: 0.08, armyDef: 0.08, recruitment: 0.06, armyEquip: 0.05 }, icon: 'swords' },
+];
+export const GS_GOLDEN_AGE_BY_ID = Object.fromEntries(GS_GOLDEN_AGES.map(g => [g.id, g]));
+
 // Province roles follow from terrain, natural resources and real buildings. They give each province a visible identity.
 export const GS_PROVINCE_ROLES = {
   trade: { name: 'Trade Centre', desc: 'Markets, exchanges and busy streets make this province a hub of commerce.' },
@@ -104,6 +127,14 @@ export const GS_LANDMARKS = {
   industrial_city: { name: 'Industrial City', desc: 'Chimneys, mills and crowded workers’ quarters mark a new age of industry.' },
   railway_junction: { name: 'Railway Junction', desc: 'Iron roads meet here, carrying people, coal and goods at unheard speed.' },
   great_hospital: { name: 'Great Hospital', desc: 'Physicians, apothecaries and clean wards serve the sick of the whole region.' },
+  grand_cathedral: { name: 'Grand Cathedral', desc: 'A soaring cathedral whose gilded spires draw pilgrims from every kingdom.' },
+  royal_library: { name: 'Royal Library', desc: 'A vast library of manuscripts, maps and star tables.' },
+  grand_exchange: { name: 'Grand Exchange', desc: 'A marble exchange where the price of goods is set for the continent.' },
+  colossal_lighthouse: { name: 'Colossal Lighthouse', desc: 'A tower of white stone whose beacon guides ships into harbour.' },
+  citadel_of_kings: { name: 'Citadel of Kings', desc: 'An unbroken ring of royal walls and towers.' },
+  hall_of_champions: { name: 'Hall of Champions', desc: 'Statues and banners honour the realm’s greatest soldiers.' },
+  imperial_observatory: { name: 'Imperial Observatory', desc: 'Astronomers chart the heavens beneath a copper dome.' },
+  great_hospital_wonder: { name: 'Great Hospital', desc: 'Clean wards, herb gardens and salaried physicians care for the sick of the whole realm.' },
 };
 
 export const GS_TEMPLATES = [
@@ -179,6 +210,8 @@ export const GS_ACHIEVEMENTS = [
   { id: 'dynastic_prestige', name: 'Dynastic Prestige', desc: 'Reach 150 prestige with a secure succession.' },
   { id: 'endurance', name: 'Historical Survival', desc: 'Reach the scenario end date as an independent realm.' },
   { id: 'national_objectives', name: 'National Destiny', desc: 'Complete all three national objectives of your realm.' },
+  { id: 'master_builder', name: 'Master Builder', desc: 'Complete three Wonders in the same realm.' },
+  { id: 'golden_age', name: 'Golden Age', desc: 'Complete a Golden Age while a Wonder stands.' },
 ];
 export const GS_ACHIEVEMENT_BY_ID = Object.fromEntries(GS_ACHIEVEMENTS.map(a => [a.id, a]));
 
@@ -243,4 +276,5 @@ export const GS_HELP_TOPICS = [
   { id: 'civ_stage', title: 'Civilisation and Institutions', text: 'Every realm develops through historical stages: tribal organisation, early and feudal kingdoms, centralised monarchy, administrative state, industrialising state and modernising civilisation. Progress follows real institutions, literacy, output and industry, so the path differs by realm. The stage shapes government, trade and reform choices.' },
   { id: 'industry', title: 'Industry, Coal and Railways', text: 'Industrialisation appears only when infrastructure, coal, factories, workers and technology are present. Build coal mines, factories and railways; research industrial technologies; watch pollution, inequality and workers’ unrest. Factories and rails raise output and supply, but crowded towns bring disease and labour trouble.' },
   { id: 'reforms', title: 'Reforms and Councils', text: 'Each government has its own council: royal council, parliament, city senate, clan assembly, synod or war council. Reforms are real choices with costs, requirements and estate opposition. Only one reform of each category is in force, so every path has trade-offs.' },
+  { id: 'legacy', title: 'Wonders and Golden Ages', text: 'Open the Legacy panel to see your realm’s Splendour, earned from prestige, culture, stability, civilisation stage and completed Wonders. At 65 Splendour a realm may proclaim one of three Golden Ages for five years, then must wait five years before the next. Eight Wonders can be built in a province that meets the building, population and coast requirements; each Wonder exists only once in the world and only one can be under construction per realm.' },
 ];

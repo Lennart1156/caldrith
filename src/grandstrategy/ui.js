@@ -957,6 +957,12 @@ export class GrandStrategyUI {
         if (pair.length === 2 && pair[0] && pair[1]) this.issueCmd({ type: 'mediatePeace', a: pair[0], b: pair[1] });
         break;
       }
+      case 'begin-wonder': {
+        const wonderId = d.id; const provinceId = this.$(`gsWonderProv_${wonderId}`)?.value;
+        if (!provinceId) { this.toast(t('Choose a province.'), 'bad'); break; }
+        this.issueCmd({ type: 'beginWonder', wonderId, provinceId });
+        break;
+      }
       case 'form-coalition': this.issueCmd({ type: 'formCoalition', target: d.target }); break;
       case 'leave-coalition': this.issueCmd({ type: 'leaveCoalition', coalitionId: d.id }); break;
       case 'request-guarantee': this.issueCmd({ type: 'requestGuarantee', target: d.target }); break;

@@ -131,6 +131,7 @@ function drawInfantry(ctx, u, def, team, t, facing, type, mv, atk) {
   else if (type === 'kaldmark_ironbreaker') { shield = 'tower_round'; helm = 'horned'; heavy = true; crest = '#eae3d3'; }
   else if (type === 'grimhold_sentinel') { shield = 'tower'; helm = 'great'; heavy = true; crest = team.light; }
   else if (type === 'edenmoor_champion') { shield = 'leaf'; helm = 'antler'; heavy = true; gold = true; crest = '#9ad06a'; }
+  else if (type === 'sovereign') { shield = 'heater'; helm = 'great'; heavy = true; gold = true; blade = 'sword'; crest = '#f3d488'; }
   const sc = heavy ? 1.08 : 1.0;
   ctx.save(); ctx.scale(sc, sc);
   shadow(ctx, 1.5, 8.8, 8.8, 3.3);
@@ -267,7 +268,8 @@ function drawArcher(ctx, u, def, team, t, facing, type, mv, atk) {
   const stride = u.working ? 0 : Math.sin(t * 9.0) * (mv || 0);
   const step = stride * 1.05;
   const bob = -Math.abs(stride) * 0.45 + Math.sin(t * 2.0 + (u.id || 0)) * 0.22;
-  const elite = type === 'elite_archer' || type === 'luminar_marksman';
+  const elite = type === 'elite_archer' || type === 'luminar_marksman' || type === 'sylvanor_stalker';
+  const stalker = type === 'sylvanor_stalker';
   // legs
   ctx.fillStyle = '#3f3222';
   rr(ctx, -3.7, 2.2 + step * 0.6 + bob, 3.2, 6.2, 1.4); ctx.fill(); ink(ctx, 1);
@@ -280,7 +282,7 @@ function drawArcher(ctx, u, def, team, t, facing, type, mv, atk) {
   ctx.restore();
   // green cloak body
   rr(ctx, -6.2, -7.4 + bob, 12.4, 11.8, 4.6);
-  ctx.fillStyle = lg(ctx, -5, -7, 5, 4, elite ? '#5a8f44' : '#4f7d3b', '#294620'); ctx.fill(); ink(ctx, 1.3);
+  ctx.fillStyle = lg(ctx, -5, -7, 5, 4, stalker ? '#3f7350' : elite ? '#5a8f44' : '#4f7d3b', stalker ? '#1d3a28' : '#294620'); ctx.fill(); ink(ctx, 1.3);
   ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(-5.6, -0.2 + bob, 11.2, 1.6);
   ctx.fillStyle = '#6b4a2a'; rr(ctx, -1.3, -0.9 + bob, 2.6, 2.8, 0.8); ctx.fill();
   // team badge on the chest
@@ -452,9 +454,16 @@ function drawSiege(ctx, u, def, team, t, facing, type, mv, atk, roll) {
   rr(ctx, -15.5, -5, 31, 9.4, 2.2); ctx.fillStyle = lg(ctx, 0, -5, 0, 4, WOOD_L, WOOD_D); ctx.fill(); ink(ctx, 1.4);
   ctx.strokeStyle = 'rgba(48,28,10,0.4)'; ctx.lineWidth = 0.9;
   ctx.beginPath(); ctx.moveTo(-10, -4.4); ctx.lineTo(-10, 3.8); ctx.moveTo(-4, -4.4); ctx.lineTo(-4, 3.8); ctx.moveTo(2, -4.4); ctx.lineTo(2, 3.8); ctx.moveTo(8, -4.4); ctx.lineTo(8, 3.8); ctx.stroke();
-  if (type === 'catapult' || type === 'trebuchet') {
-    const tall = type === 'trebuchet';
+  if (type === 'catapult' || type === 'trebuchet' || type === 'brammoor_colossus') {
+    const tall = type === 'trebuchet' || type === 'brammoor_colossus';
+    const colossus = type === 'brammoor_colossus';
     // uprights + braces
+    if (colossus) {
+      // iron plating and a team-coloured tower shield mark the Brammoor Colossus
+      rr(ctx, -8.6, -5.6, 17.2, 4.8, 1.6); ctx.fillStyle = lg(ctx, -8, -5, 8, 0, '#aeb8c2', '#5f6a74'); ctx.fill(); ink(ctx, 1.1);
+      ctx.fillStyle = team.main; rr(ctx, -11.6, -12.6, 4.2, 8.2, 1.2); ctx.fill(); ink(ctx, 0.9);
+      ctx.fillStyle = team.light; rr(ctx, 10.4, -11.4, 3.4, 6.6, 1); ctx.fill(); ink(ctx, 0.8);
+    }
     ctx.strokeStyle = WOOD_D; ctx.lineWidth = 2.8; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(-1, -4); ctx.lineTo(-1, tall ? -16 : -13); ctx.stroke();
     ctx.lineWidth = 2.1;
@@ -522,6 +531,7 @@ function drawSiege(ctx, u, def, team, t, facing, type, mv, atk, roll) {
   // wheels roll with the distance travelled
   const wa = rl / 5.4;
   wheel(ctx, -9.5, 5.4, 5.4, wa); wheel(ctx, 9.5, 5.4, 5.4, wa);
+  if (type === 'brammoor_colossus') { wheel(ctx, -16.2, 5, 3.6, rl / 3.4); wheel(ctx, 16.2, 5, 3.6, rl / 3.4); }
   if (type === 'siege_tower') { const wi = rl / 3.2; wheel(ctx, -3.6, 0.6, 3.2, wi); wheel(ctx, 3.6, 0.6, 3.2, wi); }
   ctx.restore();
   ctx.restore();

@@ -7,15 +7,15 @@ import {
 } from './data_politics.js';
 import {
   GS_RESOURCES, GS_RESOURCE_IDS, GS_BUILDINGS, GS_BUILDING_BY_ID, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_GENERAL_TRAITS,
-  GS_ADMIRAL_TRAITS, GS_SCENARIO_BY_ID, GS_SCENARIOS, GS_POLICIES, GS_TERRAINS, GS_PROJECTS,
+  GS_ADMIRAL_TRAITS, GS_SCENARIO_BY_ID, GS_SCENARIOS, GS_POLICIES, GS_TERRAINS, GS_PROJECTS, GS_WONDER_BY_ID, GS_GOLDEN_AGE_BY_ID,
 } from './data_world.js';
 import { getWorld, GRID_W, GRID_H, lonToGrid } from './worldmap.js';
 import { GS_CITY_IDENTITIES } from './data_history.js';
 import { GS_CIV_STAGE_BY_ID, GS_COUNCILS, GS_REFORM_BY_ID, GS_ORGANIZATION_TYPES, GS_TARIFF_BY_ID } from './data_empires.js';
 import { initializeEmpires, professionOutput } from './empires.js';
 
-export const GS_SCHEMA = 7;
-export const GS_GAME_VERSION = '3.5.0';
+export const GS_SCHEMA = 8;
+export const GS_GAME_VERSION = '4.0.0';
 export const FACTIONS = GS_ESTATE_KEYS;
 export const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'];
 
@@ -296,6 +296,7 @@ export function provinceLandmarks(p) {
   if ((b.railroad || 0) >= 1) out.push('railway_junction');
   if ((b.hospital || 0) >= 2) out.push('great_hospital');
   if ((b.exchange || 0) >= 1) out.push('merchant_exchange');
+  if (p.wonder && GS_WONDER_BY_ID[p.wonder]) out.push(p.wonder);
   return out;
 }
 // Regional integration: a province draws strength from developed, peaceful neighbours of the same realm.
@@ -352,6 +353,8 @@ function modifierSignature(state, c, cid) {
   if (c.reforms?.active) for (const k of Object.keys(c.reforms.active).sort()) parts.push(k + ':' + c.reforms.active[k]);
   parts.push('tariff:' + (c.tradePolicy?.tariff ?? 1));
   parts.push('orgs:' + ((state.organizations || []).filter(o => o.active && o.members.includes(cid) && c.orgDuesPaidDay != null && (state.dayCount || 0) - c.orgDuesPaidDay <= 40).map(o => o.id + ':' + o.type + ':' + o.leader).join(',')));
+  parts.push('wonders:' + (Array.isArray(c.wondersBuilt) ? c.wondersBuilt : []).join(','));
+  parts.push('golden:' + (c.goldenAge ? c.goldenAge.type + ':' + c.goldenAge.endsDay + ':' + ((state.dayCount || 0) < c.goldenAge.endsDay ? '1' : '0') : ''));
   return parts.join('/');
 }
 export function effectiveModifiers(state, cid) {
@@ -423,6 +426,9 @@ export function effectiveModifiers(state, cid) {
     const lvl = Math.min(def.maxLevel || 5, Math.floor(Number(c.projects?.[def.id]) || 0));
     if (lvl > 0) for (let i = 0; i < lvl; i++) add(def.mods);
   }
+  // Completed Wonders and an active Golden Age give real nationwide effects.
+  for (const wid of c.wondersBuilt || []) { const w = GS_WONDER_BY_ID[wid]; if (w) add(w.mods); }
+  if (c.goldenAge && (state.dayCount || 0) < c.goldenAge.endsDay) { const ga = GS_GOLDEN_AGE_BY_ID[c.goldenAge.type]; if (ga) add(ga.mods); }
   // Standing diplomatic agreements: joint infrastructure pacts and trading companies have real, lasting effects.
   for (const tr of state.diplomacy?.treaties || []) {
     if (tr.a !== cid && tr.b !== cid) continue;
@@ -660,7 +666,7 @@ export function createState(opts = {}) {
     seed, rng: (hashStr(String(seed) + scenario.id, 17) >>> 0) || 1,
     date: parseDate(scenario.startDate), startDate: parseDate(scenario.startDate), endDate: parseDate(scenario.endDate), dayCount: 0,
     speed: 1, paused: false, playerId, observer,
-    countries: {}, provinces: {}, diplomacy: { relations: {}, trust: {}, treaties: [], wars: [], vassals: {}, offers: [], marriages: [], rivals: [], memories: [], loans: [], coalitions: [], conferences: [], ultimatums: [], sanctions: [], congresses: [], history: [], guarantees: [] }, wars: [],
+    countries: {}, provinces: {}, diplomacy: { relations: {}, trust: {}, treaties: [], wars: [], vassals: {}, offers: [], marriages: [], rivals: [], memories: [], loans: [], coalitions: [], conferences: [], ultimatums: [], sanctions: [], congresses: [], history: [], guarantees: [] }, wars: [], wonders: {},
     armies: [], fleets: [], battles: [], battleReports: [], victory: { achieved: false, winner: null, condition: null, continued: false },
     trade: { prices: {}, agreements: [], regional: {}, priceHistory: [], pressures: {} }, events: { queue: [], cooldowns: {} }, history: [], notifications: [],
     inflation: { index: 100, rate: 0, moneySupply: 0, output: 0, history: [] },
@@ -699,6 +705,7 @@ export function createState(opts = {}) {
       diplomaticReputation: 50,
       tradeIncome: 0, taxIncome: 0, warExhaustion: 0, scenarioMods: {}, objectives: [], construction: [], intel: { network: 20, counter: 20, networks: {}, secrets: {}, missions: [] }, achievements: [], achievementDates: {},
       projects: {}, activeProject: null, chains: {}, lastWarEndDay: null, lastWarStartDay: null, lastWarLostDay: null, lastSuccessionDay: null,
+      wondersBuilt: [], activeWonder: null, goldenAge: null, goldenAges: [], lastGoldenAgeEndDay: null,
       lastTradeTreatyDay: null, lastGreatWorkDay: null, lastGreatWorkProvince: null, lastGreatWorkProject: null, overextension: 0, resourceBalance: {}, shortages: [],
       crisis: { pressure: 0, stage: 'calm', sinceDay: 0, peak: 0 }, civilWar: null, lastRevolutionDay: null, lastCrisisDay: null, occupationPolicy: 'measured',
       lastSpyScandalDay: null, lastUltimatumDay: null, chronicle: [],
@@ -771,7 +778,7 @@ export function createState(opts = {}) {
       livingStandard: 42 + Math.round(hf * 18) + (def.capital ? 5 : 0), unemployment: 0.05 + hf2 * 0.05,
       literacy: 0.1 + hf * 0.12 + (def.capital ? 0.06 : 0), climate: climateZone(def.lat, def.lon),
       buildings, port: !!(buildings.port > 0 && geo && geo.coastal), devastation: 0, occupiedSince: null, controlSince: null,
-      buildingsQueue: [], events: [], history: [], landmarks: [], migrationNet: 0,
+      buildingsQueue: [], events: [], history: [], landmarks: [], wonder: null, wonderBuiltDay: null, migrationNet: 0,
       minorities: [], culturalAutonomy: 0, culturalTension: 0, resistance: 0, identity: null, identitySinceYear: null, settlementTier: 1, siege: null,
       demography: { birthRate: 1.05, deathRate: 0.75, births: 0, deaths: 0, natural: 0, growthRate: 0, urbanShare: 0.14 + hf2 * 0.18, crowd: 0, war: false, famine: false, occupied: false },
       migrationIn: 0, migrationOut: 0, refugeeIn: 0, refugeesOut: 0, independence: 0, rebuildProgress: 0, entrenchment: 0, investment: 0, specialization: null,

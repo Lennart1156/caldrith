@@ -7,6 +7,7 @@ import {
   provinceCityIdentityId, settlementTierOf, provinceCarryingCapacity,
 } from './state.js';
 import { processConstruction, processMonth } from './economy.js';
+import { processLegacyDay } from './legacy.js';
 import { processResearchFocus, processPoliticsMonth, processRulerLifecycle } from './politics.js';
 import { updateMilitaryDay } from './military.js';
 import { aiTickAll } from './ai.js';
@@ -84,6 +85,7 @@ export function initializeState(state, worldOverride = null) {
   state.events.cooldowns = state.events.cooldowns || {};
   state.history = state.history || [];
   state.notifications = state.notifications || [];
+  state.wonders = state.wonders && typeof state.wonders === 'object' ? state.wonders : {};
   state.stats = state.stats || { yearly: [] };
   state.stats.yearly = state.stats.yearly || [];
   state.victory = state.victory || { achieved: false, winner: null, condition: null, continued: false };
@@ -152,6 +154,11 @@ export function initializeState(state, worldOverride = null) {
     if (c.ai.invasionPlan === undefined) c.ai.invasionPlan = null;
     c.achievements = c.achievements || [];
     c.achievementDates = c.achievementDates || {};
+    c.wondersBuilt = Array.isArray(c.wondersBuilt) ? c.wondersBuilt : [];
+    if (c.activeWonder === undefined) c.activeWonder = null;
+    if (c.goldenAge === undefined) c.goldenAge = null;
+    c.goldenAges = Array.isArray(c.goldenAges) ? c.goldenAges : [];
+    if (c.lastGoldenAgeEndDay === undefined) c.lastGoldenAgeEndDay = null;
     c.ai.difficulty = state.settings.difficulty;
     c.ai.lastPlan = c.ai.lastPlan || null;
     c.region = c.region || '';
@@ -216,6 +223,8 @@ export function initializeState(state, worldOverride = null) {
     if (!p.settlementTier) { let st = 1; try { st = settlementTierOf(p); } catch { st = 1; } p.settlementTier = st; }
     if (p.siege === undefined) p.siege = null;
     if (!Array.isArray(p.minorities)) p.minorities = [];
+    if (p.wonder === undefined) p.wonder = null;
+    if (p.wonderBuiltDay === undefined) p.wonderBuiltDay = null;
     p.migrationIn = Number.isFinite(p.migrationIn) ? p.migrationIn : 0;
     p.migrationOut = Number.isFinite(p.migrationOut) ? p.migrationOut : 0;
     p.refugeeIn = Number.isFinite(p.refugeeIn) ? p.refugeeIn : 0;
@@ -256,6 +265,7 @@ export function advanceDay(state) {
   advanceDate(state.date, 1);
   // --- daily scheduled updates
   processConstruction(state);
+  processLegacyDay(state);
   processResearchFocus(state);
   updateMilitaryDay(state);
   processEspionageDay(state);
@@ -384,6 +394,8 @@ export function checkVictory(state) {
     const endY = state.endDate?.year || (sc ? Number(String(sc.endDate).slice(0, 4)) : 1200);
     if (years >= endY && !(state.diplomacy.vassals || {})[c.id]) add('endurance');
     if ((c.objectives || []).length && c.objectives.every(o => o.done)) add('national_objectives');
+    if ((c.wondersBuilt || []).length >= 3) add('master_builder');
+    if ((c.goldenAges || []).length >= 1 && (c.wondersBuilt || []).length >= 1) add('golden_age');
     // Active temporary modifiers with historic milestones
     if (owned.length === 0) continue;
   }

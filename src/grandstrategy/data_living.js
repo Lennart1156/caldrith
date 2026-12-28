@@ -100,6 +100,9 @@ export const GS_AI_DECISIONS = {
   ultimatum_defied: { label: 'Ultimatum defied', text: 'Sent an ultimatum to {target}; the demand was defied.' },
   congress_hosted: { label: 'Peace congress hosted', text: 'Hosted a peace congress with {participants} participating realm(s); {settled} war(s) were settled.' },
   society_warning: { label: 'Social distress', text: 'Put the economy first: unemployment is {unemployment}% and living standards are {living}/100.' },
+  wonder_started: { label: 'Wonder begun', text: 'Began the {wonder} in {province}.' },
+  wonder_completed: { label: 'Wonder completed', text: 'Completed the {wonder}; its fame raises the realm’s splendour.' },
+  golden_age: { label: 'Golden age', text: 'Proclaimed the {age} at {splendour} splendour.' },
 };
 
 // Reason phrases used inside AI explanations.

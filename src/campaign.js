@@ -1,4 +1,4 @@
-// Single-player campaigns: six original scenarios with scripted objectives and rewards.
+// Single-player campaigns: eleven original scenarios with scripted objectives and rewards.
 import { TS, UNITS, BUILDINGS, TECH_BY_ID } from './config.js';
 import { registerTranslatable, t } from './i18n.js';
 
@@ -180,6 +180,70 @@ export const CAMPAIGNS = [
       { id: 'tc', text: 'Destroy both enemy Town Centers', check: (g) => !enemyTcLeft(g, 0) },
     ],
   },
+  {
+    id: 'crown_in_storm', chapter: 'Chapter IX', title: 'The Crown in the Storm', civ: 'kaldmark', mapType: 'highlands', mapSize: 'medium', difficulty: 'normal',
+    desc: 'The Valdorian crown marches into the storm-lashed highlands to break Kaldmark. In Regicide, thrones — not walls — decide the war.',
+    intro: 'Warlord Brandt has placed the Iron Crown upon your brow. The Valdorian host climbs the high passes with its Sovereign at the head. Keep your own crown safe beside the Town Center, muster a host, and hunt down the enemy Sovereign before the storm breaks your realm.',
+    hint: 'Regicide: if your Sovereign falls, your realm is defeated at once. Keep it home, guard the passes, and strike for the enemy crown with your army.',
+    cfg: { mapType: 'highlands', mapSize: 'medium', victory: ['wonder'], startResources: 'high', startAge: 0, mode: 'regicide', players: [
+      { name: 'Kaldmark', civ: 'kaldmark', team: 0, isAI: false },
+      { name: 'Valdoria', civ: 'valdoria', team: 1, isAI: true, difficulty: 'normal', personality: 'aggressive' } ] },
+    setup(g) {
+      spawn(g, 0, 'villager', 6, 0, 70, 80);
+      spawn(g, 0, 'spearman', 4, 0, 70, 80);
+      spawn(g, 0, 'archer', 2, 0, 70, 80);
+      give(g, 0, { food: 400, wood: 350, gold: 200 });
+    },
+    objectives: [
+      { id: 'crown', text: 'Keep your Sovereign alive', check: (g) => g.units.some(u => u.owner === 0 && u.type === 'sovereign') },
+      { id: 'army', text: 'Muster 12 soldiers', check: (g) => armyOf(g, 0).length >= 12 },
+      { id: 'slay', text: 'Slay the Valdorian Sovereign', check: (g) => g.players[1].defeated || !g.units.some(u => u.owner === 1 && u.type === 'sovereign') },
+    ],
+  },
+  {
+    id: 'anvil_of_brammoor', chapter: 'Chapter X', title: 'The Anvil of Brammoor', civ: 'brammoor', mapType: 'mountains', mapSize: 'medium', difficulty: 'normal',
+    desc: 'The Grimhold gate has never fallen. Forgemaster Brokk believes that with Brammoor iron and Brammoor engines, it will.',
+    intro: 'The stone gate of the Grimhold blocks the pass, and every ram you send against it comes back in splinters. Rise to the Imperial Age, raise a Siege Workshop, and set the Brammoor Colossi loose. A mountain gate is only stone — and stone can be broken.',
+    hint: 'Brammoor siege is cheaper and tougher. Build a Siege Workshop, train three Brammoor Colossi at your Castle, and batter down the Grimhold Town Center.',
+    cfg: { mapType: 'mountains', mapSize: 'medium', victory: ['wonder'], startResources: 'rich', startAge: 2, mode: 'standard', players: [
+      { name: 'Brammoor', civ: 'brammoor', team: 0, isAI: false },
+      { name: 'Grimhold', civ: 'grimhold', team: 1, isAI: true, difficulty: 'normal', personality: 'defensive' } ] },
+    setup(g) {
+      spawn(g, 0, 'villager', 8, 0, 75, 85);
+      spawn(g, 0, 'spearman', 4, 0, 75, 85);
+      spawn(g, 0, 'catapult', 1, 0, 75, 85);
+      give(g, 0, { food: 500, wood: 600, gold: 500, stone: 300 });
+      const tc = g.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+      if (tc) for (const [dx, dy] of [[6, -4], [-7, -4], [6, 5], [-7, 5]]) if (place(g, 0, 'castle', Math.floor(tc.bx + dx), Math.floor(tc.by + dy), 6)) break;
+    },
+    objectives: [
+      { id: 'workshop', text: 'Build a Siege Workshop', check: (g) => count(g, 0, 'siege_workshop') >= 1 },
+      { id: 'colossi', text: 'Train 3 Brammoor Colossi', check: (g) => g.units.filter(u => u.owner === 0 && u.type === 'brammoor_colossus').length >= 3 },
+      { id: 'tc', text: 'Destroy the Grimhold Town Center', check: (g) => !enemyTcLeft(g, 0) },
+    ],
+  },
+  {
+    id: 'whispering_wood', chapter: 'Chapter XI', title: 'The Whispering Wood', civ: 'sylvanor', mapType: 'forest', mapSize: 'medium', difficulty: 'normal',
+    desc: 'Kaldmark axemen are cutting a road through the old forest. Sylvanor has sworn that no foreign crown will rule the whispering wood.',
+    intro: 'The trees remember every trespass. Warden Elspeth has given you the longbow and the silent path. Study Deepwood Lore, raise Thornwood Stalkers at your Castle, and drive the Kaldmark host from the forest before its axes reach the heart grove.',
+    hint: 'Sylvanor archers are cheap, fast and long-ranged. Research Deepwood Lore at the Town Center, train three Thornwood Stalkers at your Castle, then destroy the Kaldmark Town Center.',
+    cfg: { mapType: 'forest', mapSize: 'medium', victory: ['wonder'], startResources: 'rich', startAge: 2, mode: 'standard', players: [
+      { name: 'Sylvanor', civ: 'sylvanor', team: 0, isAI: false },
+      { name: 'Kaldmark Host', civ: 'kaldmark', team: 1, isAI: true, difficulty: 'normal', personality: 'aggressive' } ] },
+    setup(g) {
+      spawn(g, 0, 'villager', 8, 0, 75, 85);
+      spawn(g, 0, 'archer', 4, 0, 75, 85);
+      spawn(g, 0, 'spearman', 2, 0, 75, 85);
+      give(g, 0, { food: 500, wood: 600, gold: 400 });
+      const tc = g.buildings.find(b => b.owner === 0 && b.type === 'town_center');
+      if (tc) for (const [dx, dy] of [[6, -4], [-7, -4], [6, 5], [-7, 5]]) if (place(g, 0, 'castle', Math.floor(tc.bx + dx), Math.floor(tc.by + dy), 6)) break;
+    },
+    objectives: [
+      { id: 'lore', text: 'Research Deepwood Lore', check: (g) => g.players[0].researched.includes('sylvanor_deepwood') },
+      { id: 'stalkers', text: 'Train 3 Thornwood Stalkers', check: (g) => g.units.filter(u => u.owner === 0 && u.type === 'sylvanor_stalker').length >= 3 },
+      { id: 'tc', text: 'Destroy the Kaldmark Town Center', check: (g) => !enemyTcLeft(g, 0) },
+    ],
+  },
 ];
 
 export const CAMPAIGN_BY_ID = Object.fromEntries(CAMPAIGNS.map(c => [c.id, c]));
@@ -199,7 +263,7 @@ registerTranslatable(() => {
 export function buildCampaignMatch(c) {
   return {
     mapType: c.mapType, mapSize: c.mapSize, victory: c.cfg.victory.slice(), startResources: c.cfg.startResources,
-    startAge: c.cfg.startAge, gameSpeed: 1, fog: true, startingVillagers: 3, startingScout: true,
+    startAge: c.cfg.startAge, mode: c.cfg.mode === 'regicide' ? 'regicide' : 'standard', gameSpeed: 1, fog: true, startingVillagers: 3, startingScout: true,
     players: c.cfg.players.map(p => ({ ...p })), campaignId: c.id, seed: 0, aiPersonalities: [], expedition: false,
   };
 }

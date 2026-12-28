@@ -147,6 +147,8 @@ async function registryKeys() {
     for (const ev of gsP.GS_EVENTS || []) { fields(ev, ['category', 'title', 'desc'], 'gs-politics'); list(ev.choices, ['text'], 'gs-politics'); }
     for (const ev of gsP.GS_CHAIN_EVENTS || []) { fields(ev, ['category', 'title', 'desc', 'text'], 'gs-politics'); list(ev.choices, ['text'], 'gs-politics'); }
     list(gsW.GS_PROJECTS || [], ['name', 'desc'], 'gs-world');
+    list(gsW.GS_WONDERS || [], ['name', 'desc'], 'gs-world');
+    list(gsW.GS_GOLDEN_AGES || [], ['name', 'desc'], 'gs-world');
     dict(gsW.GS_PROVINCE_ROLES || {}, ['name', 'desc'], 'gs-world');
     for (const s of gsW.GS_TRADE_HUB_TIERS || []) add(s, 'gs-world');
     for (const s of gsW.GS_TRADE_HUB_DESCS || []) add(s, 'gs-world');

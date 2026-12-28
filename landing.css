@@ -68,6 +68,8 @@ p { margin: 0 0 1em; }
 .ic-civ_ravengard { --icon: url('assets/icons/civ_ravengard.svg'); }
 .ic-civ_luminar { --icon: url('assets/icons/civ_luminar.svg'); }
 .ic-civ_edenmoor { --icon: url('assets/icons/civ_edenmoor.svg'); }
+.ic-civ_brammoor { --icon: url('assets/icons/civ_brammoor.svg'); }
+.ic-civ_sylvanor { --icon: url('assets/icons/civ_sylvanor.svg'); }
 
 /* ---------------------------------------------------------------- buttons */
 .btn {

@@ -897,8 +897,8 @@ export function processEmpiresMonth(state) {
 // AI reform choice: real costs and requirements, no bonuses.
 function aiConsiderReform(state, c) {
   if (state.dayCount - (c.reformCooldownDay ?? -999) < 240) return;
-  if (state.dayCount % 19 !== 0) return;
-  if ((c.treasury || 0) < 120) return;
+  if (state.dayCount % 7 !== 0) return;
+  if ((c.treasury || 0) < 80) return;
   const tier = civStageIndex(c);
   const order = c.personality === 'militaristic' || c.personality === 'expansionist' ? ['military', 'administrative', 'economic', 'government', 'legal', 'infrastructure', 'educational', 'agricultural', 'religious']
     : c.personality === 'economic' || c.personality === 'industrial' || c.personality === 'naval' ? ['economic', 'infrastructure', 'educational', 'legal', 'administrative', 'government', 'military', 'agricultural', 'religious']

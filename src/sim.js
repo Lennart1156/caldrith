@@ -1718,17 +1718,21 @@ function updateVictory(g, dt) {
     p.relicT = (relics > 0 && held >= need) ? p.relicT + dt : 0;
   }
   if (g.tick % 10 !== 0) return;
+  const regicide = g.cfg.mode === 'regicide';
   // elimination: a player is defeated when they have no units or buildings left, OR when they have
   // lost every villager and every Town Center (with no way left to make villagers or rebuild a Town Center).
+  // Regicide adds one rule: a realm whose Sovereign has fallen is defeated at once, whatever else still stands.
   for (const p of players) {
     if (p.defeated) continue;
-    let hasVillager = false, hasTC = false, hasFoodShip = false;
+    let hasVillager = false, hasTC = false, hasFoodShip = false, hasSovereign = false;
     for (const u of g.units) {
       if (u.owner !== p.id) continue;
+      if (u.type === 'sovereign') hasSovereign = true;
       if (u.type === 'villager' && !u.garrison) hasVillager = true;
       if (u.type === 'fishing_boat' && u.order && u.order.type === 'gather') hasFoodShip = true;
     }
     for (const b of g.buildings) if (b.owner === p.id && b.type === 'town_center') hasTC = true;
+    if (regicide && !hasSovereign) { eliminateRealm(g, p, 'sovereign'); continue; }
     // A villager inside a transport ship or a Town Center can still come out and rebuild, so check cargo too.
     if (!hasVillager) {
       for (const sh of g.units) if (sh.owner === p.id && sh.cargo && sh.cargo.length) {
@@ -1744,18 +1748,15 @@ function updateVictory(g, dt) {
     }
     // With a Town Center left, a player can still recover while there is food in the bank or a boat is fishing.
     if (hasVillager || (hasTC && (p.resources.food >= 50 || hasFoodShip))) continue;
-    p.defeated = true; p.wonderT = 0; p.relicT = 0; g.invalidatePaths(true, null);
-    // A fallen realm's land becomes neutral, so borders must be recalculated for everyone.
-    g.diploStamp = (g.diploStamp || 0) + 1; if (g.landCostCache) g.landCostCache.clear();
-    for (const r of g.relics) if (r.holder === p.id) { r.holder = null; r.claimT = 0; r.claimPid = null; }
-    // remove what is left of the fallen realm so no ghost army or ruin keeps the game going
-    for (const u of g.units.slice()) if (u.owner === p.id) g.removeUnit(u, { silent: true });
-    for (const b of g.buildings.slice()) if (b.owner === p.id) g.removeBuilding(b, false, true);
-    g.msg(p.id, t('{name} has been defeated.', { name: p.name }), 'bad');
-    g.msg(255, t('{name} has been defeated.', { name: p.name }), 'info');
+    eliminateRealm(g, p, 'defeat');
   }
   const alive = players.filter(p => !p.defeated);
   if (!alive.length) { g.finished = true; g.winner = { pid: -1, allies: [], reason: 'draw' }; return; }
+  // Regicide: the last crown standing (or one allied coalition of crowns) wins at once.
+  if (regicide) {
+    const lead = alive[0];
+    if (alive.every(q => q === lead || g.getRel(lead.id, q.id) === 'ally')) return declareWin(g, lead, 'regicide');
+  }
   // objective victories
   for (const p of players) {
     if (p.defeated) continue;
@@ -1775,8 +1776,24 @@ function updateVictory(g, dt) {
   if (alive.every(q => q === lead || g.getRel(lead.id, q.id) === 'ally')) return declareWin(g, lead, 'military');
 }
 
+// Remove a defeated realm from the board and announce it. Regicide uses its own message for a fallen crown.
+function eliminateRealm(g, p, kind) {
+  p.defeated = true; p.wonderT = 0; p.relicT = 0; g.invalidatePaths(true, null);
+  // A fallen realm's land becomes neutral, so borders must be recalculated for everyone.
+  g.diploStamp = (g.diploStamp || 0) + 1; if (g.landCostCache) g.landCostCache.clear();
+  for (const r of g.relics) if (r.holder === p.id) { r.holder = null; r.claimT = 0; r.claimPid = null; }
+  // remove what is left of the fallen realm so no ghost army or ruin keeps the game going
+  for (const u of g.units.slice()) if (u.owner === p.id) g.removeUnit(u, { silent: true });
+  for (const b of g.buildings.slice()) if (b.owner === p.id) g.removeBuilding(b, false, true);
+  const text = kind === 'sovereign'
+    ? t("{name}'s Sovereign has fallen.", { name: p.name })
+    : t('{name} has been defeated.', { name: p.name });
+  g.msg(p.id, text, 'bad');
+  g.msg(255, text, 'info');
+}
+
 export function victoryReason(reason) {
-  const key = { conquest: 'Conquest victory', wonder: 'Wonder victory', relic: 'Relic victory', economic: 'Economic victory', military: 'Military victory', draw: 'Draw', defeat: 'Your realm has fallen', campaign: 'Scenario ended' }[reason];
+  const key = { conquest: 'Conquest victory', wonder: 'Wonder victory', relic: 'Relic victory', economic: 'Economic victory', military: 'Military victory', regicide: 'Regicide victory', draw: 'Draw', defeat: 'Your realm has fallen', campaign: 'Scenario ended' }[reason];
   return key ? t(key) : reason;
 }
 

@@ -202,6 +202,7 @@ export function startCivilWar(state, cid, factionId = null, opts = {}) {
     diplomaticReputation: 35, tradeIncome: 0, taxIncome: 0, warExhaustion: 0, scenarioMods: {}, objectives: [], construction: [],
     intel: { network: 10, counter: 15, networks: {}, secrets: {}, missions: [] }, achievements: [], achievementDates: {},
     projects: {}, activeProject: null, chains: {}, lastWarEndDay: null, lastWarStartDay: state.dayCount, lastWarLostDay: null, lastSuccessionDay: null,
+    wondersBuilt: [], activeWonder: null, goldenAge: null, goldenAges: [], lastGoldenAgeEndDay: null,
     lastTradeTreatyDay: null, lastGreatWorkDay: null, lastGreatWorkProvince: null, lastGreatWorkProject: null, overextension: 0, resourceBalance: {}, shortages: [],
     crisis: { pressure: 0, stage: 'calm', sinceDay: state.dayCount, peak: 0 }, civilWar: null, lastRevolutionDay: null, lastCrisisDay: null, occupationPolicy: c.occupationPolicy || 'measured',
     lastSpyScandalDay: null, lastUltimatumDay: null, chronicle: [], score: 0,
@@ -442,6 +443,8 @@ export function processCivilWarMonth(state) {
     // AI governments seek a settlement when the war drags on or turns against them; the player decides for their own realm.
     const isAI = state.observer || !isHumanSeat(state, c.id);
     if (isAI) {
+      // A rising that holds almost no ground for years has lost its cause, even if the old government is not war-weary.
+      if (totalDays > 1800 && rebelShare < 0.25) { endCivilWar(state, c.id, 'victory', { merciful: true }); continue; }
       if (totalDays > 720 && (c.warExhaustion || 0) > 40 && rebelShare < 0.6) { endCivilWar(state, c.id, 'victory', { merciful: true }); continue; }
       if (totalDays > 480 && rebelShare >= 0.4 && (c.warExhaustion || 0) > 22) { endCivilWar(state, c.id, 'compromise'); continue; }
     }

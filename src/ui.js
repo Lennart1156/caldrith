@@ -61,7 +61,7 @@ export function unitTaskName(u) {
 // Selected land units (soldiers, villagers and other land units) that can board the given transport ship.
 export function shipLoadCandidates(units = [], ship = null) {
   if (!ship || ship.kind !== 'unit' || !UNITS[ship.type] || !(UNITS[ship.type].capacity > 0)) return [];
-  return units.filter(u => u && u.kind === 'unit' && !u.dead && !u.garrison && !u.isShip && u.id !== ship.id && u.owner === ship.owner);
+  return units.filter(u => u && u.kind === 'unit' && !u.dead && !u.garrison && !u.isShip && u.id !== ship.id && u.owner === ship.owner && !(UNITS[u.type] && UNITS[u.type].cls === 'hero'));
 }
 // Selected land soldiers (infantry, archers, cavalry) that can enter the given tower or castle garrison.
 export function garrisonCandidates(units = [], building = null) {
@@ -224,7 +224,7 @@ export class UI {
               <button class="mm-item" ${latest ? 'data-act="continue-latest"' : 'disabled'}><span class="mm-ic">${ic('play')}</span><span class="mm-copy"><b>${t('Continue')}</b><small>${contSub}</small></span><span class="mm-go">${ic('back')}</span></button>
               <button class="mm-item" data-act="show-load"><span class="mm-ic">${ic('load')}</span><span class="mm-copy"><b>${t('Load Game')}</b><small>${t('Choose a saved campaign')}</small></span><span class="mm-go">${ic('back')}</span></button>
               <button class="mm-item" data-act="menu-multi"><span class="mm-ic">${ic('menu_multi')}</span><span class="mm-copy"><b>${t('Multiplayer')}</b><small>${t('Play with other rulers')}</small></span><span class="mm-go">${ic('back')}</span></button>
-              <button class="mm-item" data-act="menu-campaign"><span class="mm-ic">${ic('menu_campaign')}</span><span class="mm-copy"><b>${t('Campaigns')}</b><small>${t('Six chapters in the story of Caldrith')}</small></span><span class="mm-go">${ic('back')}</span></button>
+              <button class="mm-item" data-act="menu-campaign"><span class="mm-ic">${ic('menu_campaign')}</span><span class="mm-copy"><b>${t('Campaigns')}</b><small>${t('Eleven chapters in the story of Caldrith')}</small></span><span class="mm-go">${ic('back')}</span></button>
               <button class="mm-item" data-act="menu-settings"><span class="mm-ic">${ic('menu_settings')}</span><span class="mm-copy"><b>${t('Settings')}</b><small>${t('Audio, controls and hotkeys')}</small></span><span class="mm-go">${ic('back')}</span></button>
               <button class="mm-item" data-act="menu-credits"><span class="mm-ic">${ic('info')}</span><span class="mm-copy"><b>${t('Credits')}</b><small>${t('The people behind Caldrith')}</small></span><span class="mm-go">${ic('back')}</span></button>
               <button class="mm-item" data-act="menu-exit"><span class="mm-ic">${ic('menu_exit')}</span><span class="mm-copy"><b>${t('Exit')}</b><small>${t('Leave the game')}</small></span><span class="mm-go">${ic('back')}</span></button>
@@ -317,6 +317,8 @@ export class UI {
           <h3 style="margin:0 0 8px;color:var(--gold2);font-family:Georgia,serif">${t('Match Configuration')}</h3>
           <div class="form-row"><label>${t('Map type')}</label><button type="button" class="map-pick" id="cfMapBtn" data-act="map-pick"><span class="mp-ic">${ic('t_scroll_quill')}</span><span class="mp-name" id="cfMapBtnName"></span><span class="mp-arrow">${ic('back')}</span></button><select id="cfMap" class="map-hidden-select" tabindex="-1" aria-hidden="true">${mtypes}</select></div>
           <div class="hint" id="cfMapDesc" style="margin:-4px 0 8px"></div>
+          <div class="form-row"><label>${t('Game mode')}</label><select id="cfMode"><option value="standard">${t('Standard')}</option><option value="regicide">${t('Regicide')}</option></select></div>
+          <div class="hint" id="cfModeDesc" style="margin:-4px 0 8px"></div>
           <div class="form-row"><label>${t('Map size')}</label><select id="cfSize">${msizes}</select></div>
           <div class="form-row"><label>${t('Number of players')}</label><select id="cfPlayers">${[2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}">${n}</option>`).join('')}</select></div>
           <div class="form-row"><label>${t('Starting resources')}</label><select id="cfRes">${sres}</select></div>
@@ -348,6 +350,13 @@ export class UI {
     S('cfMap').value = cfg.mapType; S('cfSize').value = cfg.mapSize; S('cfRes').value = cfg.startResources;
     S('cfAge').value = cfg.startAge; S('cfSpeed').value = cfg.gameSpeed; S('cfPlayers').value = cfg.players;
     S('cfVill').value = cfg.startingVillagers; S('cfScout').checked = cfg.startingScout; S('cfFog').checked = cfg.fog; S('cfSeed').value = cfg.seed || 0;
+    S('cfMode').value = cfg.mode === 'regicide' ? 'regicide' : 'standard';
+    const syncModeDesc = () => {
+      S('cfModeDesc').textContent = S('cfMode').value === 'regicide'
+        ? t('Regicide: each realm begins with a Sovereign. If your Sovereign falls, your realm is defeated.')
+        : t('Standard: destroy Town Centers, build a Wonder or hold Relics to win.');
+    };
+    S('cfMode').addEventListener('change', syncModeDesc); syncModeDesc();
     S('pc0').value = cfg.civ || 'edenmoor';
     for (let i = 1; i < 8; i++) {
       S('pn' + i).value = (cfg.names && cfg.names[i]) || ['', 'Baron Ironvale', 'Lady Morvane', 'Chief Drakkar', 'Archon Tessa', 'Lord Harrow', 'Khan Vero', 'Duchess Aline'][i];
@@ -403,6 +412,7 @@ export class UI {
       mapType: S('cfMap').value, mapSize: S('cfSize').value, players: n, difficulty: (aiDiffs[1] || 'normal'), civ: S('pc0').value,
       startResources: S('cfRes').value, startAge: Number(S('cfAge').value), gameSpeed: Number(S('cfSpeed').value), victory,
       startingVillagers: Number(S('cfVill').value), startingScout: S('cfScout').checked, fog: S('cfFog').checked,
+      mode: S('cfMode').value === 'regicide' ? 'regicide' : 'standard',
       seed: Number(S('cfSeed').value) || 0, team0: S('pt0').value, aiCivs, aiDiffs, aiPers, aiTeams, names, playerList: players,
       campaignId: null,
     };
@@ -421,7 +431,7 @@ export class UI {
         <div class="meta"><span>${ic(CIV_BY_ID[c.civ].banner)} ${CIV_BY_ID[c.civ].name}</span><span>${MAP_TYPES.find(m => m.id === c.mapType).name}</span><span>${DIFFICULTY[c.difficulty].name}</span></div>
       </div>`;
     }).join('');
-    this.overlay(`<div class="screen">${this.head(t('Campaign'), t('Six chapters in the story of Caldrith'), 'back-main')}
+    this.overlay(`<div class="screen">${this.head(t('Campaign'), t('Eleven chapters in the story of Caldrith'), 'back-main')}
       <div class="camp-list">${cards}</div>
       <div class="hint" style="margin-top:12px">${t('Finish a chapter to unlock the next one. Progress is saved in this browser.')}</div></div>`);
   }
@@ -805,7 +815,7 @@ export class UI {
       const rate = inc[r.id] || 0;
       return `<div class="res ${v < 20 ? 'low' : ''} ${this.componentTip({ title: r.name, desc: r.desc || t('Current stock of {name}.', { name: r.name }), stats: t('Income: {rate} per minute', { rate: rate.toFixed(0) }) })}">${ic(r.icon)}<span class="val">${v}</span><span class="rate">${rate >= 0 ? '+' : ''}${rate.toFixed(0)}/m</span></div>`;
     }).join('');
-    document.getElementById('ageBadge').textContent = AGES[p.age].name;
+    document.getElementById('ageBadge').textContent = AGES[p.age].name + (g.cfg.mode === 'regicide' ? ' · ' + t('Regicide') : '');
     document.getElementById('timeBadge').textContent = fmtTime(g.time);
     document.getElementById('popBadge').innerHTML = `${ic('pop')} ${p.popUsed + p.popQueued} / ${p.popCap}`;
     document.getElementById('timeBadge').title = t('Map: {map} · Seed {seed}', { map: g.mapName, seed: g.seed });
@@ -821,9 +831,20 @@ export class UI {
     const c = g.cfg.campaignId ? CAMPAIGN_BY_ID[g.cfg.campaignId] : null;
     const sc = a.scenario;
     const list = c ? c.objectives : (sc ? sc.objectives : null);
-    if (!list || !g.campaignState) { el.classList.add('hidden'); return; }
+    const reg = g.cfg.mode === 'regicide';
+    if ((!list || !g.campaignState) && !reg) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
+    if (!list || !g.campaignState) {
+      const crowns = g.players.filter(q => !q.defeated && g.units.some(u => u.owner === q.id && u.type === 'sovereign')).length;
+      const alive = g.units.some(u => u.owner === a.pid && u.type === 'sovereign');
+      el.innerHTML = `<h4>${t('Regicide')}</h4><div class="obj ${alive ? '' : 'done'}"><span class="tick">${alive ? ic('check') : ''}</span><span>${t('Protect your Sovereign. If it falls, your realm falls with it.')}</span></div><div class="obj"><span class="tick"></span><span>${t('Crowns remaining: {n}', { n: crowns })}</span></div>`;
+      return;
+    }
     el.innerHTML = `<h4>${c ? t('{chapter} · Objectives', { chapter: c.chapter }) : t('Scenario · Objectives')}</h4>` + list.map(o => `<div class="obj ${g.campaignState.done && g.campaignState.done[o.id] ? 'done' : ''}"><span class="tick">${g.campaignState.done && g.campaignState.done[o.id] ? ic('check') : ''}</span><span>${o.text}</span></div>`).join('');
+    if (reg) {
+      const crowns = g.players.filter(q => !q.defeated && g.units.some(u => u.owner === q.id && u.type === 'sovereign')).length;
+      el.innerHTML += `<div class="obj"><span class="tick"></span><span>${t('Crowns remaining: {n}', { n: crowns })}</span></div>`;
+    }
   }
   updateSel() {
     const a = this.app, g = a.g; const el = document.getElementById('selPanel');

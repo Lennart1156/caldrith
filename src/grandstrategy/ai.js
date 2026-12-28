@@ -1,7 +1,7 @@
 // Grand Strategy AI: independent utility-based government for every AI kingdom.
 import { GS_COUNTRIES } from './data_countries.js';
 import { GS_TECHS, GS_FOCUSES, GS_FOCUS_BY_ID, GS_DECISIONS, GS_DECISION_BY_ID, GS_EVENT_BY_ID, GS_LAWS, GS_LAW_BY_ID, GS_ESTATE_KEYS, GS_AI_RISK, GS_AI_DIFFICULTIES } from './data_politics.js';
-import { GS_BUILDINGS, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_RESOURCE_IDS, GS_TERRAINS, GS_PROJECTS, GS_RESOURCE_BY_ID } from './data_world.js';
+import { GS_BUILDINGS, GS_TEMPLATES, GS_TEMPLATE_BY_ID, GS_RESOURCE_IDS, GS_TERRAINS, GS_PROJECTS, GS_RESOURCE_BY_ID, GS_WONDERS } from './data_world.js';
 import {
   getCountry, getProvince, countryProvinces, controlledProvinces, areAtWar, addHistory, notify, effectiveModifiers,
   clampNum, hashStr, seasonIndex, provinceOutput, provinceSpecialization, getRelation, hasTreaty, areAtWar as stateAtWar, priceLevel,
@@ -24,6 +24,7 @@ import { startMission, networkOf } from './espionage.js';
 import { aiNote, aiRecentDecisions } from './ai_log.js';
 import { GS_AI_PLANNING, GS_AI_REASONS, GS_INVESTMENT, GS_CREDIT } from './data_living.js';
 import { highIndependenceProvinces, grantHomeRule, suppressMovement, independencePressure, societyStrained } from './livingworld.js';
+import { beginWonder, startGoldenAge, goldenAgeStatus, wonderBlockReason } from './legacy.js';
 
 const PERSONALITY = {
   expansionist: { build: { fort: 0.8, farm: 0.9, market: 0.9, workshop: 1.0, road: 1.0 }, military: 1.35, research: { military: 1.5, logistics: 1.2, metallurgy: 1.2, administration: 1.0 }, trade: 0.9, diplo: 0.8, war: 1.3, focus: { Military: 1.5, Economy: 1.0, Politics: 0.8 }, recruit: 'balanced' },
@@ -303,6 +304,7 @@ export function aiThink(state, c) {
   aiResolveEvents(state, c);
   aiBudget(state, c, p);
   aiFinance(state, c, p);
+  aiLegacy(state, c, p);
   aiProjects(state, c, p);
   aiConstruction(state, c, p);
   aiCrownInvestment(state, c, p);
@@ -586,6 +588,75 @@ function aiProjects(state, c, p) {
   if (best.score < 18) return;
   const res = startNationalProject(state, c, best.def.id, true);
   if (res.ok) c.ai.lastProjectDay = state.dayCount;
+  void p;
+}
+
+// Wonders and Golden Ages: an AI realm proclaims a fitting Golden Age as soon as it can and, when its treasury is
+// comfortably above its reserve, begins an unclaimed Wonder it qualifies for. It uses the same commands as a player.
+function aiLegacy(state, c, p) {
+  const diff = aiDifficulty(state);
+  const goalIds = aiGoalIds(c);
+  const atWar = state.wars.some(w => !w.ended && (w.attackers.includes(c.id) || w.defenders.includes(c.id)));
+  if (!c.goldenAge && state.dayCount - (c.ai.lastGoldenAgeTryDay ?? -999) > 90) {
+    c.ai.lastGoldenAgeTryDay = state.dayCount;
+    const gaStatus = goldenAgeStatus(state, c);
+    if (gaStatus.canStart) {
+      let type = 'letters';
+      if (atWar || ['militaristic', 'opportunistic', 'expansionist', 'ambitious'].includes(c.personality) || goalIds.has('war_economy')) type = 'arms';
+      else if (['economic', 'naval', 'industrial', 'diplomatic'].includes(c.personality) || goalIds.has('treasury') || goalIds.has('economic_recovery')) type = 'trade';
+      else if (['technological', 'traditionalist'].includes(c.personality) || goalIds.has('research_lead')) type = 'letters';
+      startGoldenAge(state, c, type);
+    }
+  }
+  if (c.activeWonder) return;
+  if (state.dayCount - (c.ai.lastWonderTryDay ?? -999) < 60) return;
+  c.ai.lastWonderTryDay = state.dayCount;
+  const reserve = 260 + Math.max(0, diff.reserveBuffer || 0);
+  if (c.treasury < 500 + reserve) return;
+  if (atWar && c.treasury < 1100 + reserve) return;
+  if ((c.warExhaustion || 0) > 45) return;
+  if ((c.economy?.lastMonth?.balance ?? 0) < -25) return;
+  const provs = countryProvinces(state, c.id).filter(pr => pr.controller === c.id && pr.owner === c.id && !pr.wonder);
+  if (!provs.length) return;
+  const prefs = {
+    defensive: { citadel_of_kings: 9, grand_cathedral: 7, great_hospital_wonder: 6 },
+    traditionalist: { grand_cathedral: 9, citadel_of_kings: 7, royal_library: 5 },
+    technological: { royal_library: 9, imperial_observatory: 9, great_hospital_wonder: 5 },
+    economic: { grand_exchange: 9, colossal_lighthouse: 8 },
+    naval: { colossal_lighthouse: 10, grand_exchange: 7 },
+    diplomatic: { grand_cathedral: 8, grand_exchange: 7, royal_library: 6 },
+    expansionist: { hall_of_champions: 9, citadel_of_kings: 8 },
+    militaristic: { hall_of_champions: 10, citadel_of_kings: 8 },
+    opportunistic: { hall_of_champions: 8, grand_exchange: 8 },
+    ambitious: { hall_of_champions: 8, citadel_of_kings: 8, grand_cathedral: 7 },
+    industrial: { grand_exchange: 8, imperial_observatory: 7, royal_library: 6 },
+    isolationist: { great_hospital_wonder: 8, grand_cathedral: 7, royal_library: 6 },
+    balanced: { royal_library: 6, grand_cathedral: 6, grand_exchange: 6, great_hospital_wonder: 6, hall_of_champions: 6 },
+  };
+  const pref = prefs[c.personality] || prefs.balanced;
+  const choices = [];
+  for (const def of GS_WONDERS) {
+    if (state.wonders?.[def.id] || (c.wondersBuilt || []).includes(def.id)) continue;
+    for (const pr of provs) {
+      if (wonderBlockReason(state, c, def.id, pr.id)) continue;
+      if (c.treasury - def.cost.gold < reserve) continue;
+      let score = 10 + (pref[def.id] || 3) * 2;
+      if (pr.id === c.capital) score += 6;
+      score += (pr.development || 0) * 0.8 + Math.min(6, (pr.population || 0) / 20000);
+      if (def.id === 'citadel_of_kings' && (goalIds.has('fortify_border') || atWar)) score += 8;
+      if (def.id === 'colossal_lighthouse' && goalIds.has('naval_dominance')) score += 8;
+      if (def.id === 'grand_exchange' && (goalIds.has('treasury') || goalIds.has('economic_recovery'))) score += 6;
+      if ((def.id === 'royal_library' || def.id === 'imperial_observatory') && goalIds.has('research_lead')) score += 8;
+      if (def.id === 'great_hospital_wonder' && (goalIds.has('stability') || goalIds.has('food_security'))) score += 6;
+      if (diff.foresight < 0.6) score -= 4;
+      score += (hashStr(c.id + '|' + def.id + '|' + pr.id + '|wonder', state.dayCount) % 100) / 100;
+      choices.push({ def, pr, score });
+    }
+  }
+  if (!choices.length) return;
+  choices.sort((a, b) => b.score - a.score);
+  if (choices[0].score < 14) return;
+  beginWonder(state, c, choices[0].def.id, choices[0].pr.id);
   void p;
 }
 

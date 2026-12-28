@@ -1988,8 +1988,8 @@ const NAVAL_MATCHES = [
 
 // ---------- Test 13: civilization balance statistics and automated match framework
 {
-  check('balance: eight civilizations exist with unique units, unique techs and mods',
-    CIVS.length === 8 && CIVS.every(c => UNITS[c.uniqueUnit] && UNITS[c.uniqueUnit].civ === c.id && TECHS.some(t => t.id === c.uniqueTech && t.civ === c.id) && c.mods && Object.keys(c.mods).length > 0),
+  check('balance: ten civilizations exist with unique units, unique techs and mods',
+    CIVS.length === 10 && CIVS.every(c => UNITS[c.uniqueUnit] && UNITS[c.uniqueUnit].civ === c.id && TECHS.some(t => t.id === c.uniqueTech && t.civ === c.id) && TECHS.some(t => t.id === c.doctrineTech && t.civ === c.id) && c.mods && Object.keys(c.mods).length > 0),
     `civs=${CIVS.length}`);
   let rrTotal = 0, rrDuplicates = 0;
   const seenPairs = new Set();
@@ -2001,7 +2001,7 @@ const NAVAL_MATCHES = [
     for (const [a, b] of pairs) { const k = a < b ? a + ':' + b : b + ':' + a; if (seenPairs.has(k)) rrDuplicates++; seenPairs.add(k); }
   }
   check('balance: pairing schedule covers every civilization once per round and every pair once',
-    rrTotal === 28 && rrDuplicates === 0 && seenPairs.size === 28, `pairs=${seenPairs.size}, duplicates=${rrDuplicates}`);
+    rrTotal === 45 && rrDuplicates === 0 && seenPairs.size === 45, `pairs=${seenPairs.size}, duplicates=${rrDuplicates}`);
   const allScenarios = [...BALANCE_TEST.scenarios, ...(BALANCE_TEST.multiplayerScenarios || [])];
   const dim = (fn) => new Set(allScenarios.map(fn));
   check('balance: scenario matrix covers map types, map sizes, personalities, difficulties and starting resources',
@@ -2085,7 +2085,7 @@ const NAVAL_MATCHES = [
   const ng = new Game({
     seed: 11, mapType: 'europe_nations', mapSize: 64, gameSpeed: 1, victory: ['conquest'], startResources: 200,
     startingVillagers: 3, startingScout: true, fog: true,
-    players: CIVS.map((c, i) => ({ name: c.name, civ: c.id, team: i, isAI: true, difficulty: 'normal', personality: 'balanced' })),
+    players: CIVS.slice(0, 8).map((c, i) => ({ name: c.name, civ: c.id, team: i, isAI: true, difficulty: 'normal', personality: 'balanced' })),
   });
   const nt = ng.territoryCounts();
   check('balance stats: Europe — Nations territory uses the eight kingdom borders',
@@ -2140,7 +2140,7 @@ const NAVAL_MATCHES = [
 
   // Framework: deterministic short match, full statistics surface and readable report.
   const fullSpecs = buildMatchSpecs();
-  const expectedSpecs = BALANCE_TEST.scenarios.reduce((s, sc) => s + 4 * (sc.repeat != null ? sc.repeat : BALANCE_TEST.repeat), 0) + (BALANCE_TEST.multiplayerScenarios || []).reduce((s, sc) => s + (sc.repeat != null ? sc.repeat : BALANCE_TEST.repeat), 0);
+  const expectedSpecs = BALANCE_TEST.scenarios.reduce((s, sc) => s + (CIVS.length / 2) * (sc.repeat != null ? sc.repeat : BALANCE_TEST.repeat), 0) + (BALANCE_TEST.multiplayerScenarios || []).reduce((s, sc) => s + (sc.repeat != null ? sc.repeat : BALANCE_TEST.repeat), 0);
   check('balance framework: full matrix builds repeat matches for all civilizations',
     fullSpecs.length === expectedSpecs && fullSpecs.every(s => s.players.some(p => CIVS.some(c => c.id === p.civ))),
     `matches=${fullSpecs.length}`);
@@ -2155,12 +2155,12 @@ const NAVAL_MATCHES = [
     JSON.stringify(m1) === JSON.stringify(m2), `winner=${m1.winnerCiv || 'timeout'}`);
   const analysis = analyzeResults([m1]);
   const report = formatReport(analysis, { scenarios: 1, mapTypes: [m1.mapType], mapSizes: [m1.mapSize], maxSeconds: 30, adjustments: [] });
-  check('balance framework: analysis aggregates all eight civilizations and report has all sections',
-    analysis.civRows.length === 8 && analysis.ranked.length === 8 && analysis.civRows.reduce((s, r) => s + r.games, 0) === 2 &&
+  check('balance framework: analysis aggregates all ten civilizations and report has all sections',
+    analysis.civRows.length === 10 && analysis.ranked.length === 10 && analysis.civRows.reduce((s, r) => s + r.games, 0) === 2 &&
     ['## Method', '## Civilization summary', '### Victory types', '### Unique units', '### Economic bonuses', '### Civilization-specific technologies', '### Age progression', '## Balance changes from earlier passes'].every(h => report.includes(h)),
     `reportChars=${report.length}`);
   check('balance framework: unique-unit and technology studies reference every civilization',
-    analysis.uuRows.length === 8 && analysis.techRows.length === 8 && analysis.econRows.length === 8 && analysis.uuRows.every(u => u.cost > 0 && u.valueRatio > 0),
+    analysis.uuRows.length === 10 && analysis.techRows.length === 10 && analysis.econRows.length === 10 && analysis.uuRows.every(u => u.cost > 0 && u.valueRatio > 0),
     `uu=${analysis.uuRows.length}, techs=${analysis.techRows.length}`);
 }
 

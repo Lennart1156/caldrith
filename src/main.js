@@ -76,6 +76,7 @@ function finalizeCfg(cfg) {
   out.mapSize = Number(out.mapSize) || 88;
   if (typeof out.startResources === 'string') { const sr = START_RESOURCES.find(x => x.id === out.startResources); out.startResources = sr ? sr.amount : 200; }
   out.victory = (out.victory && out.victory.length) ? out.victory.slice() : ['conquest', 'wonder', 'relic'];
+  out.mode = out.mode === 'regicide' ? 'regicide' : 'standard';
   if (!out.seed) out.seed = (Math.floor(Math.random() * 1e9) + 1) >>> 0;
   delete out.playerList;
   return out;

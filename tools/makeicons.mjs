@@ -106,7 +106,7 @@ const temple = () => sf('M256 70 L458 424 H54 Z') + rg(392, 120, 42, 22);
 const hammerGlyph = (rot = 0) => g(`rotate(${rot} 256 256)`,
   line(256, 200, 256, 464, 34) + rc(118, 96, 276, 124, 22));
 
-// ---------- the 155 icons ----------
+// ---------- the 162 icons ----------
 const I = {};
 
 // resources, animals, nature
@@ -217,6 +217,11 @@ I.kaldmark_ironbreaker = () => g('rotate(-10 256 256)', line(150, 456, 342, 70, 
 I.grimhold_sentinel = () => shieldO() + rg(256, 240, 78, 30) + ci(256, 240, 26);
 I.edenmoor_champion = () => pl('M132 404 C60 300 96 150 236 96', 34) + pl('M380 404 C452 300 416 150 276 96', 34) + star(256, 272, 96, 5, 0.45) +
   line(120, 300, 168, 264, 22) + line(112, 220, 170, 200, 22) + line(392, 300, 344, 264, 22) + line(400, 220, 342, 200, 22);
+I.brammoor_colossus = () => ro(86, 196, 340, 232, 18, 30) + sf('M256 46 L446 196 H66 Z') + rg(148, 430, 46, 26) + rg(364, 430, 46, 26) +
+  ci(256, 300, 48) + line(256, 212, 256, 420, 24) + rc(108, 208, 38, 92, 10) + rc(366, 208, 38, 92, 10);
+I.sylvanor_stalker = () => bowGlyph(150, 256, 172, 1) + arrowGlyph(140, 256, 460, 256, 20) +
+  sf('M336 344 C396 352 436 400 430 456 C366 448 326 404 336 344 Z') + line(342, 352, 420, 444, 12);
+I.sovereign = () => crownGlyph() + ci(256, 250, 26) + gem(256, 344, 34);
 I.archer = () => bowGlyph(150, 256, 172, 1) + arrowGlyph(140, 256, 460, 256, 20);
 I.crossbowman = () => line(256, 112, 256, 452, 34) + pl('M104 214 C176 300 336 300 408 214', 34) + line(104, 214, 256, 302, 16) + line(408, 214, 256, 302, 16) + arrowGlyph(256, 330, 256, 66, 20);
 I.longbowman = () => bowGlyph(126, 256, 190, 1) + arrowGlyph(118, 256, 468, 256, 20) + arrowGlyph(118, 190, 420, 128, 16);
@@ -244,11 +249,13 @@ I.thalassara_reaver = () => g('translate(0 26)', shipHull()) + line(256, 300, 25
 
 // civilizations
 I.civ_aurelia = () => scalesGlyph();
+I.civ_brammoor = () => anvilGlyph() + line(256, 60, 256, 112, 30) + star(256, 60, 34, 4, 0.38);
 I.civ_edenmoor = () => treeGlyph();
 I.civ_grimhold = () => shieldO() + ci(256, 236, 40);
 I.civ_kaldmark = () => I.kaldmark_ironbreaker();
 I.civ_luminar = () => sunGlyph();
 I.civ_ravengard = () => sf('M256 120 C330 90 420 96 476 150 C440 170 412 190 396 218 C420 220 438 232 452 252 C404 262 364 252 334 228 C300 262 250 276 196 270 L100 334 L136 250 C104 228 84 190 84 140 C140 168 196 168 236 150 Z');
+I.civ_sylvanor = () => g('translate(-34 22) scale(0.78) translate(54 36)', treeGlyph()) + bowGlyph(384, 300, 130, 1) + arrowGlyph(300, 300, 488, 240, 18);
 I.civ_thalassara = () => line(256, 150, 256, 452, 32) + pl('M116 150 V220 a140 140 0 0 0 280 0 V150', 34) + line(256, 150, 256, 60, 34) + line(176, 236, 336, 236, 28);
 I.civ_valdoria = () => wheatGlyph();
 

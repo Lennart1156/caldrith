@@ -10,6 +10,7 @@ import {
   GS_RESOURCES, GS_RESOURCE_IDS, GS_RESOURCE_BY_ID, GS_BUILDINGS, GS_BUILDING_BY_ID, GS_TEMPLATES, GS_TEMPLATE_BY_ID,
   GS_TERRAINS, GS_SCENARIOS, GS_SCENARIO_BY_ID, GS_MAP_MODES, GS_VICTORIES, GS_HELP_TOPICS, GS_CULTURES, GS_RELIGIONS, GS_POLICIES,
   GS_COUNTRY_DIFFICULTY, GS_ACHIEVEMENTS, GS_PROJECTS, GS_PROJECT_BY_ID, GS_PROVINCE_ROLES, GS_TRADE_HUB_TIERS, GS_TRADE_HUB_DESCS, GS_LANDMARKS,
+  GS_WONDERS, GS_WONDER_BY_ID, GS_GOLDEN_AGES, GS_GOLDEN_AGE, GS_GOLDEN_AGE_BY_ID,
 } from './data_world.js';
 import {
   countryProvinces, controlledProvinces, getRelation, pairKey, getTreaty, hasTreaty, areAtWar, effectiveModifiers, provinceOutput,
@@ -32,6 +33,7 @@ import { networkOf, missionChance, discoveryRisk, missionAvailable } from './esp
 import { OCCUPATION_POLICIES, SETTLEMENT_TIER_NAMES } from './society.js';
 import { renderEmpirePanel, renderTutorial, GS_WORLD_DETAILS, GS_TUTORIALS } from './ui_empires.js';
 import { GS_SHORTCUTS, GS_SHORTCUT_GROUPS, GS_SHORTCUT_HELP_TITLE } from './a11y.js';
+import { splendourOf, goldenAgeStatus, goldenAgeBlockReason, wonderBlockReason, wonderRequirementText } from './legacy.js';
 
 export const PANELS = [
   { id: 'overview', name: 'Country overview', icon: 'crown', group: 'Realm' },
@@ -58,6 +60,7 @@ export const PANELS = [
   { id: 'religion', name: 'Religion', icon: 'temple', group: 'Society' },
   { id: 'statistics', name: 'Statistics', icon: 'chart', group: 'Chronicle' },
   { id: 'history', name: 'World history', icon: 'hourglass', group: 'Chronicle' },
+  { id: 'legacy', name: 'Legacy', icon: 'laurel', group: 'Chronicle' },
   { id: 'achievements', name: 'Achievements', icon: 'laurel', group: 'Chronicle' },
 ];
 
@@ -95,7 +98,7 @@ const EFFECT_LABELS = {
   corruptionDown: 'Corruption reduction', ironUp: 'Iron output', stability: 'Stability', legitimacy: 'Legitimacy', unity: 'National unity', cultureInfluence: 'Cultural influence',
   taxRate: 'Tax rate', prestige: 'Prestige', culture: 'Culture', religion: 'Religion', stabilityBonus: 'Stability',
 };
-const COST_LABELS = { gold: 'Gold', timber: 'Timber', stone: 'Stone', food: 'Food', iron: 'Iron', manpower: 'Manpower', influence: 'Influence', prestige: 'Prestige' };
+const COST_LABELS = { gold: 'Gold', timber: 'Timber', stone: 'Stone', food: 'Food', iron: 'Iron', horses: 'Horses', tools: 'Tools', cloth: 'Cloth', salt: 'Salt', luxury: 'Luxury', coal: 'Coal', steel: 'Steel', manpower: 'Manpower', influence: 'Influence', prestige: 'Prestige' };
 const BUDGET_AREA_LABELS = { army: 'Army budget', works: 'Public works budget', court: 'Court and learning budget' };
 const BUDGET_AREA_DESC = {
   army: 'Higher levels raise army upkeep but improve drill, organisation recovery and equipment refits.',
@@ -1098,6 +1101,106 @@ function renderAchievements(ctx) {
   </div>`;
 }
 
+// Legacy panel (4.0.0): Splendour, Golden Ages and the eight Wonders of the world.
+function legacyModsText(mods) {
+  return Object.entries(mods || {}).map(([k, v]) => {
+    const label = t(EFFECT_LABELS[k] || k);
+    if (/PerTurn$/.test(k)) return `${v > 0 ? '+' : ''}${v} ${label}`;
+    if (/Mult|Rate|Bonus|Discount|speed|power|capacity|growth|Up|Down|Influence|recruit|equip/i.test(k) && Math.abs(v) < 5) {
+      const p = v * 100;
+      return `${p > 0 ? '+' : ''}${Math.abs(p) < 1 ? p.toFixed(2) : Math.round(p)}% ${label}`;
+    }
+    return `${v > 0 ? '+' : ''}${v} ${label}`;
+  }).join(' · ');
+}
+function legacyBoostText(pb = {}) {
+  const parts = [];
+  for (const [k, label] of [['economy', 'Province economy'], ['infrastructure', 'Infrastructure'], ['agriculture', 'Agriculture'], ['development', 'Development'], ['fortification', 'Fortification']]) {
+    if (pb[k]) parts.push(`+${pb[k]} ${t(label)}`);
+  }
+  for (const [k, v] of Object.entries(pb.localMods || {})) parts.push(`${v > 0 ? '+' : ''}${v * 100 < 1 ? (v * 100).toFixed(2) : Math.round(v * 100)}% ${t(EFFECT_LABELS[k] || k)}`);
+  return parts.join(' · ');
+}
+function renderLegacy(ctx) {
+  const s = ctx.state; const c = meOf(ctx); if (!c) return '';
+  const sp = splendourOf(s, c);
+  const ga = goldenAgeStatus(s, c);
+  const gaDef = ga.active ? GS_GOLDEN_AGE_BY_ID[ga.type] : null;
+  const gaBlock = ga.canStart ? null : goldenAgeBlockReason(s, c, null);
+  const provs = countryProvinces(s, c.id).filter(pr => pr.controller === c.id).slice().sort((a, b) => (a.id === c.capital ? -1 : 0) - (b.id === c.capital ? -1 : 0) || String(a.name).localeCompare(String(b.name)));
+  const aw = c.activeWonder; const awDef = aw ? GS_WONDER_BY_ID[aw.id] : null; const awProv = aw ? s.provinces[aw.provinceId] : null;
+  const signed = (v) => `${v >= 0 ? '+' : ''}${fmt(v, 1)}`;
+  const activeCard = aw && awDef ? `<div class="gs-card legacy-active" data-wonder="${esc(aw.id)}">
+      <div class="gs-row"><b>${gsi(awDef.icon)} ${esc(t(awDef.name))}</b><span class="chip tiny">${esc(t('Under construction'))}</span></div>
+      <div class="small muted">${esc(t(awProv?.name || aw.provinceId))}</div>
+      ${bar(aw.progress, aw.days)}
+      <div class="small">${fmt(Math.min(aw.days, aw.progress))} / ${fmt(aw.days)} ${esc(t('days'))} · ${esc(t('remaining'))}: ${fmt(Math.max(0, Math.ceil(aw.days - aw.progress)))} ${esc(t('days'))}</div>
+      <div class="gs-row" style="margin-top:6px">${cmdBtn(t('Cancel wonder'), { type: 'cancelWonder' }, 'tiny danger')}</div>
+    </div>` : '';
+  const gaCard = ga.active && gaDef ? `<div class="gs-card legacy-ga">
+      <div class="gs-row"><b>${gsi(gaDef.icon)} ${esc(t(gaDef.name))}</b><span class="chip tiny gold">${fmt(ga.daysLeft)} ${esc(t('days'))} ${esc(t('remaining'))}</span></div>
+      <div class="small muted">${esc(t(gaDef.desc))}</div>
+      <div class="small">${esc(legacyModsText(gaDef.mods))}</div>
+      ${bar(ga.daysLeft, GS_GOLDEN_AGE.durationDays)}
+    </div>` : `<div class="gs-card legacy-ga-off">
+      <div class="gs-row"><b>${esc(t('No Golden Age is active.'))}</b>${ga.cooldownLeft > 0 ? `<span class="chip tiny">${esc(t('Cooldown'))}: ${fmt(ga.cooldownLeft)} ${esc(t('days'))}</span>` : ''}</div>
+      ${gaBlock ? `<div class="small muted">${esc(t(gaBlock))}</div>` : ''}
+      <div class="gs-grid2 legacy-ages">${GS_GOLDEN_AGES.map(def => `<div class="legacy-age">
+          <div><b>${gsi(def.icon)} ${esc(t(def.name))}</b><div class="small muted">${esc(t(def.desc))}</div><div class="small">${esc(legacyModsText(def.mods))}</div></div>
+          <div style="margin-top:5px">${ga.canStart ? cmdBtn(t('Start golden age'), { type: 'startGoldenAge', ageType: def.id }, 'tiny primary') : `<button class="gs-btn tiny off" disabled>${esc(t('Start golden age'))}</button>`}</div>
+        </div>`).join('')}</div>
+    </div>`;
+  const wonderCards = GS_WONDERS.map(def => {
+    const reg = s.wonders?.[def.id];
+    const builtByMe = (c.wondersBuilt || []).includes(def.id);
+    const complete = reg?.status === 'complete' || (builtByMe && !reg);
+    const head = `<div class="gs-row"><b>${gsi(def.icon)} ${esc(t(def.name))}</b>${complete ? `<span class="chip tiny gold">${esc(t('Completed'))}</span>` : reg?.status === 'building' ? `<span class="chip tiny">${esc(t('Under construction'))}</span>` : `<span class="chip tiny">${esc(t('Available'))}</span>`}</div>`;
+    const effects = `<div class="small">${esc(t('National effects'))}: ${esc(legacyModsText(def.mods))} · +${fmt(def.prestige)} ${esc(t('Prestige'))}</div>
+        <div class="small muted">${esc(t('Province effects'))}: ${esc(legacyBoostText(def.provinceBoost))}</div>`;
+    if (complete) {
+      const ownerId = reg?.owner || c.id; const ownerName = t(s.countries[ownerId]?.name || ownerId); const provName = t(s.provinces[reg?.provinceId]?.name || '');
+      return `<div class="gs-card legacy-wonder done" data-wonder="${esc(def.id)}">${head}
+        <div class="small muted">${esc(t('Completed by {realm} in {province}', { realm: ownerName, province: provName }))}</div>${effects}</div>`;
+    }
+    if (reg && reg.status === 'building') {
+      const ownerId = reg.owner; const ownerName = t(s.countries[ownerId]?.name || ownerId); const provName = t(s.provinces[reg.provinceId]?.name || reg.provinceId);
+      const line = ownerId === c.id ? t('Under construction in {province}', { province: provName }) : t('Under construction by {realm} in {province}', { realm: ownerName, province: provName });
+      return `<div class="gs-card legacy-wonder busy" data-wonder="${esc(def.id)}">${head}<div class="small muted">${esc(line)}</div>${effects}</div>`;
+    }
+    const eligible = provs.some(pr => !wonderBlockReason(s, c, def.id, pr.id));
+    const chosen = provs.find(pr => !wonderBlockReason(s, c, def.id, pr.id)) || provs[0];
+    const pick = provs.length ? `<select id="gsWonderProv_${def.id}" class="gs-select tiny" aria-label="${esc(t('Province'))}">${provs.map(pr => `<option value="${pr.id}" ${pr.id === chosen?.id ? 'selected' : ''}>${esc(t(pr.name))}</option>`).join('')}</select>` : '';
+    const action = eligible ? `<button class="gs-btn tiny primary" data-gs-act="begin-wonder" data-id="${esc(def.id)}">${esc(t('Begin wonder'))}</button>` : `<button class="gs-btn tiny off" disabled>${esc(t('Begin wonder'))}</button>`;
+    return `<div class="gs-card legacy-wonder" data-wonder="${esc(def.id)}">${head}
+      <div class="small muted">${esc(t(def.desc))}</div>${effects}
+      <div class="small muted">${esc(t('Requirements'))}: ${esc(wonderRequirementText(def))} · ${esc(t('Cost'))}: ${esc(costText(def.cost))} · ${fmt(def.days)} ${esc(t('days'))}</div>
+      <div class="gs-row" style="margin-top:5px">${pick}${action}</div>
+    </div>`;
+  }).join('');
+  return `<div class="panel-pad legacy-panel">
+    <h3>${gsi('laurel')} ${esc(t('Legacy'))}</h3>
+    <div class="gs-note small">${esc(t('Your realm’s standing in the world and the monuments that keep its name alive.'))}</div>
+    <div class="gs-card legacy-splendour">
+      <div class="gs-row"><b>${esc(t('Splendour'))}</b><span class="chip ${sp.total >= sp.threshold ? 'gold' : ''}">${fmt(sp.total, 1)} / ${sp.threshold}</span></div>
+      ${bar(sp.total, Math.max(100, sp.threshold))}
+      <div class="gs-grid2">
+        <div><span class="muted">${esc(t('Prestige × 0.5'))}</span><b>${signed(sp.prestige)}</b></div>
+        <div><span class="muted">${esc(t('Culture × 0.7'))}</span><b>${signed(sp.culture)}</b></div>
+        <div><span class="muted">${esc(t('Stability × 0.25'))}</span><b>${signed(sp.stability)}</b></div>
+        <div><span class="muted">${esc(t('Civilisation stage'))}</span><b>${signed(sp.stage)}</b></div>
+        <div><span class="muted">${esc(t('Wonders × 12'))}</span><b>${signed(sp.wonders)}</b></div>
+      </div>
+      <div class="small muted">${esc(t('Splendour is earned from prestige, cultural influence, stability, civilisation stage and completed Wonders. At {threshold} splendour a realm may proclaim a Golden Age for five years; after it ends, five years must pass before the next.', { threshold: sp.threshold }))}</div>
+    </div>
+    <div class="gs-sec-title">${esc(t('Golden Ages'))}</div>
+    ${gaCard}
+    <div class="gs-sec-title">${esc(t('Wonders of the World'))}</div>
+    ${activeCard}
+    <div class="gs-note small">${esc(t('A realm may build only one wonder at a time, and each wonder can be built only once in the world.'))}</div>
+    ${wonderCards}
+  </div>`;
+}
+
 function renderFactions(ctx) {
   const s = ctx.state; const c = meOf(ctx); if (!c) return '';
   c.crisis = c.crisis || { pressure: 0, stage: 'calm' };
@@ -1202,6 +1305,7 @@ export function renderPanel(ctx, panelId) {
     case 'statistics': return renderStatistics(ctx);
     case 'history': return renderHistory(ctx);
     case 'achievements': return renderAchievements(ctx);
+    case 'legacy': return renderLegacy(ctx);
     case 'decisions': return renderDecisions(ctx);
     case 'civilization': case 'reforms': case 'industry': return renderEmpirePanel(ctx, panelId);
     default: return renderOverview(ctx);
@@ -1213,6 +1317,7 @@ export const UI_KEYS = {
   statusLabels: { war: 'At war', federation: 'Federation', alliance: 'Alliance', defensive_pact: 'Defensive pact', vassal: 'Vassal', overlord: 'Overlord', access: 'Military access', marriage: 'Royal marriage', guarantee: 'Guarantee', trade: 'Trade agreement', truce: 'Non-aggression pact', rival: 'Rival', peace: 'Peace', self: 'Self' },
   effectLabels: EFFECT_LABELS, costLabels: COST_LABELS,
   extra: ['Economy', 'Politics', 'Military', 'Diplomacy', 'Culture', 'Administration', 'Observer Mode', 'Standard', 'At peace', 'None', 'Autosave', 'Quick save', 'Slot {n}', 'Empty slot', 'Unreadable save', 'Active modifiers', 'National ideas and modifiers', 'Ranks', 'Population', 'Economic output', 'Army strength', 'Trade volume', 'Development', 'Diplomatic influence', 'Technologies', 'Prestige', 'Stability', 'Controlled provinces', 'Largest population', 'Strongest economy', 'Largest armies', 'Highest trade volume', 'Most developed provinces', 'Greatest diplomatic influence', 'Technological leadership', 'Highest prestige', 'Highest stability', 'Most controlled provinces',
+    'Splendour', 'Prestige × 0.5', 'Culture × 0.7', 'Stability × 0.25', 'Civilisation stage', 'Wonders × 12', 'level', 'coastal province', 'Province economy', 'Infrastructure', 'Agriculture', 'Fortification', 'National effects', 'Province effects', 'Completed', 'Under construction', 'Under construction in {province}', 'Under construction by {realm} in {province}', 'Completed by {realm} in {province}', 'Available', 'Begin wonder', 'Cancel wonder', 'Start golden age', 'No Golden Age is active.', 'Golden Ages', 'Wonders of the World', 'Your realm’s standing in the world and the monuments that keep its name alive.', 'A realm may build only one wonder at a time, and each wonder can be built only once in the world.', 'Splendour is earned from prestige, cultural influence, stability, civilisation stage and completed Wonders. At {threshold} splendour a realm may proclaim a Golden Age for five years; after it ends, five years must pass before the next.',
     ...Object.values(GOAL_LABELS), ...Object.values(THREAT_LEVELS), ...Object.values(THREAT_FACTORS), ...Object.values(ECONOMY_INTENTS), ...Object.values(MILITARY_INTENTS), ...Object.values(DIPLOMACY_INTENTS), ...Object.values(SOCIETY_INTENTS), ...Object.values(INTENT_REASON_LABELS), 'Objectives', 'Economic priority', 'Military intention', 'Diplomatic intention', 'Social conditions', 'National decision', 'Only {country}', 'World demography by year', 'Year', 'Yearly records of the whole world, kept as the campaign runs. They show how births, deaths, migration and urbanisation changed the population.', 'founding', 'ownership', 'occupation', 'liberation', 'building', 'development', 'peace', 'collapse',
     GS_SHORTCUT_HELP_TITLE, ...GS_SHORTCUT_GROUPS, ...GS_SHORTCUTS.map(s => s.label)],
 };

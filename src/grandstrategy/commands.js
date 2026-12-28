@@ -29,6 +29,7 @@ import { grantHomeRule, suppressMovement } from './livingworld.js';
 import { issueBond, repayBond, investProvince } from './economy.js';
 import { startMission as espStartMission } from './espionage.js';
 import { enactReform, foundOrganization, joinOrganization, leaveOrganization, setEmpireTariff, setEmbargo, addressMovement } from './empires.js';
+import { beginWonder, cancelWonder, startGoldenAge } from './legacy.js';
 
 export const GS_SPEEDS = [0, 1, 2, 3, 4, 5];
 
@@ -126,6 +127,18 @@ export function dispatchCommand(state, playerId, command) {
     }
     case 'startProject': {
       const res = startNationalProject(state, c, command.projectId);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'beginWonder': {
+      const res = beginWonder(state, c, command.wonderId, command.provinceId);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'cancelWonder': {
+      const res = cancelWonder(state, c);
+      return res.ok ? res : fail(res.reason);
+    }
+    case 'startGoldenAge': {
+      const res = startGoldenAge(state, c, command.ageType);
       return res.ok ? res : fail(res.reason);
     }
     case 'changeLaw': {

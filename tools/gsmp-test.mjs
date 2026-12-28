@@ -113,7 +113,7 @@ try {
   check('hostStart succeeds with a roster of three human seats', start.ok === true && start.roster.length === 3 && start.seats.iberia.host === true && !!start.seats.francia && !!start.seats.italia, JSON.stringify(Object.keys(start.seats || {})));
   await waitFor(() => alice.game && bob.game && alice.session.started && bob.session.started, 8000, 'client snapshots');
   const stateHash = () => gsStateHash(hostGame.state);
-  check('clients start from the same deterministic state as the host (checksum + day + schema 7)', stateHash() === gsStateHash(alice.game.state) && stateHash() === gsStateHash(bob.game.state) && alice.game.state.dayCount === hostGame.state.dayCount && hostGame.state.schema === 7 && hostGame.state.multiplayer.enabled === true, stateHash());
+  check('clients start from the same deterministic state as the host (checksum + day + schema 8)', stateHash() === gsStateHash(alice.game.state) && stateHash() === gsStateHash(bob.game.state) && alice.game.state.dayCount === hostGame.state.dayCount && hostGame.state.schema === 8 && hostGame.state.multiplayer.enabled === true, stateHash());
   check('each client controls its own seat while canonical state keeps the host realm', alice.game.playerId === 'francia' && bob.game.playerId === 'italia' && hostGame.playerId === 'iberia' && alice.game.state.playerId === 'iberia' && bob.game.state.playerId === 'iberia' && Object.keys(bob.game.state.multiplayer.seats).join(',') === 'iberia,francia,italia');
   check('AI never runs for human seats in the shared campaign (only AI realms think)', await (async () => { hostGame.advanceRemoteDays(14); host.afterHostAdvance(14); await waitFor(() => alice.game.state.dayCount === 14 && bob.game.state.dayCount === 14, 4000, '14 day sync'); return alice.game.state.countries.francia.ai.lastThink === -999 && bob.game.state.countries.italia.ai.lastThink === -999 && hostGame.state.countries.iberia.ai.lastThink === -999 && hostGame.state.countries.germania.ai.lastThink > -999 && stateHash() === gsStateHash(alice.game.state) && stateHash() === gsStateHash(bob.game.state); })());
 
@@ -226,7 +226,7 @@ try {
   const savedText = serializeState(hostGame.state);
   const savedParsed = JSON.parse(savedText);
   const loadedState = deserializeState(savedText);
-  check('schema 7 save stores the shared seats and metadata', savedParsed.meta.schema === 7 && savedParsed.meta.multiplayerSeats === 3 && loadedState.multiplayer?.enabled === true && Object.keys(loadedState.multiplayer.seats).sort().join(',') === 'francia,iberia,italia' && loadedState.multiplayer.hostCountry === 'iberia' && loadedState.multiplayer.seats.francia.peerId === 'gs-alice-001' && loadedState.multiplayer.seats.italia.peerId === 'gs-bobby-001', `seats=${savedParsed.meta.multiplayerSeats}`);
+  check('schema 8 save stores the shared seats and metadata', savedParsed.meta.schema === 8 && savedParsed.meta.multiplayerSeats === 3 && loadedState.multiplayer?.enabled === true && Object.keys(loadedState.multiplayer.seats).sort().join(',') === 'francia,iberia,italia' && loadedState.multiplayer.hostCountry === 'iberia' && loadedState.multiplayer.seats.francia.peerId === 'gs-alice-001' && loadedState.multiplayer.seats.italia.peerId === 'gs-bobby-001', `seats=${savedParsed.meta.multiplayerSeats}`);
   const host2 = new GSNet({ id: 'gs-host-0002', name: 'Host', url: WS_URL });
   const host2Session = new GSMultiplayerSession({
     role: 'host', net: host2, name: 'Host', room: 'shared-crown-2', hostCountry: 'iberia', savedState: loadedState, connect: false,

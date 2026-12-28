@@ -194,6 +194,22 @@ export function migrateSave(raw) {
     if (state.multiplayer === undefined) state.multiplayer = null;
     schema = 7;
   }
+  if (schema < 8) {
+    // Schema 8 (4.0.0): Wonders, Golden Ages and Splendour live on the state, realms and provinces.
+    state.wonders = state.wonders && typeof state.wonders === 'object' ? state.wonders : {};
+    for (const c of Object.values(state.countries || {})) {
+      c.wondersBuilt = Array.isArray(c.wondersBuilt) ? c.wondersBuilt : [];
+      if (c.activeWonder === undefined) c.activeWonder = null;
+      if (c.goldenAge === undefined) c.goldenAge = null;
+      c.goldenAges = Array.isArray(c.goldenAges) ? c.goldenAges : [];
+      if (c.lastGoldenAgeEndDay === undefined) c.lastGoldenAgeEndDay = null;
+    }
+    for (const p of Object.values(state.provinces || {})) {
+      if (p.wonder === undefined) p.wonder = null;
+      if (p.wonderBuiltDay === undefined) p.wonderBuiltDay = null;
+    }
+    schema = 8;
+  }
   if (!state.countries || typeof state.countries !== 'object' || !Object.keys(state.countries).length) throw new Error('Save data has no realms.');
   if (!state.provinces || typeof state.provinces !== 'object' || !Object.keys(state.provinces).length) throw new Error('Save data has no provinces.');
   state.schema = GS_SCHEMA;

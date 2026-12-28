@@ -119,6 +119,7 @@ function aiThink(g, pid, st, d) {
   const baseTx = clamp(Math.floor(base.x / TS), 2, g.w - 3), baseTy = clamp(Math.floor(base.y / TS), 2, g.h - 3);
 
   updateIntel(g, pid, st);
+  aiManageSovereign(g, pid, st, base);
 
   // ---- census
   const my = { villagers: 0, army: [], idle: [], byType: {}, builders: 0 };
@@ -264,9 +265,60 @@ function aiThink(g, pid, st, d) {
   const savingForEliteShip = eliteShipNeeded && !eliteEverTrained && !eliteAfford && st.eliteHoldT != null &&
     (st.eliteHoldCooldownT ?? -999) <= g.time;
 
+  // ---- military caps, shared by the early Castle queue and the general production loop
+  // Villagers come first: while the village is still growing, food is kept for the next villager.
+  const growingVillage = my.villagers + 2 < targetVill && p.age < 3;
+  const targetArmy = Math.min(Math.floor(p.popCap * 0.65), 10 + Math.floor(my.villagers * 0.7) + p.age * 6 + (pers.aggression > 0.7 ? 4 : 0));
+  let queuedMil = 0;
+  for (const b of g.buildings) {
+    if (b.owner !== pid || !b.done) continue;
+    for (const q of b.queue) { const cls = UNITS[q.type].cls; if (['infantry', 'archer', 'cavalry', 'siege'].includes(cls)) queuedMil++; }
+  }
+
+  // ---- Castle champion hold: once the Castle stands and the champion's age is reached, save its
+  // wood and gold for the first champion of the match. Without this, cheaper units and buildings
+  // spend every coin and an expensive champion (Brammoor's 220 wood / 140 gold Colossus) is never
+  // trained. The hold is bounded: it waits only while a gatherer or the market can fill the gap,
+  // gives up after 6 s when nothing can supply a missing resource, and after 120 s at most, with a
+  // 45 s cooldown. It never runs while saving for an age or for a Castle.
+  const castleEverTrained = !!castleUu && ((p.stats && p.stats.producedByType && p.stats.producedByType[ownCiv.uniqueUnit]) || 0) > 0;
+  const castleUuExists = !!castleUu && (g.units.some(u => u.owner === pid && !u.dead && u.type === ownCiv.uniqueUnit) ||
+    doneList('castle').some(b => b.queue.some(q => q.type === ownCiv.uniqueUnit)));
+  const championNeeded = !savingForCastle && !savingAge && !savingForEliteShip && !!castleUu && p.age >= castleUu.age &&
+    doneList('castle').length > 0 && my.army.length + queuedMil < targetArmy && !castleEverTrained && !castleUuExists;
+  const championWood = castleUu ? (castleUu.cost.wood || 0) : 0;
+  const championGold = castleUu ? (castleUu.cost.gold || 0) : 0;
+  const championAfford = !!castleUu && p.resources.wood >= championWood && p.resources.gold >= championGold &&
+    g.popSpace(pid) >= (castleUu.pop || 1);
+  if (!championNeeded || championAfford) {
+    st.championHoldT = null;
+  } else if ((st.championHoldCooldownT ?? -999) <= g.time) {
+    if (st.championHoldT == null) st.championHoldT = g.time;
+    const needWood = p.resources.wood < championWood;
+    const needGold = p.resources.gold < championGold;
+    let woodGatherers = 0, goldGatherers = 0;
+    for (const u of g.units) {
+      if (u.owner !== pid || u.dead || u.type !== 'villager' || u.order.type !== 'gather') continue;
+      if (u.resType === 'wood') woodGatherers++; else if (u.resType === 'gold') goldGatherers++;
+    }
+    const canBuyWood = doneList('market').length > 0 && p.resources.gold > 180 && p.resources.gold >= championGold + 180;
+    const canSellFood = doneList('market').length > 0 && p.resources.food > 300;
+    const possible = (!needWood || woodGatherers > 0 || canBuyWood) && (!needGold || goldGatherers > 0 || canSellFood);
+    if ((!possible && g.time - st.championHoldT > 6) || g.time - st.championHoldT > 120) {
+      st.championHoldT = null; st.championHoldCooldownT = g.time + 45;
+    }
+  }
+  const savingForChampion = championNeeded && !championAfford && st.championHoldT != null &&
+    (st.championHoldCooldownT ?? -999) <= g.time;
+
   // ---- houses (always allowed when the population cap is full, otherwise wait while saving wood)
+  // A 4-population Castle champion (Brammoor Colossus) also needs room before the cap is nearly
+  // full: build a house when the first champion is still missing and popSpace cannot hold it.
   const popLeft = p.popCap - p.popUsed - p.popQueued;
-  if ((popLeft <= 0 || popLeft <= 2) && pending('house') < 2 && (bcount.house || 0) < 36) {
+  const championRoomNeeded = !!castleUu && doneList('castle').length > 0 && p.age >= castleUu.age &&
+    g.popSpace(pid) < (castleUu.pop || 1) && !((p.stats && p.stats.producedByType && p.stats.producedByType[ownCiv.uniqueUnit]) || 0) &&
+    !g.units.some(u => u.owner === pid && !u.dead && u.type === ownCiv.uniqueUnit);
+  if ((popLeft <= 0 || popLeft <= 2 || championRoomNeeded) && pending('house') < 2 && (bcount.house || 0) < 36) {
     tryBuild(g, pid, 'house', base.x, base.y, 8, st);
   }
 
@@ -288,8 +340,8 @@ function aiThink(g, pid, st, d) {
     }
   }
 
-  // ---- move workers from over-staffed resources to under-staffed ones (gold hoards, wood famines, age saving, castle stone)
-  rebalanceWorkers(g, pid, st, p, pers, savingAge, savingForCastle);
+  // ---- move workers from over-staffed resources to under-staffed ones (gold hoards, wood famines, age saving, castle stone, champion saving)
+  rebalanceWorkers(g, pid, st, p, pers, savingAge, savingForCastle, savingForChampion ? castleUu : null);
 
   // ---- idle villagers -> resources by deficit
   if (my.idle.length) {
@@ -319,6 +371,11 @@ function aiThink(g, pid, st, d) {
       else ratios.gold -= 0.06;
       ratios.stone -= 0.04;
     }
+    if (savingForChampion && castleUu) {
+      if (p.resources.wood < championWood) ratios.wood += 0.22;
+      if (p.resources.gold < championGold) ratios.gold += 0.28;
+      ratios.stone *= 0.5;
+    }
     const maxStone = Math.max(savingForCastle ? 3 : 1, Math.floor(my.villagers * (savingForCastle ? 0.18 : 0.12)));
     let explorers = 0;
     for (const u of my.idle) {
@@ -347,16 +404,6 @@ function aiThink(g, pid, st, d) {
       const ord = t.kind === 'animal' ? { type: 'gather', targetId: t.id, hunt: true } : { type: 'gather', targetId: t.id };
       if (g.act(pid, { type: 'order', units: [u.id], order: ord })) counts[res]++;
     }
-  }
-
-  // ---- military caps, shared by the early Castle queue and the general production loop
-  // Villagers come first: while the village is still growing, food is kept for the next villager.
-  const growingVillage = my.villagers + 2 < targetVill && p.age < 3;
-  const targetArmy = Math.min(Math.floor(p.popCap * 0.65), 10 + Math.floor(my.villagers * 0.7) + p.age * 6 + (pers.aggression > 0.7 ? 4 : 0));
-  let queuedMil = 0;
-  for (const b of g.buildings) {
-    if (b.owner !== pid || !b.done) continue;
-    for (const q of b.queue) { const cls = UNITS[q.type].cls; if (['infantry', 'archer', 'cavalry', 'siege'].includes(cls)) queuedMil++; }
   }
 
   // ---- Castle unique unit first: queue the realm's unique unit before wood and gold go to
@@ -392,7 +439,7 @@ function aiThink(g, pid, st, d) {
     const tree = nearestResTo(g, pid, base.x, base.y, 'wood');
     let id = tree ? tryBuild(g, pid, 'lumber_camp', tree.x, tree.y, 5, st) : 0;
     if (!id) tryBuild(g, pid, 'lumber_camp', base.x, base.y, 9, st);
-  } else if (!savingWood && !navalSave && !savingForCastle && (bcount.lumber_camp || 0) < 3 && my.villagers >= 12) {
+  } else if (!savingWood && !navalSave && !savingForCastle && !savingForChampion && (bcount.lumber_camp || 0) < 3 && my.villagers >= 12) {
     const tree = nearestResTo(g, pid, base.x, base.y, 'wood');
     if (tree && dist(tree.x, tree.y, base.x, base.y) > 13 * TS) tryBuild(g, pid, 'lumber_camp', tree.x, tree.y, 5, st);
   }
@@ -409,16 +456,16 @@ function aiThink(g, pid, st, d) {
     if (!id) tryBuild(g, pid, 'mining_camp', base.x, base.y, 9, st);
   }
   // second lumber camp / second mill once the village grows, so long walks do not throttle wood and food
-  if (!savingAge && !navalSave && !savingForCastle && (bcount.lumber_camp || 0) === 1 && my.villagers >= 11 && p.resources.wood >= 100) {
+  if (!savingAge && !navalSave && !savingForCastle && !savingForChampion && (bcount.lumber_camp || 0) === 1 && my.villagers >= 11 && p.resources.wood >= 100) {
     const tree = nearestResTo(g, pid, base.x, base.y, 'wood');
     if (tree && dist(tree.x, tree.y, base.x, base.y) > 9 * TS) tryBuild(g, pid, 'lumber_camp', tree.x, tree.y, 5, st);
   }
-  if (!savingAge && !navalSave && !savingForCastle && (bcount.mill || 0) === 1 && my.villagers >= 13 && p.resources.wood >= 100 && p.resources.food < 600) {
+  if (!savingAge && !navalSave && !savingForCastle && !savingForChampion && (bcount.mill || 0) === 1 && my.villagers >= 13 && p.resources.wood >= 100 && p.resources.food < 600) {
     const berry = nearestResTo(g, pid, base.x, base.y, 'food');
     if (berry && dist(berry.x, berry.y, base.x, base.y) > 9 * TS) tryBuild(g, pid, 'mill', berry.x, berry.y, 5, st);
   }
   // ---- forward camps: when a resource lies far from every fitting drop-off, build a camp beside it
-  if (!savingAge && !savingWood && !savingForCastle && !navalSave && g.time - (st.campT || -999) > 8) {
+  if (!savingAge && !savingWood && !savingForCastle && !savingForChampion && !navalSave && g.time - (st.campT || -999) > 8) {
     const campPlan = [
       ['gold', 'mining_camp', 5 + p.age, 12], ['stone', 'mining_camp', 5 + p.age, 13], ['wood', 'lumber_camp', 4 + p.age, 12],
     ];
@@ -435,11 +482,11 @@ function aiThink(g, pid, st, d) {
     }
   }
   if (p.age >= 1 && !navalSave) {
-    if ((bcount.blacksmith || 0) === 0 && my.villagers >= 10 && !savingForCastle) tryBuild(g, pid, 'blacksmith', base.x, base.y, 8, st);
-    if (!savingWood && !savingForCastle && (bcount.archery_range || 0) === 0 && my.villagers >= 11) tryBuild(g, pid, 'archery_range', base.x, base.y, 9, st);
-    if (!savingWood && !savingForCastle && (bcount.stable || 0) === 0 && my.villagers >= 12) tryBuild(g, pid, 'stable', base.x, base.y, 9, st);
+    if ((bcount.blacksmith || 0) === 0 && my.villagers >= 10 && !savingForCastle && !savingForChampion) tryBuild(g, pid, 'blacksmith', base.x, base.y, 8, st);
+    if (!savingWood && !savingForCastle && !savingForChampion && (bcount.archery_range || 0) === 0 && my.villagers >= 11) tryBuild(g, pid, 'archery_range', base.x, base.y, 9, st);
+    if (!savingWood && !savingForCastle && !savingForChampion && (bcount.stable || 0) === 0 && my.villagers >= 12) tryBuild(g, pid, 'stable', base.x, base.y, 9, st);
   }
-  if ((bcount.market || 0) === 0 && my.villagers >= 9 && p.resources.wood >= 175 && !navalSave && !savingForCastle) tryBuild(g, pid, 'market', base.x, base.y, 8, st);
+  if ((bcount.market || 0) === 0 && my.villagers >= 9 && p.resources.wood >= 175 && !navalSave && !savingForCastle && !savingForChampion) tryBuild(g, pid, 'market', base.x, base.y, 8, st);
 
   // ---- farms: the food engine. Built whenever wood is free, even while saving for an age, but never
   // out of the wood that the naval plan is holding back for the dock and the fleet.
@@ -465,13 +512,13 @@ function aiThink(g, pid, st, d) {
   }
 
   // ---- towers, siege works, castles (extra wood/stone spending)
-  if (p.age >= 1 && !savingWood && !savingForCastle && !savingForEliteShip && !navalSave && (bcount.watchtower || 0) < (pers.wall > 0.6 ? 4 : 2) && p.resources.stone >= 50 && p.resources.wood >= 100) {
+  if (p.age >= 1 && !savingWood && !savingForCastle && !savingForEliteShip && !savingForChampion && !navalSave && (bcount.watchtower || 0) < (pers.wall > 0.6 ? 4 : 2) && p.resources.stone >= 50 && p.resources.wood >= 100) {
     tryBuild(g, pid, 'watchtower', base.x, base.y, 8, st);
   }
   if (p.age >= 2 && !navalSave) {
-    if (!savingWood && !savingForCastle && !savingForEliteShip && (bcount.siege_workshop || 0) === 0 && my.villagers >= 16) tryBuild(g, pid, 'siege_workshop', base.x, base.y, 9, st);
+    if (!savingWood && !savingForCastle && !savingForEliteShip && !savingForChampion && (bcount.siege_workshop || 0) === 0 && my.villagers >= 16) tryBuild(g, pid, 'siege_workshop', base.x, base.y, 9, st);
     if (castleWanted) tryBuild(g, pid, 'castle', base.x, base.y, 18, st);
-    if (!savingWood && !savingForCastle && !savingForEliteShip && (bcount.fortified_tower || 0) < 2 && p.resources.stone >= 150 && p.resources.wood >= 200) {
+    if (!savingWood && !savingForCastle && !savingForEliteShip && !savingForChampion && (bcount.fortified_tower || 0) < 2 && p.resources.stone >= 150 && p.resources.wood >= 200) {
       tryBuild(g, pid, 'fortified_tower', base.x, base.y, 8, st);
     }
   }
@@ -485,10 +532,10 @@ function aiThink(g, pid, st, d) {
   }
 
   // ---- defensive walls (defensive personality)
-  if (!savingAge && !savingWood && !savingForCastle && pers.wall >= 0.9) aiWalls(g, pid, st, tc, pers);
+  if (!savingAge && !savingWood && !savingForCastle && !savingForChampion && pers.wall >= 0.9) aiWalls(g, pid, st, tc, pers);
 
   // ---- expansion
-  if (!savingAge && !navalSave && !savingForCastle && !savingForEliteShip && (pers.expansion >= 0.7 || my.villagers >= 24) && g.time - st.expandT > 90 && doneList('town_center').length < 2 &&
+  if (!savingAge && !navalSave && !savingForCastle && !savingForEliteShip && !savingForChampion && (pers.expansion >= 0.7 || my.villagers >= 24) && g.time - st.expandT > 90 && doneList('town_center').length < 2 &&
       my.villagers >= 14 && g.canAfford(pid, { wood: 275, stone: 100, food: 50 })) {
     const site = findExpansionSite(g, pid, base);
     if (site) {
@@ -518,6 +565,7 @@ function aiThink(g, pid, st, d) {
       const t = TECH_BY_ID[tid];
       if (savingForCastle && ((t.cost.wood || 0) + (t.cost.stone || 0)) > 0) continue;
       if (savingForEliteShip && ((t.cost.wood || 0) + (t.cost.stone || 0) + (t.cost.gold || 0)) > 0) continue;
+      if (savingForChampion && ((t.cost.wood || 0) + (t.cost.stone || 0) + (t.cost.gold || 0)) > 0) continue;
       if (!g.canAfford(pid, t.cost)) continue;
       if (p.resources.food - (t.cost.food || 0) < 40 && my.villagers < targetVill) continue;
       if (savingForAge && p.resources.food < (AGE_COST[p.age + 1].food || 0) + (t.cost.food || 0)) continue;
@@ -534,7 +582,7 @@ function aiThink(g, pid, st, d) {
   const canTrainMil = !savingAge || (my.army.length + queuedMil < warArmyCap);
   // Keep population free for the missing ships of the fleet so a full army can never lock the navy out.
   const fleetPop = (naval.prepare && naval.acrossWater) ? (naval.missPop || 0) : 0;
-  if (canTrainMil && !savingForEliteShip && my.army.length + queuedMil < targetArmy) {
+  if (canTrainMil && !savingForEliteShip && !savingForChampion && my.army.length + queuedMil < targetArmy) {
     for (const b of g.buildings) {
       if (b.owner !== pid || !b.done || b.queue.length >= 2) continue;
       if (b.type === 'town_center' || b.type === 'dock' || b.type === 'market') continue;
@@ -568,12 +616,16 @@ function aiThink(g, pid, st, d) {
     // except while every coin is needed to pay for the next age.
     // On a small island wood runs out first: buy wood whenever the stock is under what the dock or the fleet needs.
     const eliteWoodNeed = savingForEliteShip && dockUu ? (dockUu.cost.wood || 0) + 20 : 0;
-    const woodWant = Math.max(100, Math.min(260, (naval.reserveWood || 0) + 60), eliteWoodNeed);
+    const championWoodNeed = savingForChampion ? championWood + 20 : 0;
+    const woodWant = Math.max(100, Math.min(260, (naval.reserveWood || 0) + 60), eliteWoodNeed, championWoodNeed);
     const buyWood = r.gold > 180 && r.wood < woodWant && !(savingAge && nextCost && (nextCost.gold || 0) > r.gold);
     const eliteGoldKeep = savingForEliteShip && dockUu ? (dockUu.cost.gold || 0) + 180 : 0;
-    if (savingForEliteShip) {
-      // Keep the Tide Reaver's gold, but let the market buy the wood a wood-poor island cannot gather.
-      if (buyWood && r.gold >= eliteGoldKeep) g.act(pid, { type: 'trade', res: 'wood', dir: 'buy', amount: 100, silent: true });
+    const championGoldKeep = savingForChampion ? championGold + 180 : 0;
+    if (savingForEliteShip || savingForChampion) {
+      // Keep the flagship's or champion's gold, but let the market buy wood they still need.
+      const keep = Math.max(eliteGoldKeep, championGoldKeep);
+      if (buyWood && r.gold >= keep) g.act(pid, { type: 'trade', res: 'wood', dir: 'buy', amount: 100, silent: true });
+      else if (savingForChampion && r.gold < championGold + 80 && r.food > 500 && g.popSpace(pid) >= 1) g.act(pid, { type: 'trade', res: 'food', dir: 'sell', amount: 100, silent: true });
     } else if (buyWood) g.act(pid, { type: 'trade', res: 'wood', dir: 'buy', amount: 100, silent: true });
     else if (needAgeFood) g.act(pid, { type: 'trade', res: 'food', dir: 'buy', amount: 100, silent: true });
     else if (needAgeGold) g.act(pid, { type: 'trade', res: 'food', dir: 'sell', amount: 100, silent: true });
@@ -785,6 +837,23 @@ function aiThink(g, pid, st, d) {
 }
 
 // ------------------------------------------------------------------ helpers
+// Regicide: the AI never marches its Sovereign with the army. It keeps the crown near the Town Center
+// on defensive stance and calls it home if a chase or a stray order carries it away.
+function aiManageSovereign(g, pid, st, base) {
+  if (!g.cfg || g.cfg.mode !== 'regicide') return;
+  const sov = g.units.find(u => u.owner === pid && u.type === 'sovereign' && !u.dead);
+  if (!sov) return;
+  const home = base && Number.isFinite(base.x) ? base : { x: sov.homeX, y: sov.homeY };
+  sov.homeX = home.x; sov.homeY = home.y;
+  if (sov.stance !== 'defensive') g.act(pid, { type: 'order', units: [sov.id], order: { type: 'stance', stance: 'defensive' }, silent: true });
+  const away = Math.hypot(sov.x - home.x, sov.y - home.y);
+  const o = sov.order || { type: 'idle' };
+  const marching = o.type === 'attack' || o.type === 'attackMove' || o.type === 'patrol';
+  if (away > 7 * TS || marching) {
+    const pos = g.findFreeSpotNear(home.x + (sov.x < home.x ? -70 : 70), home.y + 64, false);
+    g.act(pid, { type: 'order', units: [sov.id], order: { type: 'move', x: pos.x, y: pos.y }, silent: true });
+  }
+}
 function onEnterOrder(u) { return !!(u && u.order && u.order.type === 'enter'); }
 // True when a visible enemy soldier (or a recent hit) is close to the building.
 function towerThreatNear(g, pid, b, radiusTiles = 6) {
@@ -995,7 +1064,7 @@ function enemyStartTarget(g, pid, base, armyX, armyY, filter) {
 
 // Move a few workers from over-staffed resources to under-staffed ones. Keeps the economy balanced as
 // needs change (age saving, gold hoards, wood or food shortages) without order spam.
-function rebalanceWorkers(g, pid, st, p, pers, savingAge, savingForCastle = false) {
+function rebalanceWorkers(g, pid, st, p, pers, savingAge, savingForCastle = false, championUu = null) {
   if (g.time - (st.balanceT ?? -999) < 6) return;
   st.balanceT = g.time;
   const counts = { food: 0, wood: 0, gold: 0, stone: 0 };
@@ -1024,7 +1093,15 @@ function rebalanceWorkers(g, pid, st, p, pers, savingAge, savingForCastle = fals
   if (r.food < 90) want.food += 0.12;
   if (r.gold < 80 && p.age >= 1) want.gold += 0.12;
   if (r.stone < 50 && p.age >= 1) want.stone += 0.03;
-  if (!savingGold) {
+  const champWood = championUu ? (championUu.cost.wood || 0) : 0;
+  const champGold = championUu ? (championUu.cost.gold || 0) : 0;
+  const championGap = !!championUu && (r.wood < champWood || r.gold < champGold);
+  if (championGap) {
+    if (r.wood < champWood) want.wood += 0.22;
+    if (r.gold < champGold) want.gold += 0.28;
+    want.stone *= 0.4;
+  }
+  if (!savingGold && !championGap) {
     if (r.gold > 450) want.gold *= 0.35;
     if (r.gold > 800) want.gold *= 0.2;
   }

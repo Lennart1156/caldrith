@@ -25,6 +25,7 @@ export const PATH_MODS = {
   cavalry: [1.0, 1.0, 0.90, 1.0, 1.35, 1.40, 1.0, 1.0],
   siege: [1.0, 1.0, 1.15, 1.0, 1.60, 1.70, 1.0, 1.0],
   trade: [1.0, 1.0, 1.05, 1.0, 1.10, 1.20, 1.0, 1.0],
+  hero: [1.0, 1.0, 1.05, 1.0, 1.10, 1.20, 1.0, 1.0],
   naval: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
 };
 // Villagers and trade carts keep only gentle terrain preferences; combat classes use the full modifiers above.
@@ -171,6 +172,22 @@ export const CIVS = [
     leaders: ['Chancellor Alden', 'Speaker Mira', 'Provost Ferran'],
     cities: ['Alden', 'Mira', 'Ferran', 'Freehold', 'Verdant', 'Concord'],
   },
+  {
+    id: 'brammoor', name: 'Brammoor', archetype: 'Siege', banner: 'civ_brammoor',
+    desc: 'A mountain realm of quarries and siege yards. Brammoor builds tougher siege engines for less and its workshops cost less.',
+    mods: { unitCost: { siege: 0.85 }, unitHp: { siege: 1.15 }, buildingCost: { siege_workshop: 0.8 } },
+    uniqueUnit: 'brammoor_colossus', uniqueTech: 'brammoor_quarry', doctrineTech: 'brammoor_siege_masters',
+    leaders: ['Forgemaster Brokk', 'Quarry Lord Harel', 'Lady Marrow'],
+    cities: ['Brokk', 'Harel', 'Marrow', 'Anvilgate', 'Deepstone', 'Rampart'],
+  },
+  {
+    id: 'sylvanor', name: 'Sylvanor', archetype: 'Woodland', banner: 'civ_sylvanor',
+    desc: 'A forest confederation of archers and trackers. Sylvanor gathers wood faster and fields cheaper archers with a longer reach.',
+    mods: { gather: { wood: 1.12 }, unitCost: { archer: 0.9 }, unitRange: { archer: 1.08 } },
+    uniqueUnit: 'sylvanor_stalker', uniqueTech: 'sylvanor_deepwood', doctrineTech: 'sylvanor_hunters',
+    leaders: ['Warden Elspeth', 'Tracker Owain', 'Matriarch Brenna'],
+    cities: ['Elspeth', 'Owain', 'Brenna', 'Thornwood', 'Greymoss', 'Oakhollow'],
+  },
 ];
 export const CIV_BY_ID = Object.fromEntries(CIVS.map(c => [c.id, c]));
 
@@ -256,6 +273,9 @@ export const UNITS = {
   ravengard_rider: { name: 'Storm Rider', icon: 'ravengard_rider', cls: 'cavalry', civ: 'ravengard', age: 2, from: ['castle'], cost: { food: 100, gold: 50 }, pop: 1, time: 24, hp: 170, atk: 13, range: 0, reload: 1.7, armor: { melee: 2, ranged: 2 }, speed: 104, vision: 6, radius: 10, bonus: { archer: 2, siege: 2, villager: 2 }, desc: 'Ravengard outrider that runs down ranged troops and siege.' },
   luminar_marksman: { name: 'Prism Marksman', icon: 'luminar_marksman', cls: 'archer', civ: 'luminar', age: 3, from: ['castle'], cost: { wood: 50, gold: 80 }, pop: 1, time: 25, hp: 85, atk: 16, range: 230, reload: 2.2, armor: { melee: 1, ranged: 2 }, speed: 60, vision: 8, radius: 7, bonus: { infantry: 1.7 }, projectile: 'bolt', desc: 'Luminar sharpshooter with a crystal sight and huge range.' },
   edenmoor_champion: { name: 'Verdant Champion', icon: 'edenmoor_champion', cls: 'infantry', civ: 'edenmoor', age: 3, from: ['castle'], cost: { food: 80, gold: 55 }, pop: 1, time: 24, hp: 200, atk: 17, range: 0, reload: 1.6, armor: { melee: 3, ranged: 3 }, speed: 60, vision: 4, radius: 9, bonus: { cavalry: 2, infantry: 1.2 }, regen: 1.2, desc: 'Edenmoor guardian who slowly regenerates health.' },
+  brammoor_colossus: { name: 'Brammoor Colossus', icon: 'brammoor_colossus', cls: 'siege', civ: 'brammoor', age: 3, from: ['castle'], cost: { wood: 220, gold: 140 }, pop: 4, time: 44, hp: 420, atk: 30, buildingAtk: 140, range: 260, minRange: 70, reload: 5.0, armor: { melee: 3, ranged: 8 }, speed: 26, vision: 6, radius: 15, bonus: {}, projectile: 'boulder', splash: 50, desc: 'Brammoor armoured bombard. A towering siege engine that hurls heavy stones and shrugs off arrows.' },
+  sylvanor_stalker: { name: 'Thornwood Stalker', icon: 'sylvanor_stalker', cls: 'archer', civ: 'sylvanor', age: 3, from: ['castle'], cost: { wood: 55, gold: 70 }, pop: 1, time: 25, hp: 90, atk: 15, range: 235, reload: 2.2, armor: { melee: 1, ranged: 2 }, speed: 66, vision: 8, radius: 7, bonus: { infantry: 1.7 }, projectile: 'arrow', desc: 'Sylvanor master archer. Moves swiftly through the woods and looses long, silent shots.' },
+  sovereign: { name: 'Sovereign', icon: 'sovereign', cls: 'hero', age: 99, from: [], cost: {}, pop: 0, time: 0, hp: 950, atk: 32, buildingAtk: 12, range: 1.3, reload: 1.1, armor: { melee: 4, ranged: 5 }, speed: 78, vision: 9, radius: 10, bonus: { infantry: 1.3, cavalry: 1.3, siege: 1.5, archer: 1.15 }, regen: 1.5, desc: 'Crowned ruler of the realm. In Regicide, if the Sovereign falls, the realm is defeated.' },
 };
 
 // ---------------------------------------------------------------------------
@@ -343,6 +363,10 @@ export const TECHS = [
   { id: 'ravengard_outriders', icon: 't_tattered_banner', name: 'Steppe Outriders', cat: 'military', civ: 'ravengard', age: 2, at: 'stable', cost: { food: 200, gold: 120 }, time: 32, req: [], mods: { unitSpeed: { cavalry: 1.08 }, unitAtk: { cavalry: 1.08 } }, desc: 'Cavalry moves 8% faster and deals 8% more damage.' },
   { id: 'luminar_artillery', icon: 't_crosshair_arrow', name: 'Calculated Bombardment', cat: 'military', civ: 'luminar', age: 3, at: 'siege_workshop', cost: { wood: 220, gold: 200 }, time: 40, req: ['siege_engineering'], mods: { unitAtk: { siege: 1.12 }, unitRange: { siege: 1.12 } }, desc: 'Siege engines deal 12% more damage and fire 12% farther.' },
   { id: 'edenmoor_common_levy', icon: 't_shaking_hands', name: 'Common Levy', cat: 'military', civ: 'edenmoor', age: 2, at: 'town_center', cost: { food: 200, wood: 120 }, time: 30, req: [], mods: { trainSpeed: 1.12, unitCost: { infantry: 0.9, archer: 0.92 } }, desc: 'Military trains 12% faster; infantry costs 10% less and archers 8% less.' },
+  { id: 'brammoor_quarry', icon: 't_war_pick', name: 'Quarry Engineering', cat: 'civilization', civ: 'brammoor', age: 2, at: 'town_center', cost: { wood: 250, stone: 150 }, time: 35, req: [], mods: { unitCost: { siege: 0.88 }, unitHp: { siege: 1.15 } }, desc: 'Siege engines cost 12% less and gain 15% health.' },
+  { id: 'sylvanor_deepwood', icon: 't_wood_axe', name: 'Deepwood Lore', cat: 'civilization', civ: 'sylvanor', age: 2, at: 'town_center', cost: { food: 200, wood: 150 }, time: 35, req: [], mods: { gather: { wood: 1.15 }, unitRange: { archer: 1.1 } }, desc: 'Wood gathering +15%; archers shoot 10% farther.' },
+  { id: 'brammoor_siege_masters', icon: 't_gear_hammer', name: 'Siege Masters', cat: 'military', civ: 'brammoor', age: 3, at: 'siege_workshop', cost: { wood: 220, gold: 160 }, time: 40, req: ['siege_engineering'], mods: { unitAtk: { siege: 1.18 }, unitSpeed: { siege: 1.1 } }, desc: 'Siege weapons deal 18% more damage and move 10% faster.' },
+  { id: 'sylvanor_hunters', icon: 't_arrow_flights', name: 'Silent Hunters', cat: 'military', civ: 'sylvanor', age: 3, at: 'archery_range', cost: { food: 220, wood: 150 }, time: 38, req: [], mods: { unitAtk: { archer: 1.15 }, unitSpeed: { archer: 1.08 } }, desc: 'Archers deal 15% more damage and move 8% faster.' },
   // ---- General military doctrines and economic improvements (2.0.0)
   { id: 'coinage', icon: 't_coins', name: 'Coinage', cat: 'economy', age: 1, at: 'market', cost: { food: 150, gold: 80 }, time: 25, req: [], mods: { tradeProfit: 1.2, marketFee: 0.92 }, desc: 'Trade income +20%; Market purchases cost 8% less gold.' },
   { id: 'crop_rotation', icon: 't_plow', name: 'Crop Rotation', cat: 'economy', age: 2, at: 'mill', cost: { food: 250, wood: 100 }, time: 30, req: ['heavy_plough'], mods: { farmRate: 1.18, gather: { food: 1.06 } }, desc: 'Farms produce 18% more food and villagers gather food 6% faster.' },
@@ -431,7 +455,7 @@ export const BALANCE_TEST = {
 };
 
 export const DEFAULT_MATCH = {
-  mapType: 'continental', mapSize: 'medium', players: 2, aiCount: 1, difficulty: 'normal',
+  mode: 'standard', mapType: 'continental', mapSize: 'medium', players: 2, aiCount: 1, difficulty: 'normal',
   civ: 'edenmoor', startResources: 'standard', startAge: 0, gameSpeed: 1,
   victory: ['conquest', 'wonder', 'relic'], startingVillagers: 3, startingScout: true, fog: true,
   teams: 'free', aiPersonalities: ['balanced', 'aggressive', 'defensive', 'economic', 'expansionist', 'balanced', 'balanced'],

@@ -19,6 +19,8 @@ export function isMilitaryUnitType(type) {
   if (['infantry', 'archer', 'cavalry', 'siege'].includes(def.cls)) return true;
   return def.cls === 'naval' && def.atk > 0;
 }
+// Regicide hero units: never trained, garrisoned, shipped or put into armies. Their death ends the realm.
+export function isHeroUnitType(type) { return !!(UNITS[type] && UNITS[type].cls === 'hero'); }
 
 // Towers and castles that can hold a garrison of soldiers (the keys of BALANCE.towerGarrison).
 export const TOWER_GARRISON_TYPES = new Set(Object.keys(BALANCE.towerGarrison || {}));
@@ -113,7 +115,7 @@ export class Game {
       seed: base.seed >>> 0, mapType: base.mapType, mapSize: base.mapSize, players: base.players,
       startResources: base.startResources, startAge: base.startAge, gameSpeed: base.gameSpeed || 1,
       victory: base.victory, startingVillagers: base.startingVillagers, startingScout: base.startingScout,
-      fog: base.fog, campaignId: base.campaignId || null,
+      fog: base.fog, campaignId: base.campaignId || null, mode: base.mode === 'regicide' ? 'regicide' : 'standard',
     };
     this.seed = this.cfg.seed;
     this.rng = new RNG((this.seed ^ 0x5bd1e995) || 1);
@@ -216,6 +218,11 @@ export class Game {
       if (cfg.startingScout) {
         const pos = placeHome(p.startX + 80, p.startY + 40);
         this.addUnit('scout', p.id, pos.x, pos.y);
+      }
+      if (cfg.mode === 'regicide') {
+        // Every realm begins with one Sovereign beside its Town Center. Its death ends the realm.
+        const pos = placeHome(p.startX - 92, p.startY + 36);
+        this.addUnit('sovereign', p.id, pos.x, pos.y);
       }
       this.recomputeFog(p.id);
     }
@@ -1319,7 +1326,7 @@ export class Game {
       if (!sh || sh.kind !== 'unit' || sh.owner !== pid || !UNITS[sh.type].capacity) return false;
       let ok = false;
       for (const u of units) {
-        if (u.isShip || u.id === sh.id) continue;
+        if (u.isShip || u.id === sh.id || isHeroUnitType(u.type)) continue;
         u.order = { type: 'load', targetId: sh.id }; u.combatTarget = 0; u.targetId = 0; u.path = []; u.pathPending = false; u.taskPhase = null;
         this.requestPath(u, sh.x, sh.y); ok = true;
       }
@@ -1395,7 +1402,7 @@ export class Game {
       const u = this.byId.get(id);
       if (!u || u.kind !== 'unit' || u.owner !== pid || u.garrison) continue;
       const def = UNITS[u.type];
-      if (!def || def.cls === 'villager' || def.worker || def.trader || !(def.atk > 0)) continue;
+      if (!def || def.cls === 'villager' || def.cls === 'hero' || def.worker || def.trader || !(def.atk > 0)) continue;
       if (!ids.includes(id)) ids.push(id);
     }
     if (!ids.length) return false;
